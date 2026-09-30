@@ -1,8 +1,8 @@
-# ERD — home_shopper
+# ERD: home_shopper
 
-Generated from the schema applied on PostgreSQL 16: **14 tables, 5 views,
-48 indexes, 14 triggers, 4 enums**. Every constraint is named
-(`pk_`, `fk_`, `uk_`, `ck_`).
+This diagram describes the PostgreSQL 16 bootstrap schema in `db/001_schema.sql` through `db/004_indexes_views.sql`: 14 tables, 5 views, 48 indexes, 7 distinct triggers, and 4 enums. `information_schema.triggers` reports 14 event rows, not 14 distinct triggers. The index total includes indexes created by constraints.
+
+Solid relationships represent foreign keys. Dotted user/audit relationships are logical associations with no foreign key; their identifiers can outlive the user. Optional endpoints reflect nullable references, and a parent need not have child rows. Constraints use `pk_`, `fk_`, `uk_`, and `ck_`; standalone unique indexes use `uq_`.
 
 ```mermaid
 erDiagram
@@ -35,8 +35,8 @@ erDiagram
         uuid      id PK
         text      name
         uuid      category_id FK
-        text      brand "nullable: fresh produce"
-        text      ean UK "partial index, 0 of 42 real items"
+        text      brand "nullable"
+        text      ean UK "nullable, partial unique index"
         enum      base_unit "UN, G, ML -- smallest unit only"
         timestamptz created_at
         timestamptz updated_at
@@ -44,8 +44,8 @@ erDiagram
 
     synonyms {
         uuid      id PK
-        text      term
-        text      expands_to
+        text      term "word to expand"
+        text      expands_to "canonical word"
         text      scope "nullable = global"
         timestamptz created_at
     }
@@ -56,7 +56,7 @@ erDiagram
         text      sale_unit "UN, CX, KG, PC as printed"
         numeric   factor_base "base units per sale_unit"
         text      description_raw "as printed on the receipt"
-        text      description_norm "lowercased"
+        text      description_norm "supplied text, not DB-normalized"
         text      match_key "generated"
         uuid      store_id FK "null = global wording"
         timestamptz created_at
@@ -88,7 +88,7 @@ erDiagram
         uuid      receipt_id FK
         smallint  line_no
         text      description_raw
-        text      store_code "emitter's 7-digit code, search aid only"
+        text      store_code "store-internal code, capture metadata"
         text      sale_unit
         numeric   quantity
         numeric   unit_price
@@ -97,13 +97,13 @@ erDiagram
         uuid      product_id FK "null = unmatched"
         uuid      presentation_id FK
         enum      match_source "BARCODE, DESCRIPTION, ALIAS, MANUAL, NONE"
-        text      match_note "learning loop trail"
+        text      match_note "matching metadata, matcher planned"
         boolean   reviewed
         boolean   discarded
         timestamptz created_at
     }
 
-    %% ---------- TRUSTED LAYER ----------
+    %% ---------- PURCHASE DATA (REVIEW WORKFLOW PLANNED) ----------
     purchase_notes {
         uuid      id PK
         uuid      user_id FK
@@ -186,67 +186,83 @@ erDiagram
     users ||--o{ staging_receipts : "submits"
     users ||--o{ price_refs : "observes"
     users ||--o{ price_alerts : "receives"
-    users ||--o{ audit_log : "acts"
-    users ||--o{ data_erasure_requests : "requests erasure"
+    users |o..o{ audit_log : "logical actor, no FK"
+    users |o..o{ data_erasure_requests : "logical requester, no FK"
 
     stores ||--o{ purchase_notes : "issues"
-    stores ||--o{ staging_receipts : "identified in"
-    stores ||--o{ presentations : "has own wording for"
+    stores |o--o{ staging_receipts : "identified in"
+    stores |o--o{ presentations : "has own wording for"
     stores ||--o{ price_refs : "price observed at"
 
-    categories ||--o{ categories : "contains"
-    categories ||--o{ products : "classifies"
+    categories |o--o{ categories : "contains"
+    categories |o--o{ products : "classifies"
 
     products ||--o{ presentations : "sold as"
     products ||--o{ line_items : "bought"
-    products ||--o{ staging_lines : "matched in"
+    products |o--o{ staging_lines : "matched in"
     products ||--o{ price_refs : "monitored"
     products ||--o{ price_alerts : "alerts about"
 
     presentations ||--o{ line_items : "unit charged"
-    presentations ||--o{ staging_lines : "unit observed"
+    presentations |o--o{ staging_lines : "unit observed"
 
     staging_receipts ||--o{ staging_lines : "raw lines"
-    staging_receipts |o--o| purchase_notes : "becomes a reviewed note"
+    staging_receipts |o--o{ purchase_notes : "optional source, not unique"
 
-    purchase_notes ||--|{ line_items : "contains"
-    purchase_notes }o--|| price_refs : "feeds"
-    price_refs ||--o{ price_alerts : "triggers"
+    purchase_notes ||--o{ line_items : "contains"
+    price_refs |o--o{ price_alerts : "optional reference"
 ```
 
-## The three decisions the diagram makes visible
+## Product descriptions and conversion factors
 
-**1. `presentations` fuses the lookup table with the unit conversion.**
-The truncated receipt description (`LEITE UHT HERC CX 12UN`) already carries how
-many base units the pack holds. Splitting "alias" from "conversion factor"
-into two tables would duplicate the data and let the two drift apart.
+`products` is the shared catalogue. Its enforced identity is `UNIQUE NULLS NOT DISTINCT (name, brand)`, not a normalized name/brand/size tuple. The optional EAN has a separate partial unique index. Presentation factors describe sizes and sale units; product identity and ambiguity handling still need a decision.
 
-**There is no store-internal product code.** The 7-digit code on the receipt
-belongs to the *emitter*: the same cut of beef carries a different code at
-every CNPJ, and this project exists to compare **between** stores. A matching
-key that changes between the stores you want to compare is not a key — it is
-confident noise. The code lives in `staging_lines`, where it speeds up
-capture, and is never propagated.
+`presentations` links a full receipt description to a product, sale unit, and positive `factor_base`. Store-specific descriptions can coexist with global descriptions (`store_id IS NULL`). `synonyms` stores word-to-word expansions, not full-description product aliases. There is no implemented matcher that applies synonyms or selects a presentation.
 
-**2. `base_price` is derived, never typed.**
-The trigger `tr_line_items_base_price` computes `unit_price / factor_base` and
-**refuses** the row when the presentation is unresolved. That is what stops a
-250 g pack and a 1 kg pack from being compared as if they were the same thing.
+`description_norm` is supplied by the caller. The generated `match_key` lowercases it and replaces runs of non-ASCII alphanumeric characters with spaces; it does not perform synonym expansion or establish semantic equivalence. `store_code` stays in `staging_lines` as store-local capture metadata, not a cross-store identifier.
 
-**3. Staging has its own lifecycle.**
-`staging_receipts` → `staging_lines` → *[human review]* → `purchase_notes` →
-`line_items`. Nothing reaches the trusted layer without review, and the
-original staging receipt is preserved (`ON DELETE SET NULL`).
+The source NFC-e HTML samples did not expose EAN values for 42 line items. This observation does not imply that those physical products lack barcodes.
 
-## Things to watch when implementing
+## Base prices and analytical records
 
-| Point | Why |
+`tr_line_items_base_price` derives `base_unit` from the product and computes `base_price = round(unit_price / factor_base, 8)`. It rejects an unresolved product/presentation pair. The composite foreign key also requires each trusted line's presentation to belong to its product. Compare prices only for the same canonical product and compatible base units (`UN`, `G`, or `ML`); a common unit does not make different products equivalent.
+
+The formula uses `unit_price`, not `line_total` or `discount_line`. Discount treatment and aggregation across mixed presentations remain open decisions. `v_price_aggregation` currently weights base prices by the recorded sale quantity, not by quantity converted to base units.
+
+`purchase_notes` and `price_refs` have no direct foreign key. The aggregation view joins notes and items to produce reference-price candidates; a future job must populate `price_refs`. No implemented worker computes rolling statistics or creates and delivers alerts. A `price_alerts` row is not proof that a message was delivered.
+
+The five views are `v_price_aggregation`, `v_current_prices`, `v_best_price`, `v_monthly_spend`, and `v_review_queue`. `compare_baskets(user, as_of, window_days)` is a SQL function, not a sixth view.
+
+## Staging and planned human review
+
+The intended application workflow is staging, matching, human review, then purchase-data consolidation. The schema stores statuses and review flags, but it does not enforce that every inserted purchase note has been reviewed. Receipt parsing, matching, and promotion into purchase records are not implemented.
+
+A staging receipt can have zero or many staging lines. `purchase_notes.staging_receipt_id` is nullable and has no unique constraint, so one staging receipt can be referenced by zero or many purchase notes. A purchase note can also have zero items; a minimum of one item is not enforced.
+
+`ON DELETE SET NULL` on `purchase_notes.staging_receipt_id` keeps the purchase note while clearing its reference when the staging receipt is deleted. It does not preserve the deleted staging receipt or its cascaded staging lines.
+
+## Constraints and implementation limits
+
+These rules describe what the current database enforces and where application behavior is still required:
+
+| Point | Enforced behavior or limit |
 |---|---|
-| `line_items.presentation_id` is `NOT NULL` | Without it there is no conversion basis; the trigger raises rather than storing an uncomparable price. |
-| `access_key` has a partial unique index | One NFC-e per user. Reprocessing a receipt — job retry, re-import — does not duplicate. |
-| `uk_products_ean` is partial (`WHERE ean IS NOT NULL`) | Allows many products without an EAN, the common case for fresh produce. |
-| `uk_products_name_brand` uses `NULLS NOT DISTINCT` | `brand IS NULL` is the normal case; without this, "CUPIM COMBO" could exist N times. |
-| `data_erasure_requests.user_id` has **no** FK | Intentionally: the record must survive the `DELETE` it documents. |
-| `audit_log.user_id` has **no** FK | Same reason. With an FK, erasing a user aborts — reproduced before the fix. |
-| `user_id` on `staging_receipts`, `purchase_notes`, `price_refs`, `price_alerts` | Tenant isolation. Every query filters on it. |
-| `price_alerts.price_ref_id` is `ON DELETE SET NULL` | An alert records that a message was delivered. Recomputing prices must not erase that. |
+| `line_items.presentation_id` is `NOT NULL` | The base-price trigger and composite FK require a presentation belonging to the product. |
+| `uq_purchase_notes_access_key` | Partial uniqueness on `(user_id, access_key)` when the key is not null; this is per-user receipt idempotency, not a complete ingestion/retry process. |
+| `uq_staging_receipts_source` | Partial uniqueness on `(user_id, source, source_ref_norm)` for nonempty source references. |
+| `uq_products_ean` | Partial uniqueness for non-null EAN values; null is allowed, but physical barcode availability cannot be inferred from a receipt. |
+| `uk_products_name_brand` | `NULLS NOT DISTINCT` prevents duplicates with the same name and null brand; normalization is not part of this constraint. |
+| `uk_presentations_product_key_store` | Uniqueness is scoped to the product, generated key, and store; the same description key can still belong to different products. |
+| Nullable product/presentation references in staging | Unmatched lines are allowed. The composite FK checks the pair when both identifiers are non-null; it does not implement matching or review. |
+| `user_id` on staging, notes, references, and alerts | Record scoping only. Application authorization and row-level security policies are not implemented. |
+| `price_alerts.price_ref_id` uses `ON DELETE SET NULL` | Deleting a price reference preserves its alert row with a null reference; delivery status and retry guarantees are not implemented. |
+| `audit_log.user_id` has no FK | Actor metadata comes from the session setting `app.user_id`; it is not authenticated by the database and may remain after user deletion. |
+| `data_erasure_requests.user_id` has no FK | The request row can outlive the user, retaining the user identifier and email. |
+
+## Privacy and retention still need decisions
+
+The audit triggers store full purchase-note and line-item rows in `before_data` and `after_data`. Deleting a user cascades through business records but can leave access keys, purchase details, and user associations in audit JSON. Erasure-request records retain email addresses and user identifiers as well.
+
+These retained records require decisions about minimization, access controls, retention periods, and erasure. Successful cascade-deletion tests do not certify LGPD compliance. The sensitive-data guard is a heuristic numeric scanner; it cannot establish that a fixture or repository history is de-identified.
+
+ADRs are planned for `docs/DECISIONS.md`; that file does not exist yet. Product identity, review/consolidation cardinality, aggregation and discount semantics, tenant authorization, audit retention, receipt storage, and migration strategy remain unresolved. This documentation does not change the schema or implement those policies.

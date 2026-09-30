@@ -1,13 +1,9 @@
 # =============================================================================
-# DADOS SENSIVEIS -- NAO COMMITAR
-#
-# A chave de acesso da NFC-e e a porta de entrada para os dados do
-# consumidor. Quem tiver a chave consegue puxar a nota na SEFAZ, inclusive
-# CPF e historico de compras. Dado de terceiro, protected pela LGPD.
-#
-# O repositorio e PRIVADO e contem apenas fixtures anonimizados.
-# Para virar open source depois, nenhum trabalho extra e necessario:
-# ja esta limpo.
+# Dados sensiveis: nao versionar recibos reais nem segredos.
+# Chaves e URLs NFC-e podem expor compras e identificadores do consumidor.
+# Estas regras nao removem arquivos ja rastreados nem limpam o historico Git.
+# Antes de publicar, revise fixtures, historico, privacidade e licenciamento.
+# O guard numerico e uma verificacao heuristica, nao garantia de anonimato.
 # =============================================================================
 
 # Segredos e ambiente
@@ -31,7 +27,7 @@ fixtures/reais/
 private/
 raw/
 
-# Capturas de cupom (contem CPF, endereco, itens comprados)
+# Capturas de cupom (podem conter CPF, endereco e itens comprados)
 uploads/
 cupom*.jpg
 cupom*.png
