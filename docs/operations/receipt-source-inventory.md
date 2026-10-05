@@ -1,6 +1,6 @@
 # Inventário de fontes privadas — PILOT-B
 
-**Data**: 2026-10-02 (revisado em 2026-10-05)
+**Data**: 2026-10-02 (revisado em 2026-10-05; lacuna de fonte fechada na rodada 4)
 **Executor**: knuckles
 **Área privada**: `/home/jonask/.local/share/home_shopper/private/receipt-audit/`
 
@@ -31,18 +31,21 @@ corrigidos aqui e reconferidos por leitura direta dos arquivos:
    seleção. Todos passaram para `unclassified`, com a justificativa registrada no
    manifesto.
 
-3. **Cobertura parcial.** O banco tem 13 notas com chave de acesso; as fontes preservadas
-   cobrem 11. As duas ausentes são entradas do próprio loader e estão registradas como
-   lacuna nomeada no manifesto e na seção de cobertura abaixo. Pelo contrato do piloto,
-   cobertura parcial gera **bloqueio** e mantém a conciliação (PILOT-D) fechada: este
-   relatório não é concluído como se o inventário estivesse completo.
+3. **Cobertura parcial (estado de 2026-10-02, resolvido na rodada 4).** O banco tem 13
+   notas com chave de acesso; as fontes preservadas cobriam 11. As duas ausentes eram
+   entradas do próprio loader e ficaram registradas como lacuna nomeada no manifesto.
+   Pelo contrato do piloto, cobertura parcial gerou **bloqueio** e manteve a conciliação
+   (PILOT-D) fechada: este relatório não foi concluído como se o inventário estivesse
+   completo. A lacuna foi fechada por reconstrução autorizada — ver "Cobertura de fontes"
+   e "Nota do TASK-DB-005", no fim deste documento.
 
-**Lacuna que permanece aberta.** A busca exigida pelo card apontava para
-`home_shopper_private_receipt_probe/`, caminho que não existe onde foi indicado. O que
-foi preservado veio do cache de extração por QR code, que não é a mesma coisa que os
-insumos do loader. As duas notas sem fonte (2026-04-11 e 2026-06-18) continuam sem
-origem localizada. Localizá-las exige ampliar o escopo de busca, o que não está
-autorizado neste piloto.
+**Lacuna de origem (2026-10-02, resolvida na rodada 4).** A busca exigida pelo card
+apontava para `home_shopper_private_receipt_probe/`, caminho que não existe onde foi
+indicado. O que foi preservado veio do cache de extração por QR code, que não é a mesma
+coisa que os insumos do loader. As duas notas sem fonte (2026-04-11 e 2026-06-18)
+ficaram sem origem localizada — localizá-las exigiria ampliar o escopo de busca, não
+autorizado neste piloto. A decisão do Jonas no TASK-DB-005 (D2=(c)) fechou essa lacuna
+**por reconstrução** a partir de `precos`, não por nova busca; ver a seção de cobertura.
 
 ## Correção da rodada 3 (2026-10-05)
 
@@ -64,15 +67,23 @@ linhas, com hashes conferidos nos dois lados.
 
 ## Resumo
 
+Inventário das fontes **preservadas** (cópia de arquivo de origem localizado):
+
 - **7 arquivos** localizados no cache do Hermes (workspace `20260930_221642_89800c`)
 - **11 notas distintas** por identidade conferida (access_key)
 - **467 linhas** de itens no total
 - **0 arquivos ilegíveis**
 - **0 notas sem access_key**
 
+Insumos **reconstruídos** de `precos` (TASK-DB-005, D2=(c)): **4 arquivos, 4 notas,
+106 linhas**.
+
+Total de insumos: **11 arquivos, 15 notas, 573 linhas** (13 notas com chave + 2 sem
+chave), com procedência mista.
+
 ## Origem dos arquivos
 
-Todos os arquivos foram encontrados em:
+Todos os arquivos **preservados** foram encontrados em:
 
 ```
 /mnt/c/Users/Jonas/AppData/Local/hermes/cache/browser-use/workspace/20260930_221642_89800c/
@@ -80,7 +91,7 @@ Todos os arquivos foram encontrados em:
 
 Este é um cache de extração do Hermes no Windows, localizado por busca no sistema. Não há evidência de que seja o diretório `home_shopper_private_receipt_probe/` mencionado no card, nem de que estes arquivos tenham sido produzidos pelo `populate_db.py`: a lista `RECEIPTS` do loader não tem nenhum nome de arquivo em comum com os sete preservados. Os registros trazem `source: "QRCODE"`, que identifica o método de extração, não o processo nem o grupo de seleção. O vínculo com o lote carregado no banco é a `access_key`, verificado nota a nota.
 
-## Cobertura por nota
+## Cobertura por nota (fontes preservadas)
 
 | # | Arquivo | Emissor | Número | Série | Data | Linhas | Total |
 |---|---------|---------|--------|-------|------|--------|-------|
@@ -99,7 +110,7 @@ Este é um cache de extração do Hermes no Windows, localizado por busca no sis
 O campo `Total` é `amount_payable` da nota. `amount_paid` tem o mesmo valor em todos os
 11 registros.
 
-## Cobertura por emissor
+## Cobertura por emissor (fontes preservadas)
 
 | Emissor | Notas | Linhas |
 |---------|-------|--------|
@@ -114,7 +125,7 @@ presentes nas fontes — `CIA BRASILEIRA DE DISTRIBUICAO` (nota 143973) e
 `CIA BRAS. DE DISTRIBUICAO` (nota 211342). O agrupamento é apenas de apresentação; os
 valores de origem não foram normalizados.
 
-## Cobertura por grupo de seleção
+## Cobertura por grupo de seleção (fontes preservadas)
 
 | Grupo | Arquivos | Notas | Linhas |
 |-------|----------|-------|--------|
@@ -123,11 +134,13 @@ valores de origem não foram normalizados.
 | loader | 0 | 0 | 0 |
 
 Nenhum arquivo pôde ser atribuído a `briefing` ou `loader` com evidência. A justificativa
-de cada atribuição está em `source_group_evidence`, por arquivo, no manifesto.
+de cada atribuição está em `source_group_evidence`, por arquivo, no manifesto. Os 4
+arquivos reconstruídos também ficam em `unclassified`, com a mesma justificativa — não são
+insumo de briefing nem arquivo da lista `RECEIPTS` do loader.
 
 ## Campos disponíveis
 
-Conferido registro a registro em 2026-10-05. Todos os 11 registros possuem:
+Conferido registro a registro em 2026-10-05. Todos os 11 registros preservados possuem:
 
 - `issuer_name`, `issuer_cnpj`
 - `items` (lista de itens)
@@ -146,18 +159,29 @@ Campos em itens (todos os 467 itens, sem exceção):
 - `line_no`, `description_raw`, `observed_code`
 - `quantity`, `sale_unit`, `unit_price`, `line_total`
 
+Os 4 registros reconstruídos têm um subconjunto desse esquema (o que o loader lê):
+`access_key` (2 de 4; 2 sem chave), `issuer_cnpj`, `issuer_name`, `receipt_label`,
+`purchase_date`, `amount_paid` e `items[]` com `line_no`, `description_raw`, `sale_unit`,
+`quantity`, `unit_price`, `line_total`. Não trazem `payment`, `note_number`, `note_series`,
+`authorization_protocol`, `source`, `source_url`, `observed_code`, `items_count` nem
+`expected_count`.
+
 ## Campos ausentes (lacunas)
 
 Definição usada: **campo não informado** é o campo presente no registro com valor
-`null`. Nenhum dos 11 registros omite a chave do campo; a ausência é sempre de valor.
-Contagem recalculada por código em 2026-10-05 com `pilot_b_inventory.py`:
+`null`. Nenhum dos 11 registros preservados omite a chave do campo; a ausência é sempre
+de valor. Contagem recalculada por código em 2026-10-05 com `pilot_b_inventory.py`:
 
-| Campo | Registros sem valor | Observação |
+| Campo | Registros sem valor (de 11 preservados) | Observação |
 |-------|--------------------|------------|
 | `reported_total` | 7 de 11 | valor `null` em 7 registros |
 | `discount` | 7 de 11 | valor `null` em 7 registros |
 | `change` | 7 de 11 | valor `null` em 7 registros |
 | `total_taxes` | 4 de 11 | valor `null` em 4 registros |
+
+Nos 4 registros reconstruídos, os quatro campos acima estão ausentes em **4 de 4** (o
+esquema reconstruído não os carrega). Total no conjunto de 15 notas: `reported_total` 11
+de 15, `discount` 11 de 15, `change` 11 de 15, `total_taxes` 8 de 15.
 
 **Nota**: as lacunas são por registro, não por arquivo. Em arquivos com várias notas
 (`receipts_2_3` com 2, `nfs_decoded` com 4), o campo `missing_fields` do manifesto lista
@@ -165,31 +189,31 @@ a **união** das ausências do arquivo; a contagem por nota é a desta tabela.
 
 ## Formatos encontrados
 
-- **Container de nota única**: 5 arquivos (cia_brasileira, decoded, receipt_4, receipt_5, sendas)
-- **Container de múltiplas notas**: 2 arquivos (receipts_2_3 com 2 notas, nfs_decoded com 4 notas)
-- **Formato `items`**: todos os 11 registros usam `items` (lista de objetos)
-- **Formato `lines`**: não encontrado em nenhum arquivo
+- **Container de nota única**: 5 arquivos preservados (cia_brasileira, decoded, receipt_4, receipt_5, sendas)
+- **Container de múltiplas notas**: 2 arquivos preservados (receipts_2_3 com 2 notas, nfs_decoded com 4 notas)
+- **Formato `items`**: todos os 11 registros preservados e todos os 4 reconstruídos usam `items` (lista de objetos)
+- **Formato `lines`**: não encontrado em nenhuma fonte
 
 ## Comandos de verificação
 
 ```bash
-# Contagem de notas, linhas, hashes e campos ausentes (script durável, área privada)
+# Notas, linhas, hashes, campos ausentes e cruzamento preservado x reconstruido
 python3 /home/jonask/.local/share/home_shopper/private/receipt-audit/pilot_b_inventory.py
 
-# Verificação de hashes
+# Verificação de hashes das fontes preservadas
 sha256sum /home/jonask/.local/share/home_shopper/private/receipt-audit/sources/*.json
 
 # Guard de dados sensíveis
 python3 scripts/guard_dados_sensiveis.py
 ```
 
-O script da primeira linha imprime a tabela por arquivo, os totais, a contagem dos campos
-ausentes e compara com o manifesto (falha com saída diferente de zero se houver
-divergência).
+O script da primeira linha imprime a tabela por conjunto, os totais, a contagem dos campos
+ausentes, a sobreposição entre preservados e reconstruídos e compara com o manifesto
+(falha com saída diferente de zero se houver divergência).
 
 ## Integridade
 
-Todos os 7 arquivos foram copiados com sucesso para:
+Todos os 7 arquivos **preservados** foram copiados com sucesso para:
 
 ```
 /home/jonask/.local/share/home_shopper/private/receipt-audit/sources/
@@ -198,43 +222,67 @@ Todos os 7 arquivos foram copiados com sucesso para:
 Os hashes SHA-256 da origem e da cópia coincidem para todos os arquivos, e conferem com
 os do manifesto. Os originais foram preservados no cache do Hermes.
 
-## Cobertura parcial
+Para os 4 arquivos **reconstruídos** (`sources/recovered/`) não existe arquivo de origem a
+comparar: o `sha256` registrado no manifesto é o do artefato gerado. A integridade deles é
+conferida por ausência de sobreposição com o conjunto preservado (0 chave, 0 par
+cnpj+data) e pelas contagens (4 arquivos / 4 notas / 106 linhas), calculadas por código.
 
-Este inventário cobre **apenas** os arquivos já existentes no cache do Hermes. Não houve busca em:
+## Cobertura de fontes (rodada 4, 2026-10-05)
 
-- Downloads
-- Google Drive
-- Portal fiscal
-- Outros diretórios do Windows
-
-A cobertura é **parcial** por definição. Duas notas com chave de acesso no banco não têm
-fonte preservada e a origem delas não foi localizada dentro do escopo autorizado. A busca
-por arquivos que contenham `access_key` em todo o cache do Hermes no Windows retorna
-exatamente estes 7 arquivos (mais dois falsos positivos de biblioteca, sem relação com
-notas):
+O inventário de **fontes preservadas** — arquivos de origem localizados e copiados — cobre
+7 arquivos, 11 notas e 467 linhas (tabelas acima). A busca por arquivos com `access_key`
+em todo o cache do Hermes no Windows retorna exatamente estes 7 (mais dois falsos
+positivos de biblioteca):
 
 ```bash
 grep -rl --include="*.json" "access_key" /mnt/c/Users/Jonas/AppData/Local/hermes/cache/
 ```
 
-Os insumos do loader (`frigo_carrao_1.json`, `sacolao_2025_37971.json`, `sacolao_7.json`)
-não existem em nenhum caminho do escopo autorizado. Pelo contrato do piloto (card PILOT-B
-e plano `2026-10-02-durable-agent-operations.md`), cobertura parcial gera **bloqueio** e
-PILOT-D não é liberado.
+Os insumos do loader antigo (`frigo_carrao_1.json`, `sacolao_2025_37971.json`,
+`sacolao_7.json`) não existem em nenhum caminho do escopo autorizado de busca. A cobertura
+parcial, conforme o contrato, gerou **bloqueio**.
+
+**Fechamento da lacuna por decisão.** A decisão do Jonas no TASK-DB-005 (D2=(c),
+2026-10-05) fechou a lacuna **por reconstrução**, não por nova busca:
+`scripts/recover_missing_inputs.py` gerou as 4 notas faltantes a partir de `precos` em
+`.../sources/recovered/` (0600). Os 4 arquivos reconstruídos são insumos de procedência
+indireta, não fontes preservadas:
+
+| Arquivo reconstruído | Nota | Linhas |
+|---|---|---|
+| recovered_2026_01_11_sonda.json | Sonda, 2026-01-11 (sem chave) | 18 |
+| recovered_2026_04_11_frigo_carrao.json | Frigo Carrao, 2026-04-11 (chave mascarada 352604…0010) | 6 |
+| recovered_2026_06_18_sacolao_vila_carrao.json | Sacolao Vila Carrao, 2026-06-18 (chave mascarada 352606…2443) | 37 |
+| recovered_2026_09_25_sacolao_vila_carrao.json | Sacolao Vila Carrao, 2026-09-25 (sem chave) | 45 |
+
+Conferido por código (`pilot_b_inventory.py`): 0 sobreposição de chave ou de par (cnpj+data)
+entre preservados e reconstruídos; 11 + 4 = **15 notas**; 467 + 106 = **573 linhas**; 13
+chaves distintas e 2 notas sem chave. As 4 reconstruídas usam o formato `items` e o mesmo
+esquema de campos que o loader versionado lê.
+
+**Estado da cobertura.** Completa no nível de insumo (nenhuma nota sem insumo), com
+procedência mista: 11 notas preservadas + 4 reconstruídas. A cobertura de fonte
+**preservada** continua 11 de 13 notas com chave. A distinção importa para a conciliação
+(PILOT-D): as 4 reconstruídas vieram do próprio `precos` e não são prova independente de
+identidade contra a carga — a conciliação não pode concluir `validated` apenas com base
+nelas.
 
 ## Próximos passos
 
-1. PILOT-C (tails): definir critérios de conciliação — concluído.
-2. PILOT-B (knuckles): inventário entregue com cobertura verificada; o card permanece
-   **bloqueado** por ausência de 2 das 13 fontes. Liberar a conciliação depende de
-   decisão humana sobre ampliar o escopo de busca ou aceitar a cobertura parcial.
-3. PILOT-D (knuckles): conciliar as 11 notas com fonte com conclusão no máximo
-   `partial`, nomeando as 2 lacunas.
+1. PILOT-C (tails): definir critérios de conciliação — concluído e aceito.
+2. PILOT-B (knuckles): lacuna de fonte fechada por reconstrução autorizada (TASK-DB-005,
+   D2=(c)). Inventário entregue para revisão do Robotinik. Nada nele força o manifesto a
+   conter 15 notas: as 11 preservadas seguem como estão, e as 4 reconstruídas entram em
+   conjunto próprio, com procedência separada.
+3. PILOT-D (knuckles): conciliar as 15 notas (11 preservadas + 4 reconstruídas) contra a
+   base canônica `home_shopper-db`, registrando que as 4 reconstruídas não são prova
+   independente de identidade contra a carga.
 
 ## Nota do TASK-DB-005 (2026-10-05) — a lacuna de fonte foi resolvida por decisão
 
 Este inventário continua válido **como inventário das fontes preservadas**: 7 arquivos,
-11 notas, 467 linhas, `unclassified`, cobertura parcial. Nada aqui foi reescrito.
+11 notas, 467 linhas, `unclassified`, cobertura de fonte preservada parcial. Nada aqui foi
+reescrito.
 
 O que mudou é a decisão do Jonas no card `TASK-DB-005`
 ([`docs/decisions/2026-10-05-canonical-database.md`](../decisions/2026-10-05-canonical-database.md)):
@@ -251,7 +299,7 @@ Distinção de procedência que importa para a conciliação (PILOT-D):
 | reconstruída de `precos` | 4 | 106 | banco ad-hoc `precos` (não é o insumo original) |
 | total que o loader carrega | **15** | **573** | — |
 
-Ou seja: a **cobertura do inventário não subiu** (segue 11/13 notas com chave); o que
-existe agora é o conjunto completo de inputs, com 4 deles de procedência indireta. A
+Ou seja: a **cobertura de fonte preservada não subiu** (segue 11/13 notas com chave); o que
+existe agora é o conjunto completo de insumos, com 4 deles de procedência indireta. A
 base canônica `home_shopper-db` foi carregada e confere com `precos` por hash de conteúdo
 (ver §1.2 da decisão).
