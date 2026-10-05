@@ -3,6 +3,10 @@
 > **Data:** 2026-10-02
 > **Autor:** Sonic (Scrum Master)
 > **Status:** Proposta para alinhamento com o time
+>
+> **Revisão 2026-10-05:** contagens revalidadas por leitura direta do banco (`precos`).
+> Notas: 15 · linhas de item: 573 · cadastros de loja: 7 (7 CNPJs distintos). A unidade de
+> contagem é o **cadastro de loja** (linha em `stores`), não "rede" — ver nota na seção 1.
 
 ---
 
@@ -12,11 +16,19 @@
 |---|---|
 | Schema PostgreSQL 16 | **Pronto** — 14 tabelas, 5 views, 48 indexes, 14 triggers |
 | ADRs | 0001 aceita; 0002 proposta; 0003–0006 rascunho |
-| Dados de teste | 15 notas fiscais reais (480 itens, 6 redes) |
+| Dados de teste | 15 notas fiscais reais (573 linhas de item, 7 cadastros de loja) |
 | API | **Inexistente** |
 | Frontend | **Inexistente** |
 | Worker assíncrono | **Inexistente** |
 | Matcher de produtos | **Inexistente** |
+
+> **Vocabulário — "cadastro de loja" ≠ "rede".** A unidade de contagem usada neste
+> documento é o **cadastro de loja**: uma linha em `stores`, identificada pelo CNPJ do
+> emitente (7 cadastros, 7 CNPJs distintos na revisão de 2026-10-05). **"Rede"** (bandeira
+> ou grupo econômico) não é rastreada pelo banco: CNPJs distintos podem pertencer ao mesmo
+> grupo, então o número de redes não é derivável de `stores`. Por isso nenhuma contagem
+> deste documento é expressa em "redes"; onde antes se lia "6 redes", lê-se "cadastros de
+> loja".
 
 ---
 
@@ -46,7 +58,7 @@ Permitir que uma nota fiscal (NFC-e) seja enviada, parseada e armazenada no banc
 1. **API FastAPI** com endpoint `POST /receipts/upload`
 2. **Parser de NFC-e** (XML) — extrai cabeçalho + itens
 3. **Worker assíncrono** (Celery + Redis) — processa upload fora do ciclo da requisição
-4. **Banco populado** com as 15 notas fiscais reais (480 itens, 6 redes)
+4. **Banco populado** com as 15 notas fiscais reais (573 linhas de item, 7 cadastros de loja)
 
 ### Critérios de aceite
 - [ ] Upload de uma nota real retorna `202 Accepted` com job_id
@@ -145,7 +157,7 @@ Mostrar ao usuário a comparação de preços entre lojas, com alertas de queda 
 5. **Gasto mensal** — inflação pessoal por loja
 
 ### Critérios de aceite
-- [ ] Dashboard mostra preço atual de cada produto nas 6 redes
+- [ ] Dashboard mostra preço atual de cada produto nos 7 cadastros de loja
 - [ ] Dashboard indica qual loja tem o melhor preço por produto
 - [ ] Alerta de queda é disparado quando preço cai X%
 - [ ] Cesta equivalente compara preços entre lojas
@@ -176,7 +188,7 @@ Preparar o sistema para uso real: performance, testes de integração, ADRs pend
 
 ### Critérios de aceite
 - [ ] Upload de nota com 56 linhas processa em < 30s
-- [ ] Dashboard carrega em < 2s com 480 itens
+- [ ] Dashboard carrega em < 2s com 573 linhas de item
 - [ ] Testes de integração cobrem fluxo completo
 - [ ] ADRs 0002–0006 revisados e aceitos (ou explicitamente adiados)
 - [ ] Expurgo de imagens de cupom implementado
