@@ -55,9 +55,10 @@ mapeamento entre catálogos privados que ninguém mantém."*
   `decided_at`.
 - **O portão é regra do banco, não convenção.** Uma linha `APPROVED` não existe sem
   revisor e sem data de decisão; uma linha `OPEN` não existe com revisor; um
-  `ADJUSTMENT` exige alvo; e o `payload` não aceita e-mail, CPF nem chave de acesso de
-  NFC-e — o `payload` é o que **vira catálogo compartilhado** quando aprovado, então
-  dado pessoal nele vazaria para o catálogo de todos.
+  `ADJUSTMENT` exige alvo; e o `payload` não aceita e-mail, CPF (com ou sem pontuação)
+  nem chave de acesso de NFC-e (44 dígitos corridos **ou** no layout oficial formatado
+  `2-4-14-2-3-9-9-1`) — o `payload` é o que **vira catálogo compartilhado** quando
+  aprovado, então dado pessoal nele vazaria para o catálogo de todos.
 - **`v_catalog_write_queue`** — a fila de aprovação, com a contagem por `status` e
   `kind`.
 - **Rastro que sobrevive à exclusão LGPD.** `requested_by` é FK `ON DELETE SET NULL`
@@ -92,15 +93,24 @@ ator** (como `audit_log.user_id`), e `reviewed_by_email` guarda o rastro legíve
 N4 do `smoke_test.sql` prova: aprovação continua íntegra após `DELETE FROM users` do
 revisor.
 
-O `CHECK` de dado pessoal no `payload` espelha `scripts/guard_dados_sensiveis.py`
-(inclusive `\y` para o CPF de 11 dígitos não disparar dentro de um GTIN de 13). É
-**conservador de propósito**: um falso positivo manda o solicitante reescrever, que é a
-direção segura (ADR-0004, "favorável à revisão").
+O `CHECK` de dado pessoal no `payload` **não é cópia** de
+`scripts/guard_dados_sensiveis.py`: é um **superconjunto**. Cobre os mesmos quatro
+padrões que o guard cobre — as **duas formas** da chave de acesso de NFC-e e as **duas**
+do CPF — e **acrescenta e-mail**, que o guard não procura. As duas formas da chave
+importam: uma regra que só enxerga 44 dígitos corridos deixa passar a chave escrita no
+layout oficial `2-4-14-2-3-9-9-1`, que é como a pessoa copia do app da SEFAZ — a
+assimetria que a própria docstring do guard alerta a evitar, e o `payload` é justamente o
+que vira catálogo compartilhado. O PG16 não tem look-around (ARE), então as fronteiras da
+chave formatada são expressas por alternação (`(^|[^0-9-])` … `([^0-9-]|$)`); para as
+sequências de dígitos puros o `\y` faz o mesmo papel dos look-arounds do guard (é o que
+impede o CPF de 11 dígitos de disparar dentro de um GTIN de 13). É **conservador de
+propósito**: um falso positivo manda o solicitante reescrever, que é a direção segura
+(ADR-0004, "favorável à revisão").
 
 ## 3. Estado
 
 - `db/009_catalog_write_requests.sql` **aplicado limpo em base descartável** (001→009),
-  0 constraint sem nome, `smoke_test.sql` sem regressão (bloco N4, 10 asserções, tudo
+  0 constraint sem nome, `smoke_test.sql` sem regressão (bloco N4, 11 asserções, tudo
   PASS), `scripts/guard_dados_sensiveis.py` OK (66 arquivos).
 - **Integração por PR**, a partir do branch
   `home_shopper/t_8c422349-task-dm-016-estrutura-de-solicitacao-de` (worktree do card

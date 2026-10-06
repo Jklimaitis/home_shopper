@@ -4,17 +4,16 @@
 --
 -- TASK-DM-016.
 --
--- !!! STATUS OF THE DECISION !!!
---   The model this file implements -- tkt 1: "the catalogue is written only by
+-- STATUS OF THE DECISION (RATIFIED)
+--   The model this file implements -- form 1: "the catalogue is written only by
 --   a data owner/steward, and a common user opens a REQUEST that must be
---   approved" -- is a RECOMMENDATION that is NOT yet ratified by the owner. The
---   decision card is `t_3c45bfcd` (TASK-DEC-D3) and it is still blocked. The
---   alternative (tkt 2, a private overlay per user) is already discarded in
---   writing by ADR-0004 ("Cada pessoa teria seu proprio products. Descartado:
---   duplicaria a identidade do mesmo item em N cadastros..."), which is why the
---   design below assumes tkt 1. NO integration PR follows from this file until
---   `t_3c45bfcd` leaves blocked: if the owner chooses tkt 2 this card is wrong at
---   the ROOT and must be reverted, not adapted.
+--   approved" -- was RATIFIED by the owner (Jonas) on 2026-10-05. The decision
+--   card is `t_3c45bfcd` (TASK-DEC-D3), now done; the written record is
+--   `docs/decisions/2026-10-05-escrita-catalogo-global.md`. The alternative
+--   (form 2, a private overlay per user) stays discarded in writing by
+--   ADR-0004 ("Cada pessoa teria seu proprio products. Descartado: duplicaria a
+--   identidade do mesmo item em N cadastros..."), which is why the design below
+--   assumes form 1. Integration goes through a PR, never straight to main.
 --
 -- WHY A NEW MIGRATION AND NOT AN EDIT OF 001-008
 --   001-008 are applied and published: the canonical database ran them, and
@@ -119,16 +118,29 @@ CREATE TABLE catalog_write_requests (
 
     -- Personal data never enters `payload`: the payload is what gets PUBLISHED
     -- into the shared catalogue once approved, so an e-mail, a CPF or an NFC-e
-    -- access key inside it would leak into everyone's catalogue. The patterns
-    -- mirror scripts/guard_dados_sensiveis.py; \y (word boundary) is what keeps
-    -- an 11-digit CPF rule from firing inside a longer GTIN
-    -- (an 8/12/13/14-digit run), exactly as the Python guard uses digit
-    -- look-arounds.
+    -- access key inside it would leak into everyone's catalogue.
+    --
+    -- This check is NOT a copy of scripts/guard_dados_sensiveis.py: it is a
+    -- SUPERSET of it. It flags the same four patterns the guard flags -- both
+    -- forms of the NFC-e access key and both forms of the CPF -- and ADDS
+    -- e-mail, which the guard does not look for at all. Both key forms matter:
+    -- a rule that only sees 44 consecutive digits lets through the key written
+    -- in the official 2-4-14-2-3-9-9-1 layout, which is how a person copies it
+    -- out of the SEFAZ app -- the asymmetry the guard's own docstring warns
+    -- against, and the payload is exactly what becomes shared catalogue.
+    --
+    -- PostgreSQL 16 ARE has no look-around, so the formatted key's boundaries
+    -- are expressed by alternation -- `(^|[^0-9-])` ... `([^0-9-]|$)` -- where
+    -- the guard uses `(?<![\d-])` / `(?![\d-])`. For the pure-digit runs, \y
+    -- (word boundary) keeps the 11-digit CPF rule from firing inside a longer
+    -- GTIN (an 8/12/13/14-digit run), the same role the guard's digit
+    -- look-arounds play.
     CONSTRAINT ck_catalog_write_requests_payload_no_pii
         CHECK (payload::text !~ '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
            AND payload::text !~ '\y[0-9]{11}\y'
            AND payload::text !~ '[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}'
-           AND payload::text !~ '\y[0-9]{44}\y')
+           AND payload::text !~ '\y[0-9]{44}\y'
+           AND payload::text !~ '(^|[^0-9-])[0-9]{2}-[0-9]{4}-[0-9]{14}-[0-9]{2}-[0-9]{3}-[0-9]{9}-[0-9]{9}-[0-9]([^0-9-]|$)')
 );
 
 COMMENT ON TABLE catalog_write_requests IS
