@@ -158,8 +158,8 @@ entram no PR que os torna necessários.
   `db/009_catalog_write_requests.sql`. O `TASK-DM-028` (`t_81b0f365`) integrou o conserto
   como `db/014_staging_presentation_requires_product.sql`, renumerou o bloco do smoke de
   `N5` para `N7` e não trouxe o `db/008` (byte a byte idêntico). Prova da cadeia
-  `001`–`014` em `docs/operations/2026-10-06-integracao-db014-conserto-orfao.md`; PR #5, com
-  base neste branch.
+  `001`–`014` em `docs/operations/2026-10-06-integracao-db014-conserto-orfao.md`; o PR #5 nasceu
+  sobre este branch e passou para a `main` quando o #4 foi mergeado (03:26Z).
 - **PR #3 já aberto** para `home_shopper/t_8c422349-task-dm-016-…` (DM-016 isolado). Fica
   superseded pelo PR de integração (o branch dele não tem os rótulos N5 nem a resolução
   do fixture do órfão). Fechar ou rebasear é decisão do coordenador.

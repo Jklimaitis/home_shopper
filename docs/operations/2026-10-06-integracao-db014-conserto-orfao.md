@@ -1,11 +1,14 @@
 # Integração do conserto do presentation órfão como `db/014` (TASK-DM-028)
 
 **Status:** branch pronto e provado; **PR [#5](https://github.com/Jklimaitis/home_shopper/pull/5)
-aberto** com a base no branch do **PR #4** (declara a dependência). O merge não é do implementador.
+aberto contra a `main`**. O merge não é do implementador.
 **Card:** `t_81b0f365` (`TASK-DM-028`), board `home_shopper`
 **Branch:** `home_shopper/t_81b0f365-task-dm-028-renumerar-db-009-do-conserto`
-**Base:** branch do **PR #4** (`home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`,
-head `b6689af`), não a `main` — a cadeia `007`–`013` precisa estar presente para a prova.
+**Base:** `main` em `19015a2`. O card começou sobre o branch do **PR #4**
+(`home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`, head `b6689af`), porque a
+cadeia `007`–`013` precisava estar presente para a prova; o **PR #4 foi mergeado na `main` em
+2026-10-06 03:26Z**, durante o card, e o branch foi rebaseado para a `main` com o mesmo conteúdo
+(mesmo tree object `c358ea44`). A dependência do #4 está satisfeita.
 **Origem trazida:** `wt/t_29d45427` `c391e9c` (`feat: forbid a presentation link without its product`)
 **Data:** 2026-10-06
 
@@ -149,8 +152,28 @@ escreva rodou em `home_shopper`.
 | products / line_items / purchase_notes / users | 384 / 573 / 15 / 1 | 384 / 573 / 15 / 1 |
 | `catalog_write_requests`, `retention_policy`, `staging_lines.review_state` | ausentes (0/0/0) | ausentes (0/0/0) |
 
-As três últimas linhas provam que o canônico ainda está exatamente em `db/001`…`db/006`: nenhuma
-migração do PR #4 nem o `db/014` chegou lá.
+As três últimas linhas provam que o canônico ainda estava exatamente em `db/001`…`db/006` no
+momento da prova: nenhuma migração do PR #4 nem o `db/014` tinha chegado lá **por este card**.
+
+**O que mudou depois, e não foi este card:** às 03:26Z o **PR #4 foi mergeado na `main`**, e nas
+leituras seguintes (a mesma hora) o canônico já aparecia com `db/007`–`013` aplicadas —
+`20 tabelas base / 8 views`, `retention_policy` com 7 linhas, `category_attributes` e
+`catalog_write_requests` presentes. Outro processo aplicou isso; todas as operações deste card no
+canônico foram `psql -tAc` e `pg_dump` de leitura, e a prova de escrita rodou só nos containers
+descartáveis `hs-dm028`. O estado observado no fim do card:
+
+```
+canonical: 20 tabelas base / 8 views / 67 índices / 14 triggers / 8 enums / 117 constraints / 76 funções
+           retention_policy=7   category_attributes=0   catalog_write_requests=0   price_refs=0
+ck_staging_lines_presentation_needs_product = 0   (db/014 ausente, correto: não mergeado)
+tr_staging_lines_presentation_link         = 0
+```
+
+O delta contra a cadeia provada é exatamente os três objetos que o `db/014` acrescenta: `+1`
+constraint, `+1` trigger, `+1` função (118 / 15 / 77 na prova).
+
+Ou seja: o canônico está em `db/001`…`013` e **falta o `db/014`** — que é exatamente o que este PR
+entrega, a ser aplicado pelo dono depois do merge.
 
 `python3 scripts/guard_dados_sensiveis.py` → `guard: OK -- 87 arquivo(s) verificado(s), nenhum
 dado pessoal` (exit 0).
@@ -163,6 +186,7 @@ dado pessoal` (exit 0).
   schema — é pré-condição do arquivo. A CI e as provas acima rodam em banco vazio.
 - **O conserto não é acoplado ao `price_refs`.** `db/014` só toca `staging_lines` (trigger, CHECK,
   limpeza). Não interfere no `TASK-DM-027`.
-- **Dependência de merge:** este PR só faz sentido com o PR #4 dentro; avaliá-lo sozinho mostra
-  `db/014` sem o `db/008`/`db/009` de que ele depende (`ck_staging_lines_no_match`,
-  `ck_staging_lines_review_state_reviewed`).
+- **Dependência de merge — satisfeita.** O PR #4 foi mergeado na `main` (`19015a2`) às 03:26Z
+  durante este card, e o branch já está rebaseado sobre a `main`; o `db/014` depende do
+  `db/008`/`db/009` do #4 (`ck_staging_lines_no_match`, `ck_staging_lines_review_state_reviewed`),
+  que agora estão na `main`.
