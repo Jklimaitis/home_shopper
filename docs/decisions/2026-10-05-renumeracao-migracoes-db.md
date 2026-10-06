@@ -54,8 +54,11 @@ e deixar o `price_refs` no `007`. Rejeitada:
   **não** a referencia — foi conferido por leitura do DDL, não por suposição. Rodá-lo por
   último é inofensivo.
 - **Sem colisão futura.** O próximo número livre é `013`. O `db/009` do card `t_29d45427`
-  (`009_staging_presentation_requires_product.sql`, fora do escopo destes sete) fica
-  registrado como hotspot: quando ele for integrado, colide com `db/009_catalog_write_requests`.
+  (`009_staging_presentation_requires_product.sql`, fora do escopo destes sete) ficou
+  registrado como hotspot: quando fosse integrado, colidiria com
+  `db/009_catalog_write_requests`. **Resolvido:** o `TASK-DM-028` (`t_81b0f365`) integrou o
+  conserto como `db/014_staging_presentation_requires_product.sql` e moveu o bloco do smoke
+  de `N5` para `N7`; a cadeia destes sete termina em `db/013`.
 
 ## 4. O que não muda
 
