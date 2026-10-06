@@ -598,6 +598,214 @@ SELECT 'N3' AS test,
             THEN 'PASS' ELSE 'FAIL' END AS result;
 
 -- -----------------------------------------------------------------------------
+-- N4: catalogue write requests -- intake with approval (TASK-DM-016, `db/009`)
+-- -----------------------------------------------------------------------------
+-- The shared catalogue is written ONLY through a request a data owner/steward
+-- approves (form 1). The gate is enforced by constraints, not by convention:
+-- an APPROVED row cannot exist without a reviewer, an OPEN row cannot carry
+-- one, and the payload may not smuggle personal data into the shared catalogue.
+-- The requester's provenance survives an LGPD erasure, and the reviewer is
+-- actor metadata with NO FK -- so deleting the reviewer cannot falsify an
+-- approval.
+\echo ''
+\echo '--- N4: catalogue write requests (intake + approval) ---'
+DO $$
+DECLARE
+    v_user     UUID;
+    v_reviewer UUID;
+    v_req      UUID;
+    v_email    TEXT := 'requester@example.com';
+    v_ok       BOOLEAN;
+    v_pass     BOOLEAN := true;
+BEGIN
+    INSERT INTO users (name, email) VALUES ('Requester Test', v_email)
+        RETURNING id INTO v_user;
+    INSERT INTO users (name, email) VALUES ('Reviewer Test', 'reviewer@example.com')
+        RETURNING id INTO v_reviewer;
+
+    -- A well-formed OPEN request is accepted.
+    INSERT INTO catalog_write_requests
+        (requested_by, requested_by_email, kind, payload, justification)
+        VALUES (v_user, v_email, 'PRODUCT',
+                '{"name":"Ground coffee 500 g","brand":"Cafe"}'::jsonb,
+                'not in the catalogue yet')
+        RETURNING id INTO v_req;
+
+    -- OPEN with a reviewer is a half-decision: refused.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload, status, reviewed_by)
+            VALUES (v_user, v_email, 'SYNONYM', '{"term":"moida"}'::jsonb,
+                    'OPEN', v_reviewer);
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 OPEN with reviewer refused     : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- APPROVED without a reviewer is refused.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload, status, decided_at)
+            VALUES (v_user, v_email, 'SYNONYM', '{"term":"moida"}'::jsonb,
+                    'APPROVED', now());
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 APPROVED without reviewer      : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- APPROVED without a decision time is refused too.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload, status, reviewed_by)
+            VALUES (v_user, v_email, 'SYNONYM', '{"term":"moida"}'::jsonb,
+                    'APPROVED', v_reviewer);
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 APPROVED without decided_at    : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- An ADJUSTMENT must name the row it adjusts.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload)
+            VALUES (v_user, v_email, 'ADJUSTMENT', '{"factor_base":1000}'::jsonb);
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 ADJUSTMENT without target      : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- Personal data must never enter the shared payload. The strings are BUILT,
+    -- not literal: a literal 11- or 44-digit run in this file would trip
+    -- scripts/guard_dados_sensiveis.py -- the very guard the card says must keep
+    -- passing.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload)
+            VALUES (v_user, v_email, 'PRODUCT',
+                    jsonb_build_object('note', 'falar com joao@example.com'));
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 payload with e-mail refused    : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload)
+            VALUES (v_user, v_email, 'PRODUCT',
+                    jsonb_build_object('cpf', repeat('1', 11)));
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 payload with CPF refused       : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload)
+            VALUES (v_user, v_email, 'PRODUCT',
+                    jsonb_build_object('access_key', repeat('9', 44)));
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 payload with NFC-e key refused : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- A GTIN is NOT personal data: a 13-digit run must pass, so the CPF rule
+    -- cannot fire inside a longer digit string.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload)
+            VALUES (v_user, v_email, 'PRODUCT',
+                    jsonb_build_object('gtin', repeat('7', 13)));
+        v_ok := true;
+    EXCEPTION WHEN check_violation THEN v_ok := false;
+    END;
+    RAISE NOTICE 'N4 payload with GTIN allowed      : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- The approval transition.
+    UPDATE catalog_write_requests
+       SET status = 'APPROVED', reviewed_by = v_reviewer,
+           reviewed_by_email = 'reviewer@example.com',
+           decided_at = now(), review_note = 'approved in test'
+     WHERE id = v_req;
+
+    -- The requester's provenance survives their LGPD erasure: the FK goes NULL,
+    -- the e-mail stays.
+    DELETE FROM users WHERE id = v_user;
+    v_ok := (SELECT count(*) FROM catalog_write_requests
+              WHERE id = v_req
+                AND requested_by IS NULL
+                AND requested_by_email = v_email) = 1;
+    RAISE NOTICE 'N4 requester trace survives delete: %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- Deleting the REVIEWER must not falsify the approval: reviewed_by has no
+    -- FK, so it is never cleared. A FK ON DELETE SET NULL would abort the user
+    -- deletion right here, on ck_catalog_write_requests_decided.
+    DELETE FROM users WHERE id = v_reviewer;
+    v_ok := (SELECT count(*) FROM catalog_write_requests
+              WHERE id = v_req AND reviewed_by IS NOT NULL
+                AND decided_at IS NOT NULL) = 1;
+    RAISE NOTICE 'N4 reviewer survives, approval kept: %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- Leave one pending request so the queue view has something to show.
+    INSERT INTO catalog_write_requests
+        (requested_by, requested_by_email, kind, payload, justification)
+        VALUES (NULL, 'ana@example.com', 'SYNONYM',
+                '{"term":"moida","expands_to":"moida"}'::jsonb,
+                'Ana expects the catalogue to exist; she asks instead of being blocked');
+
+    IF v_pass THEN
+        RAISE NOTICE 'N4 RESULT: PASS (write requests gated by constraints)';
+    ELSE
+        RAISE NOTICE 'N4 RESULT: FAIL';
+    END IF;
+END $$;
+
+SELECT 'N4' AS test,
+       (SELECT count(*) FROM information_schema.columns
+         WHERE table_name='catalog_write_requests'
+           AND column_name IN ('id','requested_by','requested_by_email','kind',
+               'payload','target_id','justification','status','reviewed_by',
+               'reviewed_by_email','review_note','created_at','decided_at')) AS request_columns,
+       (SELECT count(*) FROM pg_constraint WHERE conname IN
+           ('ck_catalog_write_requests_open','ck_catalog_write_requests_decided',
+            'ck_catalog_write_requests_payload_no_pii',
+            'fk_catalog_write_requests_requested_by')) AS key_constraints,
+       (SELECT coalesce(sum(request_count), 0) FROM v_catalog_write_queue
+         WHERE status='OPEN') AS queue_open_count,
+       CASE WHEN (SELECT count(*) FROM information_schema.columns
+                   WHERE table_name='catalog_write_requests'
+                     AND column_name IN ('id','requested_by','requested_by_email','kind',
+                         'payload','target_id','justification','status','reviewed_by',
+                         'reviewed_by_email','review_note','created_at','decided_at')) = 13
+             AND (SELECT count(*) FROM pg_constraint WHERE conname IN
+                   ('ck_catalog_write_requests_open','ck_catalog_write_requests_decided',
+                    'ck_catalog_write_requests_payload_no_pii',
+                    'fk_catalog_write_requests_requested_by')) = 4
+             AND (SELECT coalesce(sum(request_count), 0) FROM v_catalog_write_queue
+                   WHERE status='OPEN') >= 1
+            THEN 'PASS' ELSE 'FAIL' END AS result;
+
+-- -----------------------------------------------------------------------------
 -- N2: purchase_notes is immutable, except the staging link (TASK-DM-010, C2)
 -- -----------------------------------------------------------------------------
 -- The design was decided before but never exercised: an earlier probe ran
