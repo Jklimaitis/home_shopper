@@ -35,7 +35,7 @@ CNPJs, so it is not an identity either. Real identity is
 ## Current state
 
 ```
-17 tables · 6 views · 55 indexes · 20 triggers · 7 enums
+20 tables · 8 views · 67 indexes · 22 triggers · 8 enums
 ```
 
 Built on PostgreSQL 16 and verified by domain tests that use a real NFC-e

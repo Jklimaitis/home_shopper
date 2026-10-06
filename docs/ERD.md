@@ -1,18 +1,20 @@
 # ERD — home_shopper
 
-Generated from the schema applied on PostgreSQL 16: **16 tables, 5 views,
-53 indexes, 11 triggers, 7 enums**. Measured on the canonical database
-`home_shopper-db` on **2026-10-05** (`pg_tables`, `pg_views`, `pg_indexes`,
-`pg_trigger`, `pg_type` in schema `public`) and reproduced by applying
-`db/001_schema.sql` … `db/006_presentation_identifier_review_provenance.sql` in
-order to a clean database — the table list and the index list came out identical.
-Every constraint is named (`pk_`, `fk_`, `uk_`, `ck_`).
+Generated from the schema applied on PostgreSQL 16: **20 tables, 8 views,
+67 indexes, 22 triggers, 8 enums**. Measured on **2026-10-05** in a disposable
+database that applied `db/001_schema.sql` … `db/013_price_refs_sample_count.sql`
+in order (`information_schema.tables`, `information_schema.views`, `pg_indexes`,
+`information_schema.triggers`, `pg_type`/`pg_enum` in schema `public`), and
+reproduced identically on a clone of the canonical data. Every constraint is
+named (`pk_`, `fk_`, `uk_`, `ck_`).
 
-This diagram documents what is **implemented** (`db/001`–`db/006`). The
-structures proposed for the open gaps (L1–L9) are **not** part of it: they live
-unapplied in `db/007_category_attributes_and_category_rules.sql` and
-`seeds/2026-10-05-categories-and-attributes.sql`, and are described in
-`docs/reviews/2026-10-05-lacunas-l1-l9-modelagem.md`.
+This diagram documents what is **implemented** (`db/001`–`db/013`). Migrations
+`db/007`–`db/013` — category attributes and rules, the review decision on
+`staging_lines`, catalogue write requests, the LGPD retention register, the
+catalogue coverage after an erasure, the `users.email` constraints and
+`price_refs.samples_30d` — are integrated into that chain. The entity boxes below
+still cover the `db/001`–`db/006` base; the structures added since are specified
+in the migration files and in `docs/reviews/2026-10-05-lacunas-l1-l9-modelagem.md`.
 
 ```mermaid
 erDiagram
