@@ -170,7 +170,8 @@ Mostrar ao usuário a comparação de preços entre lojas, com alertas de queda 
 
 ### Riscos
 - Dashboard pode ser lento com muitos dados
-- Alertas podem ser falsos positivos (min_30d sem amostras suficientes)
+- Alertas podem ser falsos positivos (janela com poucas amostras: a variação é NULL
+  abaixo de 2 observações, e o número mínimo para alertar segue em aberto — TASK-SPEC-D5)
 
 ---
 
