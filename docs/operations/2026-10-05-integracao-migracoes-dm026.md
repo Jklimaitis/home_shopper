@@ -1,7 +1,8 @@
 # Integração das 7 migrações — prova da cadeia e plano dos PRs (TASK-DM-026)
 
-**Status:** branch pronto e provado; **push e abertura dos PRs aguardam autorização do
-coordenador** (`Nenhum push sem autorização do coordenador` é critério de aceite do card).
+**Status:** branch pronto e provado; **push autorizado pelo coordenador na revisão rodada 1
+(2026-10-05)** — PR único de integração aberto contra `main` (ver §6). Falta só o merge, que
+é do coordenador/dono.
 **Card:** `t_21ea9537` (`TASK-DM-026`), board `home_shopper`
 **Branch:** `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`
 **Base:** `main` em `97eb926` (só `db/001`–`db/006`)
@@ -87,8 +88,8 @@ Contagens lidas no canônico **antes** (início do card) e **depois** de toda a 
 Todos os acessos ao canônico foram de leitura (`psql -tAc`, `pg_dump`). Nenhum `psql`
 que escreva rodou em `home_shopper`.
 
-`python3 scripts/guard_dados_sensiveis.py` → `OK -- 85 arquivo(s), nenhum dado pessoal`
-(exit 0).
+`python3 scripts/guard_dados_sensiveis.py` → `guard: OK -- 86 arquivo(s) verificado(s),
+nenhum dado pessoal` (exit 0).
 
 ## 5. Conflitos que só aparecem na integração (resolvidos aqui)
 
@@ -119,14 +120,20 @@ entre si (item 5.2) e o fixture do item 5.3 só é válido com o `db/008` presen
 sequenciais reabririam exatamente esses conflitos um a um, e nenhum PR intermediário
 poderia exibir a cadeia `db/001`–`013` aplicando limpa.
 
-- **PR único** — head `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`
-  (SHA no comentário do card), base `main`. Título sugerido:
+**Decisão do coordenador — `Robotinik`, 2026-10-05 (revisão rodada 1 do card `t_21ea9537`):
+PR único ratificado.** A leitura literal de "7 PRs na ordem 1→7" fica **superada** por esta
+decisão; o mapa migração→SHA abaixo é preservado para rastreio. O push foi autorizado na
+mesma rodada; o **merge não é do implementador** — o card abre o PR e para (precedente do
+PR #3 / DM-016).
+
+- **PR único** — head `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`,
+  base `main`. Título:
   `feat: integrate the 7 approved migrations, renumber price_refs_sample_count to db/013 (TASK-DM-026)`.
   Corpo: §1–§5 deste documento.
 
-Se o coordenador preferir a leitura literal de "7 PRs na ordem 1→7", o branch de
-integração é uma cadeia linear e cada PR é um prefixo dela — basta apontar o head de cada
-PR para o commit de fechamento da migração correspondente:
+O branch de integração é uma **cadeia linear**; se algum dia for preciso fatiar, cada PR
+seria um prefixo dela, apontando o head para o commit de fechamento da migração
+correspondente:
 
 | PR | Migração | Head (nesta cadeia) |
 |---|---|---|
