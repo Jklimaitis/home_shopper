@@ -598,6 +598,164 @@ SELECT 'N3' AS test,
             THEN 'PASS' ELSE 'FAIL' END AS result;
 
 -- -----------------------------------------------------------------------------
+-- N4: the review decision on staging_lines (TASK-DM-015, `db/008`)
+-- -----------------------------------------------------------------------------
+-- PENDING / CONFIRMED / NO_MATCH / SKIPPED. Before 008, "never reviewed" and
+-- "reviewed, no match" collapsed into product_id IS NULL, match_source='NONE',
+-- and "deferred" had no representation at all. This block checks the states are
+-- enforced, that neither of the two new conclusions moves total_computed, and
+-- that a deferred line comes back in the queue. Runs before N2, which has to be
+-- the last block before ROLLBACK.
+\echo ''
+\echo '--- N4: review_state -- the decision column ---'
+DO $$
+DECLARE
+    v_user  UUID;
+    v_store UUID;
+    v_rec   UUID;
+    v_prod  UUID;
+    v_pres  UUID;
+    v_t0    NUMERIC;
+    v_t1    NUMERIC;
+    v_rec2  RECORD;
+    v_ok    BOOLEAN;
+    v_pass  BOOLEAN := true;
+    -- (8)
+    v_prod2 UUID;
+    v_pres2 UUID;
+    v_line3 UUID;
+BEGIN
+    SELECT id INTO v_user  FROM users  ORDER BY created_at LIMIT 1;
+    SELECT id INTO v_store FROM stores ORDER BY created_at LIMIT 1;
+    SELECT p.id, pr.id INTO v_prod, v_pres
+      FROM products p JOIN presentations pr ON pr.product_id = p.id
+     WHERE p.name = 'Surimi sticks Swift' LIMIT 1;
+
+    INSERT INTO staging_receipts (user_id, source, store_id,
+                                  total_gross, discount_total, amount_paid)
+        VALUES (v_user, 'MANUAL', v_store, 30.00, 0.00, 30.00)
+        RETURNING id INTO v_rec;
+    INSERT INTO staging_lines (receipt_id, line_no, description_raw, sale_unit,
+                               quantity, unit_price, line_total)
+        VALUES (v_rec, 1, 'LINHA PENDENTE', 'pc', 1, 10.00, 10.00),
+               (v_rec, 2, 'LINHA SEM CANDIDATO', 'pc', 1, 20.00, 20.00);
+
+    -- (1) a new line is PENDING and not reviewed.
+    v_ok := (SELECT count(*) FROM staging_lines
+              WHERE receipt_id = v_rec AND review_state = 'PENDING'
+                AND NOT reviewed) = 2;
+    RAISE NOTICE 'N4 new lines are PENDING              : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    SELECT total_computed INTO v_t0 FROM staging_receipts WHERE id = v_rec;
+
+    -- (2) CONFIRMED without a link is refused: it would collapse back into
+    --     NO_MATCH, the exact state the column exists to separate.
+    v_ok := false;
+    BEGIN
+        UPDATE staging_lines SET review_state = 'CONFIRMED', reviewed = TRUE
+         WHERE receipt_id = v_rec AND line_no = 1;
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 CONFIRMED without a link refused   : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- (3) CONFIRMED with the real link is accepted (reviewed travels with it).
+    UPDATE staging_lines SET product_id = v_prod, presentation_id = v_pres,
+                             match_source = 'MANUAL',
+                             review_state = 'CONFIRMED', reviewed = TRUE
+     WHERE receipt_id = v_rec AND line_no = 1;
+    v_ok := (SELECT review_state = 'CONFIRMED' AND reviewed
+               FROM staging_lines WHERE receipt_id = v_rec AND line_no = 1);
+    RAISE NOTICE 'N4 CONFIRMED with the link accepted   : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- (4) "not any" without a reason is refused (PRD F09: motivo em match_note).
+    v_ok := false;
+    BEGIN
+        UPDATE staging_lines SET review_state = 'NO_MATCH', reviewed = TRUE
+         WHERE receipt_id = v_rec AND line_no = 2;
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 NO_MATCH without a reason refused  : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- (5) "not any" with a reason is accepted and leaves the queue.
+    UPDATE staging_lines SET review_state = 'NO_MATCH', reviewed = TRUE,
+                             match_note = 'nenhum candidato serve'
+     WHERE receipt_id = v_rec AND line_no = 2;
+
+    -- (6) deferred: reviewed stays FALSE and the line RETURNS to the queue.
+    UPDATE staging_lines SET review_state = 'SKIPPED', reviewed = FALSE
+     WHERE receipt_id = v_rec AND line_no = 1;
+    SELECT * INTO v_rec2 FROM v_review_queue WHERE staging_receipt_id = v_rec;
+    v_ok := (SELECT review_state = 'SKIPPED' AND NOT reviewed
+               FROM staging_lines WHERE receipt_id = v_rec AND line_no = 1)
+            AND v_rec2.lines_to_review = 1
+            AND v_rec2.lines_skipped = 1;
+    RAISE NOTICE 'N4 SKIPPED re-enters the queue        : % (to_review=%, skipped=%)',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END,
+        v_rec2.lines_to_review, v_rec2.lines_skipped;
+    v_pass := v_pass AND v_ok;
+
+    -- (7) neither state moved the receipt's computed total: review_state is a
+    --     decision, not a value of the line.
+    SELECT total_computed INTO v_t1 FROM staging_receipts WHERE id = v_rec;
+    v_ok := (v_t0 = v_t1) AND v_t1 = 30.00;
+    RAISE NOTICE 'N4 total_computed untouched by states : % (% = %)',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END, v_t0, v_t1;
+    v_pass := v_pass AND v_ok;
+
+    -- (8) deleting the product a CONFIRMED line points at must not abort on
+    --     ck_staging_lines_confirmed: ON DELETE SET NULL unlinks the line and
+    --     it drops back to PENDING (needs review again).
+    v_ok := false;
+    BEGIN
+        INSERT INTO products (name, base_unit) VALUES ('Throwaway unlink test', 'G')
+            RETURNING id INTO v_prod2;
+        INSERT INTO presentations (product_id, factor_base)
+            VALUES (v_prod2, 1000) RETURNING id INTO v_pres2;
+        INSERT INTO staging_lines (receipt_id, line_no, description_raw, sale_unit,
+                                   quantity, unit_price, line_total,
+                                   product_id, presentation_id, match_source,
+                                   reviewed, review_state)
+            VALUES (v_rec, 3, 'LINHA CONFIRMADA', 'pc', 1, 1.00, 1.00,
+                    v_prod2, v_pres2, 'MANUAL', TRUE, 'CONFIRMED')
+            RETURNING id INTO v_line3;
+        DELETE FROM products WHERE id = v_prod2;
+        v_ok := (SELECT review_state = 'PENDING' AND NOT reviewed
+                          AND product_id IS NULL
+                   FROM staging_lines WHERE id = v_line3);
+    EXCEPTION WHEN others THEN v_ok := false;
+    END;
+    RAISE NOTICE 'N4 unlinked CONFIRMED demoted to PENDING: %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    IF v_pass THEN
+        RAISE NOTICE 'N4 RESULT: PASS (review decision column in place)';
+    ELSE
+        RAISE NOTICE 'N4 RESULT: FAIL';
+    END IF;
+END $$;
+
+SELECT 'N4' AS test,
+       enum_range(NULL::review_state)::text[] AS review_states,
+       (SELECT count(*) FROM pg_constraint WHERE conname IN
+           ('ck_staging_lines_review_state_reviewed','ck_staging_lines_confirmed',
+            'ck_staging_lines_no_match')) AS state_constraints,
+       CASE WHEN enum_range(NULL::review_state)::text[]
+                 = ARRAY['PENDING','CONFIRMED','NO_MATCH','SKIPPED']
+             AND (SELECT count(*) FROM pg_constraint WHERE conname IN
+                   ('ck_staging_lines_review_state_reviewed','ck_staging_lines_confirmed',
+                    'ck_staging_lines_no_match')) = 3
+            THEN 'PASS' ELSE 'FAIL' END AS result;
+
+-- -----------------------------------------------------------------------------
 -- N2: purchase_notes is immutable, except the staging link (TASK-DM-010, C2)
 -- -----------------------------------------------------------------------------
 -- The design was decided before but never exercised: an earlier probe ran
