@@ -1307,12 +1307,19 @@ BEGIN
     END IF;
 END $$;
 
+-- Fixture-scoped on purpose: 20 rows are the 4 observations THIS block inserted
+-- (window@example.com) x the 5 presets. An unscoped count(*) answers with the
+-- whole database -- 2420 rows on a clone of the canonical, which holds 480
+-- price_refs -- and reports FAIL on a perfectly good schema. Same determinism
+-- rule as the header of this file: every count pinned to the fixture's own rows.
 SELECT 'N8' AS test,
-       (SELECT count(*) FROM v_price_window) AS window_rows,
+       (SELECT count(*) FROM v_price_window
+         WHERE user_id = (SELECT id FROM users WHERE email='window@example.com')) AS window_rows,
        (SELECT count(DISTINCT window_days) FROM v_price_window) AS presets,
        (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname = 'public' AND p.proname = 'price_window') AS window_fns,
-       CASE WHEN (SELECT count(*) FROM v_price_window) = 20
+       CASE WHEN (SELECT count(*) FROM v_price_window
+                   WHERE user_id = (SELECT id FROM users WHERE email='window@example.com')) = 20
              AND (SELECT count(DISTINCT window_days) FROM v_price_window) = 5
              AND (SELECT count(*) FROM pg_proc p
                     JOIN pg_namespace n ON n.oid = p.pronamespace
