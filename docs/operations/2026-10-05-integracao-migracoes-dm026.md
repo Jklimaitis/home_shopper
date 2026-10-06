@@ -145,6 +145,7 @@ correspondente:
 | 5 | `db/010_retention_policy` | commit de `d7624d5` |
 | 6 | `db/011_orphan_visibility` | commit de `72397a0` |
 | 7 | `db/012_users_email_constraints` | commit de `1e39cf0` |
+| 8 | `db/014_staging_presentation_requires_product` | `c391e9c` de `wt/t_29d45427`, renumerado e com o bloco `N7` (TASK-DM-028) |
 
 Cada um com o SHA de origem, o resultado da prova (§2–§4) e o conflito que ele resolve, no
 corpo do PR. Os commits de fixup (renumeração, rótulos N5/N6, fixture do órfão, contagens)
@@ -152,9 +153,12 @@ entram no PR que os torna necessários.
 
 ## 7. Hotspots e pendências registrados
 
-- **`db/009` futuro.** O card `t_29d45427` (done) publica
-  `db/009_staging_presentation_requires_product.sql`. Quando for integrado, colide com
-  `db/009_catalog_write_requests.sql`. Numerar a partir de `014`.
+- **`db/009` futuro — resolvido.** O card `t_29d45427` (done) publicava
+  `db/009_staging_presentation_requires_product.sql`, que colidia com
+  `db/009_catalog_write_requests.sql`. O `TASK-DM-028` (`t_81b0f365`) integrou o conserto
+  como `db/014_staging_presentation_requires_product.sql`, renumerou o bloco do smoke de
+  `N5` para `N7` e não trouxe o `db/008` (byte a byte idêntico). Prova da cadeia
+  `001`–`014` em `docs/operations/2026-10-06-integracao-db014-conserto-orfao.md`.
 - **PR #3 já aberto** para `home_shopper/t_8c422349-task-dm-016-…` (DM-016 isolado). Fica
   superseded pelo PR de integração (o branch dele não tem os rótulos N5 nem a resolução
   do fixture do órfão). Fechar ou rebasear é decisão do coordenador.
