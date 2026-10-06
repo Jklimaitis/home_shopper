@@ -985,6 +985,180 @@ SELECT 'N5' AS test,
             THEN 'PASS' ELSE 'FAIL' END AS result;
 
 -- -----------------------------------------------------------------------------
+-- N6: LGPD retention -- the register decides, the queue obeys (TASK-DM-017)
+-- -----------------------------------------------------------------------------
+-- Runs before N2: this block inserts audit_log and staging fixtures, and N2 is
+-- the last block precisely so its own fixtures do not disturb the counts above.
+\echo ''
+\echo '--- N6: retention policy and purge queue (db/010) ---'
+DO $$
+DECLARE
+    v_user  UUID;
+    v_ok    BOOLEAN;
+    v_n     INTEGER;
+    v_pass  BOOLEAN := true;
+BEGIN
+    INSERT INTO users (name, email) VALUES ('Retention Test', 'retention@example.com')
+        RETURNING id INTO v_user;
+
+    -- The register arrives seeded by the migration: seven targets, all of them
+    -- carrying a purpose, a legal basis and either a term or a review date.
+    SELECT count(*) INTO v_n FROM retention_policy;
+    RAISE NOTICE 'N6 register has 7 policies       : %',
+        CASE WHEN v_n = 7 THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND (v_n = 7);
+
+    v_ok := (SELECT count(*) FROM retention_policy
+              WHERE btrim(purpose) <> ''
+                AND legal_basis IN ('CONSENT', 'CONTRACT',
+                                    'LEGITIMATE_INTEREST', 'LEGAL_OBLIGATION')
+                AND (retention_days IS NOT NULL OR expires_at IS NOT NULL)) = 7;
+    RAISE NOTICE 'N6 every policy is justified     : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- A term of zero is not a term.
+    v_ok := false;
+    BEGIN
+        INSERT INTO retention_policy (table_name, column_name, purpose, legal_basis, retention_days)
+        VALUES ('users', 'email', 'zero is not a term', 'CONTRACT', 0);
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N6 term of zero refused          : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- No fixed term is allowed, but never without a review date.
+    v_ok := false;
+    BEGIN
+        INSERT INTO retention_policy (table_name, column_name, purpose, legal_basis)
+        VALUES ('users', 'email', 'no term and no review date', 'CONTRACT');
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N6 no term and no review refused : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- A legal basis outside the closed set is not a basis.
+    v_ok := false;
+    BEGIN
+        INSERT INTO retention_policy (table_name, column_name, purpose, legal_basis, retention_days)
+        VALUES ('users', 'email', 'invented basis', 'BECAUSE_WE_WANT', 30);
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N6 invented legal basis refused  : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- The register cannot name a column that does not exist: an unenforceable
+    -- policy is refused instead of being kept as decoration.
+    v_ok := false;
+    BEGIN
+        INSERT INTO retention_policy (table_name, column_name, purpose, legal_basis, retention_days)
+        VALUES ('users', 'email_que_nao_existe', 'ghost target', 'CONTRACT', 30);
+    EXCEPTION WHEN foreign_key_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N6 non-existent target refused   : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- (a) audit payload: one row past the 90-day window, one inside it.
+    INSERT INTO audit_log (user_id, table_name, operation, record_id,
+                           before_data, after_data, occurred_at)
+    VALUES (v_user, 'purchase_notes', 'UPDATE', v_user,
+            '{"k": 1}'::jsonb, '{"k": 2}'::jsonb, now() - interval '100 days'),
+           (v_user, 'purchase_notes', 'UPDATE', v_user,
+            '{"k": 3}'::jsonb, NULL,                now() - interval '10 days');
+
+    -- Both payload columns of the old row are due; the recent row is not.
+    SELECT count(*) INTO v_n FROM v_retention_due
+     WHERE record_owner = v_user AND table_name = 'audit_log';
+    RAISE NOTICE 'N6 audit payload: 2 due, 0 early : %',
+        CASE WHEN v_n = 2 THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND (v_n = 2);
+
+    -- (b) the surviving contact: the clock starts at executed_at, so a request
+    -- that has not concluded is not due.
+    INSERT INTO data_erasure_requests (user_id, email, requested_at, executed_at)
+    VALUES (v_user, 'retention@example.com',  now() - interval '200 days', now() - interval '100 days'),
+           (v_user, 'retention2@example.com', now() - interval '200 days', NULL);
+
+    SELECT count(*) INTO v_n FROM v_retention_due
+     WHERE record_owner = v_user AND table_name = 'data_erasure_requests'
+       AND purge_action = 'NULL_EMAIL';
+    RAISE NOTICE 'N6 email due only after erasure  : %',
+        CASE WHEN v_n = 1 THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND (v_n = 1);
+
+    -- (c) the coupon image: DONE is due immediately (the review is over);
+    -- PENDING gets the 30-day window; a receipt with no path is not a file.
+    INSERT INTO staging_receipts (id, user_id, source, status, file_path,
+                                  total_gross, discount_total, amount_paid, updated_at)
+    VALUES ('e5c0a1b2-0000-0000-0000-00000000d001', v_user, 'MANUAL', 'DONE',    'cupom-done.jpg',  10.00, 0, 10.00, now() - interval '1 hour'),
+           ('e5c0a1b2-0000-0000-0000-00000000d002', v_user, 'MANUAL', 'PENDING', 'cupom-fresh.jpg', 10.00, 0, 10.00, now()),
+           ('e5c0a1b2-0000-0000-0000-00000000d003', v_user, 'MANUAL', 'PENDING', 'cupom-velho.jpg', 10.00, 0, 10.00, now() - interval '40 days'),
+           ('e5c0a1b2-0000-0000-0000-00000000d004', v_user, 'MANUAL', 'PENDING', NULL,              10.00, 0, 10.00, now() - interval '40 days');
+
+    SELECT count(*) INTO v_n FROM v_retention_due
+     WHERE record_owner = v_user AND table_name = 'staging_receipts'
+       AND purge_action = 'DELETE_FILE';
+    RAISE NOTICE 'N6 image: DONE + stale, not fresh: %',
+        CASE WHEN v_n = 2 THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND (v_n = 2);
+
+    -- The trusted layer never enters the automatic queue: its policies carry no
+    -- term, and every branch of the view requires one.
+    SELECT count(*) INTO v_n FROM v_retention_due
+     WHERE table_name IN ('purchase_notes', 'line_items', 'users');
+    RAISE NOTICE 'N6 trusted layer stays out       : %',
+        CASE WHEN v_n = 0 THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND (v_n = 0);
+
+    -- The queue cannot contain a policy without a term, ever.
+    SELECT count(*) INTO v_n FROM v_retention_due WHERE retention_days IS NULL;
+    RAISE NOTICE 'N6 no term never appears in queue: %',
+        CASE WHEN v_n = 0 THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND (v_n = 0);
+
+    -- The e-mail has to be removable, or the registered window cannot be met
+    -- (db/010 drops NOT NULL and keeps ck_data_erasure_email).
+    v_ok := (SELECT is_nullable FROM information_schema.columns
+              WHERE table_name = 'data_erasure_requests' AND column_name = 'email') = 'YES'
+        AND EXISTS (SELECT 1 FROM pg_constraint
+                     WHERE conname = 'ck_data_erasure_email');
+    RAISE NOTICE 'N6 email can be minimized        : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- An empty address is not a removal.
+    v_ok := false;
+    BEGIN
+        INSERT INTO data_erasure_requests (user_id, email) VALUES (v_user, '  ');
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N6 empty email refused           : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    IF v_pass THEN
+        RAISE NOTICE 'N6 RESULT: PASS (register governs the purge queue)';
+    ELSE
+        RAISE NOTICE 'N6 RESULT: FAIL';
+    END IF;
+END $$;
+
+SELECT 'N6' AS test,
+       (SELECT count(*) FROM retention_policy) AS policies,
+       (SELECT count(*) FROM retention_policy WHERE retention_days IS NULL) AS no_term,
+       (SELECT count(*) FROM v_retention_due WHERE retention_days IS NULL) AS leaked_no_term,
+       (SELECT count(*) FROM pg_trigger WHERE tgname = 'tr_retention_policy_target') AS target_trigger,
+       CASE WHEN (SELECT count(*) FROM retention_policy) = 7
+             AND (SELECT count(*) FROM v_retention_due WHERE retention_days IS NULL) = 0
+             AND (SELECT count(*) FROM pg_trigger
+                   WHERE tgname = 'tr_retention_policy_target') = 1
+            THEN 'PASS' ELSE 'FAIL' END AS result;
+
+-- -----------------------------------------------------------------------------
 -- N2: purchase_notes is immutable, except the staging link (TASK-DM-010, C2)
 -- -----------------------------------------------------------------------------
 -- The design was decided before but never exercised: an earlier probe ran
