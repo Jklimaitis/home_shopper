@@ -242,32 +242,60 @@ The 120 zeros are honest: two observations of the SAME price. "It did not vary" 
 the data supports. What the view never does is put a 0 where nothing is measurable — with
 fewer than two observations the value is NULL, and `coverage` says why.
 
-### Plan — the group key order is what the index can stream
+### Plan — what the group key does, and does not, buy
 
 Real base (480 rows): `v_price_window` at preset 30 is served by
 `Index Scan using idx_price_refs_lookup … loops=480` (one range scan per observation), 1.3 ms;
 `price_window(user, 365)` returns 393 rows in 3.9 ms. At this size the plan is not the point.
 
-The point needs volume, so it was measured on 358,400 rows for ONE user
-(400 products × 8 stores × 112 dates), same index, `EXPLAIN (ANALYZE)`, 1-day window:
+The point needs volume, so it was measured on 358,400 rows for ONE user (400 products × 8
+stores × 112 dates) **built inside the real schema** (`db/001…016`), inserted in `ref_date`
+order — the order `scripts/load_price_refs.py` writes — `EXPLAIN (ANALYZE)`, 1-day window
+(3,200 of the 358,400 rows kept), best of 3:
 
-| group key | plan | execution time |
+| group key | default settings | with the index order forced |
 |---|---|---|
-| `(product_id, store_id)` | `Index Only Scan using bench_refs_lookup` → **`GroupAggregate`, no Sort node** | **5.5 ms** (best of 3: 7.8 / 6.0 / 5.5) |
-| `(product_id, store_id, base_unit)` | same index → `Incremental Sort` → `GroupAggregate` | 7.5 ms (best of 3: 9.7 / 7.8 / 7.5) |
-| `(store_id, product_id)` | same index → `Sort` (321 kB) → `GroupAggregate` | 9.8 ms (single run) |
+| `(product_id, store_id)` | `Parallel Seq Scan` → `Sort` 127 kB → `Partial/Finalize GroupAggregate`, **10.9 ms** | `GroupAggregate` ← `Incremental Sort` 27 kB (Presorted Key: product_id) ← `Index Scan using idx_price_refs_user_product`, **2.7 ms** |
+| `(store_id, product_id)` | same shape, **11.4 ms** | `GroupAggregate` ← `Sort` 322 kB ← same index, **3.0 ms** |
+| `(product_id, store_id, base_unit)` | same shape, **10.8 ms** | `GroupAggregate` ← `Incremental Sort` 27 kB ← same index, **2.4 ms** |
 
-`base_unit` is not in `idx_price_refs_lookup (user_id, product_id, store_id, ref_date)`, so
-adding it to the key inserts a sort; reversing the key inserts a bigger one. `db/016` groups
-by `(product_id, store_id)` and takes the window's unit with `min(base_unit)`, exposing
-`unit_count` so a pair that ever held two units shows up instead of being silently aggregated
-(measured: 0 such pairs).
+Every cell is the best of 3 in one session on the same 358,400 rows; "forced" = `enable_seqscan =
+off, enable_bitmapscan = off`. Under default settings the three key orders are indistinguishable
+(10.8–11.4 ms).
 
-**The condition, measured too.** With the window covering most of the table and default
-settings, the planner abandons the index order: the same shape at 365 days over the same
-358,400 rows plans as `Parallel Seq Scan` → `Finalize HashAggregate`, 31.9 ms. The query
-shape is what `db/016` fixes; which plan wins is the planner's, and it depends on how much of
-the user's history the window covers.
+**What the measurement supports.** The pair key repeats the leading order of both indexes on
+the table — `idx_price_refs_user_product (user_id, product_id, ref_date DESC)` and
+`idx_price_refs_lookup (user_id, product_id, store_id, ref_date DESC)` — so an ordered index
+scan feeds the aggregate with `product_id` already sorted: `GroupAggregate`, never
+`HashAggregate`, and no sort of the whole window. Reversing the key to `(store_id,
+product_id)` throws that away and sorts the entire window: 322 kB against 27 kB in 100 groups.
+`base_unit` is in neither index and costs nothing extra — the second key column needs the
+incremental sort either way.
+
+**What it does not support: that the planner picks that plan.** With default settings the
+1-day window keeps 3,200 of the 358,400 rows and the planner runs a `Parallel Seq Scan` →
+`Sort` 127 kB → `GroupAggregate` (10.9 ms) — the same shape, and the same time within noise,
+for the reversed key (11.4 ms) and the `base_unit` key (10.8 ms); `product_id` alone plans the
+same way (13.2 ms, single run). At this selectivity the key order buys nothing. Turning
+parallelism off (`SET max_parallel_workers_per_gather = 0`) makes it take the index path — the
+"forced" plan above, 2.7 ms best of 3 (the first, cold run is 5.1 ms).
+`idx_price_refs_lookup` itself shows up only when **both** key columns are constrained — the
+product-detail query plans as `Index Scan using idx_price_refs_lookup`, 0.05 ms — because a
+pure date window carries no `store_id` predicate, and `store_id` is that index's third column.
+
+`db/016` groups by `(product_id, store_id)` and takes the window's unit with `min(base_unit)`,
+exposing `unit_count` so a pair that ever held two units shows up instead of being silently
+aggregated (measured: 0 such pairs).
+
+**The condition, measured too.** Widening the window stops the streaming even with the index
+forced: 30 days (48,000 rows) plans as `HashAggregate`, 17.5 ms (best of 3). And at this volume
+the aggregate is not where `price_window()` spends its time: at 1 day the whole call is 60.3 ms,
+of which 51 ms is the `pairs` CTE (`SELECT DISTINCT product_id, store_id` for the user — a
+`Seq Scan` + `HashAggregate` over all 358,400 rows, the price of returning pairs with **no**
+observation in the window); at 365 days it is 463 ms with the sort spilling to disk (23 MB).
+The query shape is what `db/016` fixes; which plan wins is the planner's, and it depends on
+how much of the user's history the window covers — and, for the pair shape, on how many pairs
+the user has.
 
 ---
 

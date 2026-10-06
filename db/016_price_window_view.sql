@@ -86,19 +86,49 @@
 --   so one query could serve one preset -- the thing D10 rejects. Both objects
 --   below take the window from a join, not from a frame.
 --
--- GROUP BY (product_id, store_id) -- MEASURED, WITH ITS CONDITION
+-- GROUP BY (product_id, store_id) -- MEASURED ON THE REAL SCHEMA, WITH ITS
+--                                      CONDITION
 --
---   idx_price_refs_lookup is (user_id, product_id, store_id, ref_date). The
---   pair key below repeats that order, so the aggregate streams: on a 358,400
---   row single-user table, one day of window, the plan is
---   `Index Scan using idx_price_refs_lookup` -> `GroupAggregate` with NO Sort
---   node. Measured alternatives, same rows, same settings: adding `base_unit`
---   to the group key forces an `Incremental Sort` (base_unit is not in the
---   index), and reversing the key to (store_id, product_id) forces a full Sort.
---   The condition, also measured: with the window covering most of the table
---   the planner prefers a parallel Seq Scan (or Bitmap Index Scan +
---   HashAggregate), and the index's ORDER stops being used. The shape is what
---   this migration controls; which plan wins is the planner's business.
+--   The pair key repeats the leading order of BOTH indexes that touch this
+--   table -- idx_price_refs_user_product (user_id, product_id, ref_date DESC)
+--   and idx_price_refs_lookup (user_id, product_id, store_id, ref_date DESC) --
+--   so an ordered index scan feeds the aggregate with product_id already
+--   sorted. Measured on 358,400 rows for ONE user (400 products x 8 stores x
+--   112 dates, inserted in ref_date order -- the order the batch writes), 1-day
+--   window (3,200 of the 358,400 rows kept), EXPLAIN (ANALYZE), best of 3:
+--
+--     (product_id, store_id)      GroupAggregate <- Incremental Sort 27 kB,
+--                                 Presorted Key: product_id <- Index Scan using
+--                                 idx_price_refs_user_product          2.7 ms
+--     (store_id, product_id)      GroupAggregate <- Sort 322 kB <- Index Scan
+--                                 using idx_price_refs_user_product    3.0 ms
+--
+--   ("forced" = enable_seqscan = off, enable_bitmapscan = off.) Both keys give
+--   a GroupAggregate, never a HashAggregate, and the pair key only sorts inside
+--   each product (27 kB, 100 groups) where the reversed key sorts the whole
+--   window (322 kB). base_unit is in neither index and changes nothing: the
+--   second key column needs an incremental sort either way (2.4 ms).
+--
+--   THE CONDITION -- and it is the settings, not the key, that decide at this
+--   selectivity. With DEFAULT settings the planner does not use the index order
+--   here: the 1-day window keeps 3,200 rows, so it runs
+--   `Parallel Seq Scan -> Sort 127 kB -> Partial/Finalize GroupAggregate`
+--   (10.9 ms, best of 3) -- and the SAME shape and time for the reversed key
+--   (11.4 ms) and the base_unit key (10.8 ms); product_id alone plans the same
+--   way (13.2 ms, single run). Turning parallelism off makes
+--   it take the index path, the "forced" plan above (2.7 ms). Widen the window
+--   and the streaming stops even with the index forced: 30 days (48,000 rows)
+--   plans as HashAggregate, 17.5 ms. idx_price_refs_lookup itself only appears
+--   when BOTH key columns are constrained -- the product-detail query:
+--   `Index Scan using idx_price_refs_lookup`, 0.05 ms -- because a pure date
+--   window has no store_id predicate, and store_id is that index's third
+--   column. The shape is what this migration controls; which plan wins is the
+--   planner's business.
+--
+--   (An earlier version of this paragraph claimed an `Index Only Scan` over a
+--   benchmark table at 5.5 ms. No index on price_refs contains base_price --
+--   the aggregate has to fetch it -- so an Index Only Scan is impossible for
+--   this shape, and the table that was measured was not this schema's.)
 -- =============================================================================
 
 BEGIN;
