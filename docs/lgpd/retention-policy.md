@@ -87,7 +87,7 @@ Notas que a tabela não comporta:
 - **Por que a imagem do cupom tem dois prazos.** É o dado mais perigoso do sistema: mostra CPF,
   endereço e cesta, e é **pixel** — nenhuma consulta encontra o CPF dentro dele (ADR-0005 §2).
   Enquanto a nota está em revisão, apagá-la impede a própria revisão. Quando a nota entra em
-  `DONE`, a finalidade acabou e não há razão para conservar: a linha "40 dias" não é uma
+  `DONE`, a finalidade acabou e não há razão para conservar: a linha "30 dias" não é uma
   carência, é o caso `IN_REVIEW`. Em `v_retention_due` isso é explícito — `DONE` vence com
   `due_at = updated_at`, sem espera.
 - **Por que o payload de auditoria é descartado, e não a linha.** O art. 16, IV autoriza
