@@ -146,7 +146,7 @@ SELECT (SELECT sr.id FROM staging_receipts sr JOIN users u ON u.id=sr.user_id
          WHERE u.name='Survivor B'),
        1, 'PRODUTO SO STAGING UN', 'UN', 1, 3.30, 3.30,
        (SELECT id FROM products WHERE name='Produto So Staging'),
-       'DESCRIPTION', TRUE;
+       'DESCRIPTION', FALSE;
 
 -- -----------------------------------------------------------------------------
 -- C0 -- control: BEFORE the purge, both original products have history
