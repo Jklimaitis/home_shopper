@@ -1,8 +1,9 @@
 # Integração das 7 migrações — prova da cadeia e plano dos PRs (TASK-DM-026)
 
 **Status:** branch pronto e provado; **push autorizado pelo coordenador na revisão rodada 1
-(2026-10-05)** — PR único de integração aberto contra `main` (ver §6). Falta só o merge, que
-é do coordenador/dono.
+(2026-10-05)** — PR único de integração **#4** aberto contra `main`
+(https://github.com/Jklimaitis/home_shopper/pull/4, ver §6). Falta só o merge, que é do
+coordenador/dono.
 **Card:** `t_21ea9537` (`TASK-DM-026`), board `home_shopper`
 **Branch:** `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`
 **Base:** `main` em `97eb926` (só `db/001`–`db/006`)
@@ -126,8 +127,8 @@ decisão; o mapa migração→SHA abaixo é preservado para rastreio. O push foi
 mesma rodada; o **merge não é do implementador** — o card abre o PR e para (precedente do
 PR #3 / DM-016).
 
-- **PR único** — head `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`,
-  base `main`. Título:
+- **PR único — #4** — head `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`,
+  base `main` — https://github.com/Jklimaitis/home_shopper/pull/4. Título:
   `feat: integrate the 7 approved migrations, renumber price_refs_sample_count to db/013 (TASK-DM-026)`.
   Corpo: §1–§5 deste documento.
 
