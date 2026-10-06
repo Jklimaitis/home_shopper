@@ -1,7 +1,7 @@
 # Integração do conserto do presentation órfão como `db/014` (TASK-DM-028)
 
-**Status:** branch pronto e provado; **PR aberto contra o PR #4** (declara a dependência).
-O merge não é do implementador.
+**Status:** branch pronto e provado; **PR [#5](https://github.com/Jklimaitis/home_shopper/pull/5)
+aberto** com a base no branch do **PR #4** (declara a dependência). O merge não é do implementador.
 **Card:** `t_81b0f365` (`TASK-DM-028`), board `home_shopper`
 **Branch:** `home_shopper/t_81b0f365-task-dm-028-renumerar-db-009-do-conserto`
 **Base:** branch do **PR #4** (`home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`,
