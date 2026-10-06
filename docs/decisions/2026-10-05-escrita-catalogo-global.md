@@ -6,7 +6,7 @@
 comunicada pelo Robotinik em comentário do card, 2026-10-05
 **Forma decidida:** FORMA 1 — escrita com aprovação
 **Alternativa descartada:** FORMA 2 (base/overlay por usuário)
-**Implementação:** `db/009_catalog_write_requests.sql`, `tests/smoke_test.sql` (bloco N4),
+**Implementação:** `db/009_catalog_write_requests.sql`, `tests/smoke_test.sql` (bloco N5),
 card de execução `t_8c422349`
 
 ---
@@ -90,7 +90,7 @@ e o `CHECK` (`APPROVED` exige revisor) dispararia dentro da mesma instrução, q
 (`audit_log.user_id`, ADR-0004 §5; e o ponteiro de proveniência de `db/006`), sempre
 resolvida removendo a FK, nunca enfraquecendo o invariante. O revisor vira **metadado de
 ator** (como `audit_log.user_id`), e `reviewed_by_email` guarda o rastro legível. O teste
-N4 do `smoke_test.sql` prova: aprovação continua íntegra após `DELETE FROM users` do
+N5 do `smoke_test.sql` prova: aprovação continua íntegra após a remoção do
 revisor.
 
 O `CHECK` de dado pessoal no `payload` **não é cópia** de
@@ -110,7 +110,7 @@ propósito**: um falso positivo manda o solicitante reescrever, que é a direç�
 ## 3. Estado
 
 - `db/009_catalog_write_requests.sql` **aplicado limpo em base descartável** (001→009),
-  0 constraint sem nome, `smoke_test.sql` sem regressão (bloco N4, 11 asserções, tudo
+  0 constraint sem nome, `smoke_test.sql` sem regressão (bloco N5, 11 asserções, tudo
   PASS), `scripts/guard_dados_sensiveis.py` OK (66 arquivos).
 - **Integração por PR**, a partir do branch
   `home_shopper/t_8c422349-task-dm-016-estrutura-de-solicitacao-de` (worktree do card

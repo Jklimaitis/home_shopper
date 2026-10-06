@@ -13,7 +13,7 @@ divergirem, o código é que está rodando — mas a divergência é um defeito 
   portal observa que o texto foi alterado pela Resolução CD/ANPD nº 15, de 24/04/2024).
 
 **Estado:** `db/010` e os dois scripts de expurgo estão implementados e cobertos por asserções
-(N4 em `tests/smoke_test.sql`). **Não** existe agendamento: o expurgo roda quando alguém o
+(N6 em `tests/smoke_test.sql`). **Não** existe agendamento: o expurgo roda quando alguém o
 roda. Ver "O que ainda não existe".
 
 ---
