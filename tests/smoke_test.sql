@@ -897,7 +897,7 @@ BEGIN
                         ||'-'||'9'));
     EXCEPTION WHEN check_violation THEN v_ok := true;
     END;
-    RAISE NOTICE 'N4 payload with key formatted refused: %',
+    RAISE NOTICE 'N5 payload with key formatted refused: %',
         CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
     v_pass := v_pass AND v_ok;
 
