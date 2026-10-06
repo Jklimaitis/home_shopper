@@ -1,31 +1,17 @@
-# Proposta — escrita no catálogo global (TASK-DM-016 / card de decisão `t_3c45bfcd`)
+# Decisão — escrita no catálogo global (TASK-DM-016 / card de decisão `t_3c45bfcd`)
 
-**Status:** **PROPOSTA — NÃO RATIFICADA.** Isto **não** é uma decisão do Jonas. A
-decisão formal vive no card `t_3c45bfcd` (`TASK-DEC-D3`), que está **blocked**. Por
-instrução do coordenador (Robotinik, 2026-10-05, durante a execução de `t_8c422349`),
-este material **não** foi escrito em `docs/decisions/` enquanto `t_3c45bfcd` não sair de
-blocked — para não vender como decidido o que ainda é recomendação.
-**Data:** 2026-10-05
-**Forma proposta:** FORMA 1 — escrita com aprovação.
-**Alternativa descartada:** FORMA 2 (base/overlay por usuário).
-**Implementação (em branch, não integrada):** `db/009_catalog_write_requests.sql`,
-`tests/smoke_test.sql` (bloco N4).
-**Card de execução:** `t_8c422349`.
+**Status:** **ACEITA** — 2026-10-05
+**Decisão de:** **Jonas** (dono da decisão) · **execução:** knuckles
+**Registrada em:** 2026-10-05, card `t_3c45bfcd` (`TASK-DEC-D3`) — ratificação
+comunicada pelo Robotinik em comentário do card, 2026-10-05
+**Forma decidida:** FORMA 1 — escrita com aprovação
+**Alternativa descartada:** FORMA 2 (base/overlay por usuário)
+**Implementação:** `db/009_catalog_write_requests.sql`, `tests/smoke_test.sql` (bloco N4),
+card de execução `t_8c422349`
 
 ---
 
-## 0. O que este documento é, e o que não é
-
-É: a proposta técnica de desenho para a escrita no catálogo compartilhado, com data, o
-texto da forma escolhida e a consequência honesta — pronta para virar
-`docs/decisions/2026-10-05-escrita-catalogo-global.md` assim que o Jonas ratificar.
-
-Não é: uma decisão. Enquanto `t_3c45bfcd` estiver blocked, nada aqui é ratificado, e
-nenhum PR de integração é aberto. **Se o Jonas escolher a FORMA 2 (overlay por
-usuário), este card está errado na raiz e deve ser revertido, não adaptado** — a
-estrutura abaixo assume base única e compartilhada.
-
-## 1. Texto da decisão proposta
+## 0. Decisão registrada (o que ficou decidido)
 
 > **FORMA 1 — escrita com aprovação.** Somente responsável/administrador cria produto,
 > apresentação e sinônimo COMPARTILHADO. O usuário comum abre uma **solicitação**
@@ -33,6 +19,21 @@ estrutura abaixo assume base única e compartilhada.
 > catálogo global. A base continua **única e compartilhada**: não existe base por
 > usuário nem overlay.
 > **Data:** 2026-10-05.
+
+Ratificação no card `t_3c45bfcd`: *"RATIFICADA pelo Jonas em 2026-10-05: FORMA 1, com
+aprovacao. Somente responsavel/administrador cria produto, apresentacao e sinonimo
+COMPARTILHADO; o usuario comum abre solicitacao. Base unica e compartilhada, sem overlay
+nem DB por usuario."*
+
+Efeitos, ponto a ponto (critérios de aceite da decisão):
+
+| Questão | Decisão |
+|---|---|
+| Quem cria produto, apresentação e sinônimo compartilhado | **responsável/administrador** |
+| A criação de um usuário vale para os outros? | só **depois de aprovada**: a solicitação aprovada publica no catálogo **compartilhado**, então vale para todos |
+| Item global que se revela errado | corrigido por solicitação de `ADJUSTMENT` apontando o alvo (`target_id`); a linha global só muda **após aprovação**, com revisor e motivo registrados |
+| Existe catálogo por usuário / overlay? | **não**. Base única e compartilhada (o ADR-0004 já havia descartado a forma 2 por escrito) |
+| Sinônimo privado | continua suportado por `synonyms.scope` (`scope = user_id`); é escopo de **associação**, não um segundo catálogo |
 
 ### Por que (leitura de mercado, Robotinik 2026-10-05)
 
@@ -66,7 +67,7 @@ mapeamento entre catálogos privados que ninguém mantém."*
   sinônimo privado é decisão em aberto (card D3-follow), e uma FK agora a decidiria por
   acidente.
 
-## 2. Consequência registrada (honestidade brutal)
+## 1. Consequência registrada (honestidade brutal)
 
 Esta decisão resolve **contaminação alheia** (um erro de um usuário não reescreve o
 catálogo de todos) e dá um **caminho à Ana** (persona 2.2, que não cadastra catálogo:
@@ -78,7 +79,7 @@ risco 13.9 (custo recorrente de revisão) **não** é resolvido por esta decisã
 "cada um revisa a mesma linha" por "cada um espera um aprovador que hoje é ele mesmo".
 Não vender a decisão como se ela removesse esse custo.
 
-## 3. Uma decisão de engenharia dentro do desenho (declarada)
+## 2. Uma decisão de engenharia dentro do desenho (declarada)
 
 `reviewed_by` **não** tem FK para `users`, apesar da lista de colunas do card dizer
 "(FK users, nullable)". Motivo: uma FK `ON DELETE SET NULL` faria o caminho de exclusão
@@ -96,9 +97,11 @@ O `CHECK` de dado pessoal no `payload` espelha `scripts/guard_dados_sensiveis.py
 **conservador de propósito**: um falso positivo manda o solicitante reescrever, que é a
 direção segura (ADR-0004, "favorável à revisão").
 
-## 4. Estado
+## 3. Estado
 
 - `db/009_catalog_write_requests.sql` **aplicado limpo em base descartável** (001→009),
-  0 constraint sem nome, `smoke_test.sql` sem regressão (bloco N4 novo, tudo PASS).
-- **Não integrado.** Sem PR. Sem `docs/decisions/` (por instrução do coordenador).
-- **Bloqueio de ratificação:** `t_3c45bfcd`.
+  0 constraint sem nome, `smoke_test.sql` sem regressão (bloco N4, 10 asserções, tudo
+  PASS), `scripts/guard_dados_sensiveis.py` OK (66 arquivos).
+- **Integração por PR**, a partir do branch
+  `home_shopper/t_8c422349-task-dm-016-estrutura-de-solicitacao-de` (worktree do card
+  `t_8c422349`). Nunca direto na `main`.
