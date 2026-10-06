@@ -1,6 +1,6 @@
 # price_refs batch — `line_items` → `price_refs`
 
-Card: **TASK-DM-019**. Contract: **ADR-0003 §5**. Migration: **`db/007_price_refs_sample_count.sql`**.
+Card: **TASK-DM-019**. Contract: **ADR-0003 §5**. Migration: **`db/013_price_refs_sample_count.sql`**.
 Writer: **`scripts/load_price_refs.py`**.
 
 `price_refs` is populated by a job, not by a trigger (ADR-0003 §5). Until this batch
@@ -39,7 +39,7 @@ and would have been left NULL by a `current_date` window.
 of values `min_30d`/`max_30d` were taken over. ADR-0003 requires a **minimum** number of
 samples before those columns may drive an alert ("alertar sobre uma única compra é ficção")
 and leaves the number as a product decision (**TASK-SPEC-D5**). The batch does **not**
-decide the number; it records the count (new column, `db/007`) so the threshold can be
+decide the number; it records the count (new column, `db/013`) so the threshold can be
 applied at alert time. Without it the threshold is undecidable, because the window is
 relative to `ref_date` and cannot be recomputed from `price_refs` once the row is stored.
 
@@ -59,7 +59,7 @@ it is a one-line change where `NULL::numeric` sits in the batch SQL.
 ## 2. Evidence — disposable base, real data
 
 Container `hs-t019` (`postgres:16-alpine`), created for this card and discarded afterwards.
-Schema applied as `db/001 … db/007` in order; data is the **real** 15 notes / 573 lines,
+Schema applied as `db/001 … db/013` in order; data is the **real** 15 notes / 573 lines,
 loaded by `scripts/load_receipts.py` from the private sources.
 
 ```
@@ -140,7 +140,7 @@ observations; whether 2 is enough to alert is the open product decision.
   The batch now records `samples_30d` so this can be applied without re-deriving anything.
 - **`var_pct_30d` formula** (amplitude vs signed trend) → product decision; the column
   stays NULL until it is made.
-- The canonical database has **not** been migrated or populated. `db/007` and the batch run
+- The canonical database has **not** been migrated or populated. `db/013` and the batch run
   there only on Jonas's go.
 
 ## 4. How to run

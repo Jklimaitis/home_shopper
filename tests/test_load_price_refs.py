@@ -15,7 +15,7 @@ What is being pinned down, and why it is worth a test
 * `base_unit` is part of the window join. Dropping it would `min()` across
   `0,0299 in G` and `29,9 in KG` (ADR-0003 1).
 * `samples_30d` is written -- the count the alert minimum needs (ADR-0003
-  pending item, db/007). Without it the threshold is undecidable later.
+  pending item, db/013). Without it the threshold is undecidable later.
 * `var_pct_30d` is NOT written (left NULL): ADR-0003 does not define the
   formula, so neither reading may be stored by default.
 * The re-run is a true no-op: the `ON CONFLICT ... DO UPDATE` carries a

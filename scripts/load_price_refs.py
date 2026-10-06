@@ -40,7 +40,7 @@ sobre uma unica compra e ficcao") and leaves that number as a product decision
 (TASK-SPEC-D5). This loader does not decide the number -- it writes the count so
 the decision can be applied later. Without it the threshold is undecidable,
 because the window is relative to `ref_date` and cannot be recomputed from
-`price_refs` once the row is stored (migration `db/007`).
+`price_refs` once the row is stored (migration `db/013`).
 
 ### `var_pct_30d` is left NULL, deliberately
 
