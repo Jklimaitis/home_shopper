@@ -8,12 +8,12 @@
 --   A aplicação no canônico é passo separado, com go do Jonas.
 --
 -- O QUE ESTE ARQUIVO FAZ
---   Atribui `products.category_id` para cada um dos 384 produtos do catálogo,
---   a partir da evidência verbatim do cupom (`presentation_sources.description_raw`),
---   e registra — na própria linha da tabela de mapeamento — a justificativa de cada
---   decisão. Produtos que não caibam nas 8 categorias ficam com `category_id` NULL
---   de propósito, e também estão listados aqui (categoria NULL), para que a decisão
---   fique registrada e auditável no próprio seed.
+--   Atribui `products.category_id` para CADA UM dos 384 produtos do catálogo, a partir
+--   da evidência verbatim do cupom (`presentation_sources.description_raw`), e registra
+--   — na própria linha da tabela de mapeamento — a justificativa de cada decisão.
+--   Os 384 saem classificados: NÃO há categoria vazia tolerada. O seed ABORTA se algum
+--   produto ficar sem categoria, se o mapeamento não cobrir o catálogo inteiro ou se o
+--   resultado não bater com a contagem por categoria.
 --
 -- POR QUE ISTO NÃO ESTÁ EM db/
 --   Mesmo motivo do seed de categorias (`seeds/2026-10-05-categories-and-attributes.sql`):
@@ -30,46 +30,62 @@
 --      14 declarações. Essa versão JÁ ESTÁ na `main` (PR #7, commit `d7265db`), e o
 --      canônico está nela desde 2026-10-06. Se a sua cópia for a antiga (6 categorias /
 --      10 declarações), você está num branch cortado antes do PR #7: use a da `main`.
---      Este seed ABORTA com mensagem explícita se `Limpeza` ou `Higiene` não existirem:
---      sem as 8 categorias a classificação seria silenciosamente parcial.
+--      Este seed ABORTA com mensagem explícita se as 8 categorias não existirem: sem
+--      elas a classificação seria silenciosamente parcial.
 --   3. este arquivo.
 --
--- DECISÃO DE FRONTEIRA CITADA NAS LINHAS DE PRODUTO
---   Ovos: os 5 produtos de ovo entram em `Carnes` por decisão do Jonas de 2026-10-06
---   (card `t_e1fae368`): "Ovo é considerado Proteína - entra junto com Bovinos, Aves".
---   A consequência de modelagem (Carnes declara `species`, `cut` e `seasoning`, e `cut`/
---   `seasoning` não se aplicam a ovo) está registrada no relatório, §4.
+-- DECISÕES DE FRONTEIRA DE 2026-10-06 CITADAS NAS LINHAS DE PRODUTO
+--   (a) Ovos: os 5 produtos de ovo entram em `Carnes` por decisão do Jonas (card
+--       `t_e1fae368`): "Ovo é considerado Proteína - entra junto com Bovinos, Aves".
+--       A consequência de modelagem (Carnes declara `species`, `cut` e `seasoning`, e
+--       `cut`/`seasoning` não se aplicam a ovo) está registrada no relatório, §4.1.
+--   (b) Os 20 produtos que estavam sem categoria pela decisão D7 §4 receberam destino
+--       do Jonas em 2026-10-06: 11 → `Mercearia`, 9 → `Limpeza`. Zero NULL. Tabela
+--       completa no relatório, §4.3. O ajuste posterior do dono manteve os DOIS
+--       protetores de fogão (`PROT FOG FACILI C/12` e `PROT WYDA MOL 27X27`) em
+--       `Limpeza`.
+--   (c) `ALCOOL COOPER 1L CLA` → `Limpeza`: "esse é considerado produto de Limpeza.
+--       Álcool para bebidas NUNCA vem escrito dessa forma" (o cupom traz `1L` e `CLA`,
+--       grafia de álcool cristal doméstico).
+--   (d) `PROVOLETA` NÃO é ovo: o casamento com OVO é substring dentro da palavra
+--       ("pr-o-v-o-leta"), a grafia verbatim do cupom é a palavra nua, e é queijo fresco —
+--       fica em `Laticínios`. São 5 ovos, não 6.
 --
 -- FONTE DA FRONTEIRA DE CLASSIFICAÇÃO
 --   `docs/decisions/2026-10-05-escopo-8-categorias-limpeza-higiene.md` (decisão D7, ACEITA
 --   por Jonas): Limpeza = limpeza e cuidado doméstico; Higiene = higiene pessoal e cuidados
 --   corporais; repelente de ambiente (inclusive de tomada) e odorizador de ambiente →
---   Limpeza; repelente corporal → Higiene. O §4 daquela decisão também registra os itens
---   que ficam FORA até das 8 (sacola/embalagem, carvão, filtro de café, guardanapo,
---   papel-manteiga, papel-toalha, bicarbonato) e os casos-limite não resolvidos
---   (`ALCOOL COOPER 1L CLA`; `TOALHA HIP` × `TOALHA PAP` × `PAP TOAL`).
+--   Limpeza; repelente corporal → Higiene. O balde de 14 descrições de Higiene medido por
+--   aquela decisão §4 é a corroboração independente da fronteira usada aqui. O §4 dela
+--   também listava itens "fora das 8" e casos-limite: as decisões de 2026-10-06 acima
+--   deram destino a todos eles (nenhum NULL). O caso-limite do triplo `TOALHA HIP` ×
+--   `TOALHA PAP` × `PAP TOAL` se sustenta no texto do cupom ("HIP" = higiênica → Higiene;
+--   "PAP"/"PAPEL" → papel-toalha → Mercearia).
 --   `PRD.md` §6.2.2 + `docs/superpowers/specs/2026-10-01-product-equivalence-by-category.md`
 --   dão os critérios das 6 categorias alimentares.
 --
 -- REGRA QUE NÃO FOI VIOLADA (correção do Jonas, 2026-10-06)
 --   Nada foi fundido por semelhança de nome. `MAMAO PAPAYA KG` e `MAMAO FORMOSA KG`
 --   continuam dois produtos, e `CEBOLA KG` e `CEBOLA ROXA KG` também — todos em
---   Hortifruti, cada um com a sua linha e a sua grafia de cupom. Nenhum produto foi
---   classificado por parecer com outro.
+--   Hortifruti, cada um com a sua linha e a sua grafia de cupom. O mesmo vale para
+--   `PAP TOAL SNOB CLA 2U` e `TOALHA PAP SNOB C/2`: duas linhas distintas que foram para
+--   Mercearia pela MESMA regra de classe de produto (papel-toalha), não por serem
+--   parecidas entre si.
 --
 -- IDEMPOTÊNCIA E AUTO-CHECK
---   O seed converge os 384 nomes para o estado decidido (categoria X ou NULL) e
---   ABORTA se o resultado não bater: contagem por categoria, total classificado,
---   total sem categoria, e — antes de escrever — presença das 8 categorias, dos 384
---   nomes e unicidade de cada nome em `products`. Reexecutar não altera nada.
+--   O seed converge os 384 nomes para o estado decidido e ABORTA se o resultado não
+--   bater: contagem por categoria, 384 classificados, 0 sem categoria, e — antes de
+--   escrever — presença das 8 categorias, cobertura do catálogo inteiro pelo mapeamento
+--   (nenhum produto de fora) e unicidade de cada nome em `products`. Reexecutar não
+--   altera nada.
 -- =============================================================================
 
 BEGIN;
 
 CREATE TEMP TABLE tmp_product_category_classification (
     name          TEXT NOT NULL,
-    category_name TEXT,          -- NULL = deliberadamente sem categoria
-    rationale     TEXT NOT NULL  -- por que, a partir do texto do cupom
+    category_name TEXT NOT NULL,  -- nesta rodada todo produto tem categoria
+    rationale     TEXT NOT NULL   -- por que, a partir do texto do cupom
 ) ON COMMIT DROP;
 
 INSERT INTO tmp_product_category_classification (name, category_name, rationale) VALUES
@@ -431,32 +447,32 @@ INSERT INTO tmp_product_category_classification (name, category_name, rationale)
     ('sh pant 400ml bambu', 'Higiene', 'shampoo Pantene (D7 §4); cupom "SH PANT 400ML BAMBU"'),
     ('toal umed meu n 140u', 'Higiene', 'lenço umedecido (D7 lista lenço umedecido em Higiene); cupom "TOAL UMED MEU N 140U"'),
     ('toalha hip snob c/3r', 'Higiene', 'papel higiênico ("HIP" = higiênica); pela decisão D7 §4 o triplo TOALHA HIP × TOALHA PAP × PAP TOAL é caso-limite NÃO resolvido, então a categoria se sustenta no texto do cupom e no balde de 14 descrições de Higiene medido pela própria D7 §4; cupom "TOALHA HIP SNOB C/3R"'),
-    ('alcool cooper 1l cla', NULL, 'caso-limite deixado explicitamente aberto pela decisão D7 §4 (limpeza × higiene); cupom "ALCOOL COOPER 1L CLA"'),
-    ('bicarbona kitano 80g', NULL, 'listado fora das 8 pela decisão D7 §4 (bicarbonato); cupom "BICARBONA KITANO 80G"'),
-    ('carvao 5kg', NULL, 'listado fora das 8 pela decisão D7 §4 (carvão); cupom "CARVAO 5KG"'),
-    ('chiksupre300gr', NULL, 'texto do cupom não identifica o produto (SEARA, 300 g, R$ 9,90); não classificar por semelhança de nome; cupom "CHIKSUPRE300GR"'),
-    ('filtro aroma max 103', NULL, 'listado fora das 8 pela decisão D7 §4 (filtro de café); cupom "FILTRO AROMA MAX 103"'),
-    ('filtro melitta papel gde.103 30un', NULL, 'listado fora das 8 pela decisão D7 §4 (filtro de café); cupom "FILTRO MELITTA PAPEL GDE.103 30un"'),
-    ('guard kitch 22,7x22,', NULL, 'listado fora das 8 pela decisão D7 §4 (guardanapo); cupom "GUARD KITCH 22,7X22,"'),
-    ('hidrost blister 50ml', NULL, 'texto do cupom não identifica o produto (50 ml, blister); cupom "HIDROST BLISTER 50ML"'),
-    ('l.seki espatula b un', NULL, 'utensílio de cozinha, não consumível — fora das 8; cupom "L.SEKI ESPATULA B UN"'),
+    ('alcool cooper 1l cla', 'Limpeza', 'álcool doméstico/cristal: decisão do Jonas de 2026-10-06 — "esse é considerado produto de Limpeza. Álcool para bebidas NUNCA vem escrito dessa forma"; cupom "ALCOOL COOPER 1L CLA" (1L + CLA = cristal doméstico)'),
+    ('bicarbona kitano 80g', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): bicarbonato é item de mercearia; cupom "BICARBONA KITANO 80G"'),
+    ('carvao 5kg', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): carvão é item de mercearia; cupom "CARVAO 5KG"'),
+    ('chiksupre300gr', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): leitura do Jonas do texto do cupom — "Chiken Supreme 300GR" (nuggets); cupom "CHIKSUPRE300GR" (SEARA, 300 g, R$ 9,90)'),
+    ('filtro aroma max 103', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): filtro de café é item de mercearia; cupom "FILTRO AROMA MAX 103"'),
+    ('filtro melitta papel gde.103 30un', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): filtro de café é item de mercearia; cupom "FILTRO MELITTA PAPEL GDE.103 30un"'),
+    ('guard kitch 22,7x22,', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): guardanapo é item de mercearia; cupom "GUARD KITCH 22,7X22,"'),
+    ('hidrost blister 50ml', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): sanitizante à base de hipoclorito de sódio para higienização de alimentos; cupom "HIDROST BLISTER 50ML"'),
+    ('l.seki espatula b un', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): utensílio de cozinha é item de mercearia; cupom "L.SEKI ESPATULA B UN"'),
     ('ovo org c ftoca 20un', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — "Ovo é considerado Proteína - entra junto com Bovinos, Aves", e Bovinos/Aves estão em Carnes; cupom "OVO ORG C FTOCA 20UN"'),
     ('ovos faz.toca org.caip.tp.gde.verm.20un', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS FAZ.TOCA ORG.CAIP.TP.GDE.VERM.20un"'),
     ('ovos ito caip c/10', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS ITO CAIP C/10"'),
     ('ovos ito caip verm', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS ITO CAIP VERM"'),
     ('ovos raiar org.caip.t.gde.verm.20un', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS RAIAR ORG.CAIP.T.GDE.VERM.20un"'),
-    ('pap mant faci 7,5x30', NULL, 'listado fora das 8 pela decisão D7 §4 (papel-manteiga); cupom "PAP MANT FACI 7,5X30"'),
-    ('pap toal snob cla 2u', NULL, 'listado fora das 8 pela decisão D7 §4 (papel-toalha); cupom "PAP TOAL SNOB CLA 2U"'),
-    ('pq premium 400g', NULL, 'texto do cupom não identifica o produto (400 g, R$ 14,90); não classificar por semelhança de nome; cupom "PQ PREMIUM 400G"'),
-    ('prot fog facili c/12', NULL, 'protetor de fogão (utilidade doméstica não listada em Limpeza) — fora das 8; cupom "PROT FOG FACILI C/12"'),
-    ('prot wyda mol 27x27', NULL, 'texto do cupom não identifica o produto (Wyda, 27x27); fora das 8; cupom "PROT WYDA MOL 27X27"'),
-    ('qa lv rp cc', NULL, 'texto do cupom abreviado não identifica o produto; cupom "QA LV RP CC"'),
-    ('sac 58x70cm cinza', NULL, 'listado fora das 8 pela decisão D7 §4 (sacola/embalagem; R$ 0,25 a unidade); cupom "SAC 58X70CM CINZA"'),
-    ('sacola biopl.reut.cza.', NULL, 'listado fora das 8 pela decisão D7 §4 (sacola/embalagem); cupom "SACOLA BIOPL.REUT.CZA."'),
-    ('sacola biopl.reut.vde.', NULL, 'listado fora das 8 pela decisão D7 §4 (sacola/embalagem); cupom "SACOLA BIOPL.REUT.VDE."'),
-    ('sacola ret b4u 35x40', NULL, 'listado fora das 8 pela decisão D7 §4 (sacola/embalagem); cupom "SACOLA RET B4U 35X40"'),
-    ('sacola verde sp 48x5', NULL, 'listado fora das 8 pela decisão D7 §4 (sacola/embalagem); cupom "SACOLA VERDE SP 48X5"'),
-    ('toalha pap snob c/2', NULL, 'listado fora das 8 pela decisão D7 §4 (papel-toalha); cupom "TOALHA PAP SNOB C/2"');
+    ('pap mant faci 7,5x30', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): papel-manteiga é item de mercearia; cupom "PAP MANT FACI 7,5X30"'),
+    ('pap toal snob cla 2u', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): papel-toalha é item de mercearia; cupom "PAP TOAL SNOB CLA 2U"'),
+    ('pq premium 400g', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): leitura do Jonas do texto do cupom — "Pão de Queijo Premium 400g"; cupom "PQ PREMIUM 400G"'),
+    ('prot fog facili c/12', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino; ajuste posterior do dono: os dois protetores de fogão ficam juntos em Limpeza): protetor de fogão; cupom "PROT FOG FACILI C/12"'),
+    ('prot wyda mol 27x27', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino; ajuste posterior do dono: os dois protetores de fogão ficam juntos em Limpeza): protetor de boca de fogão; cupom "PROT WYDA MOL 27X27" (Wyda, 27x27)'),
+    ('qa lv rp cc', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): "Lava Roupa Concentrado"; cupom "QA LV RP CC"'),
+    ('sac 58x70cm cinza', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): sacola/embalagem; cupom "SAC 58X70CM CINZA" (R$ 0,25 a unidade)'),
+    ('sacola biopl.reut.cza.', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): sacola/embalagem reutilizável; cupom "SACOLA BIOPL.REUT.CZA."'),
+    ('sacola biopl.reut.vde.', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): sacola/embalagem reutilizável; cupom "SACOLA BIOPL.REUT.VDE."'),
+    ('sacola ret b4u 35x40', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): sacola/embalagem; cupom "SACOLA RET B4U 35X40"'),
+    ('sacola verde sp 48x5', 'Limpeza', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): sacola/embalagem; cupom "SACOLA VERDE SP 48X5"'),
+    ('toalha pap snob c/2', 'Mercearia', 'decisão do Jonas de 2026-10-06 (os 20 que a decisão D7 §4 listava fora das 8 passam a ter destino): papel-toalha é item de mercearia — mesma classe de "PAP TOAL SNOB CLA 2U"; ⚠ este item NÃO estava nomeado na lista do coordenador e é a única inferência desta rodada (relatório §4.3); cupom "TOALHA PAP SNOB C/2"');
 
 -- -----------------------------------------------------------------------------
 -- 1. Pré-checagens -- o seed recusa começar num estado que produziria resultado parcial
@@ -464,8 +480,10 @@ INSERT INTO tmp_product_category_classification (name, category_name, rationale)
 DO $$
 DECLARE
     v_rows       INTEGER;
+    v_prod       INTEGER;
     v_cats       INTEGER;
     v_missing    TEXT;
+    v_unmapped   TEXT;
     v_dup        TEXT;
 BEGIN
     SELECT count(*) INTO v_rows FROM tmp_product_category_classification;
@@ -485,6 +503,14 @@ BEGIN
                         v_cats;
     END IF;
 
+    -- Nenhum produto é tolerado sem categoria: o catálogo tem de estar inteiramente
+    -- coberto pelo mapeamento deste seed.
+    SELECT count(*) INTO v_prod FROM products;
+    IF v_prod <> 384 THEN
+        RAISE EXCEPTION 'o catálogo tem % produto(s) e este mapeamento cobre 384: '
+                        'atualize o mapeamento antes de aplicar', v_prod;
+    END IF;
+
     -- Todo nome do mapeamento tem de casar com exatamente um produto.
     SELECT string_agg(m.name, ', ' ORDER BY m.name) INTO v_missing
       FROM tmp_product_category_classification m
@@ -493,6 +519,16 @@ BEGIN
             WHERE lower(btrim(p.name)) = lower(btrim(m.name)));
     IF v_missing IS NOT NULL THEN
         RAISE EXCEPTION 'nome(s) do mapeamento sem produto correspondente: %', v_missing;
+    END IF;
+
+    -- E nenhum produto pode ficar de fora do mapeamento.
+    SELECT string_agg(p.name, ', ' ORDER BY p.name) INTO v_unmapped
+      FROM products p
+     WHERE NOT EXISTS (
+           SELECT 1 FROM tmp_product_category_classification m
+            WHERE lower(btrim(m.name)) = lower(btrim(p.name)));
+    IF v_unmapped IS NOT NULL THEN
+        RAISE EXCEPTION 'produto(s) do catálogo sem classificação no mapeamento: %', v_unmapped;
     END IF;
 
     SELECT string_agg(k, ', ') INTO v_dup
@@ -507,7 +543,7 @@ BEGIN
 END $$;
 
 -- -----------------------------------------------------------------------------
--- 2. A classificação
+-- 2. A classificação (convergência: corrige qualquer categoria divergente)
 -- -----------------------------------------------------------------------------
 UPDATE products p
    SET category_id = c.id
@@ -515,16 +551,7 @@ UPDATE products p
   JOIN categories c
     ON lower(btrim(c.name)) = lower(btrim(m.category_name))
  WHERE lower(btrim(p.name)) = lower(btrim(m.name))
-   AND m.category_name IS NOT NULL
    AND p.category_id IS DISTINCT FROM c.id;
-
--- Os deliberadamente sem categoria voltam a NULL (convergência, não omissão).
-UPDATE products p
-   SET category_id = NULL
-  FROM tmp_product_category_classification m
- WHERE lower(btrim(p.name)) = lower(btrim(m.name))
-   AND m.category_name IS NULL
-   AND p.category_id IS NOT NULL;
 
 -- -----------------------------------------------------------------------------
 -- 3. Auto-check -- o seed recusa terminar num estado diferente do decidido
@@ -535,17 +562,18 @@ DECLARE
     v_got      INTEGER;
     v_class    INTEGER;
     v_null     INTEGER;
+    v_orphans  TEXT;
 BEGIN
     -- Contagem por categoria, conferida uma a uma (independente de collation/ordem).
     FOR r IN
         SELECT * FROM (VALUES
             ('Laticínios', 50),
             ('Carnes', 22),
-            ('Mercearia', 107),
+            ('Mercearia', 118),
             ('Bebidas', 42),
             ('Hortifruti', 80),
             ('Padaria', 14),
-            ('Limpeza', 34),
+            ('Limpeza', 44),
             ('Higiene', 14)
         ) AS v(category_name, expected)
     LOOP
@@ -561,22 +589,21 @@ BEGIN
     END LOOP;
 
     SELECT count(*) FILTER (WHERE category_id IS NOT NULL),
-           count(*) FILTER (WHERE category_id IS NULL)
-      INTO v_class, v_null
+           count(*) FILTER (WHERE category_id IS NULL),
+           string_agg(name, ', ' ORDER BY name) FILTER (WHERE category_id IS NULL)
+      INTO v_class, v_null, v_orphans
       FROM products;
 
-    IF v_class <> 363 THEN
-        RAISE EXCEPTION 'produtos classificados: % (esperado 363)', v_class;
+    -- Nenhuma categoria vazia é tolerada.
+    IF v_null <> 0 THEN
+        RAISE EXCEPTION 'ainda há % produto(s) sem categoria: %', v_null, v_orphans;
     END IF;
-    IF v_null <> 21 THEN
-        RAISE EXCEPTION 'produtos sem categoria: % (esperado 21)', v_null;
-    END IF;
-    IF v_class + v_null <> 384 THEN
-        RAISE EXCEPTION 'total de produtos: % (esperado 384)', v_class + v_null;
+    IF v_class <> 384 THEN
+        RAISE EXCEPTION 'produtos classificados: % (esperado 384)', v_class;
     END IF;
 
-    RAISE NOTICE 'classificação OK: % classificados, % sem categoria, de % produtos no total',
-        v_class, v_null, v_class + v_null;
+    RAISE NOTICE 'classificação OK: % classificados, 0 sem categoria, de % produtos no total',
+        v_class, v_class;
 END $$;
 
 COMMIT;
