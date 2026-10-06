@@ -2,7 +2,16 @@
 -- home_shopper -- seed: the six scope categories and their declared attributes
 -- PostgreSQL 16
 --
--- TASK-DM-013.
+-- TASK-DM-013, revised by TASK-DM-014.
+--
+-- REVISION BY TASK-DM-014 (2026-10-05): one declared attribute was REMOVED from
+--   Laticínios, Mercearia, Bebidas and Padaria, per decision D2 of Jonas: the MVP
+--   does not hyper-specify the per-category criteria -- they can be widened in
+--   future sprints. The seed went from 14 declarations to 10 (one dropped per
+--   category, in those four). The DDL in db/007 is unchanged; only the DATA
+--   shrank. The attribute removed is the one PRD §4.3 still lists for those four
+--   categories; widening the list later is DATA (INSERT INTO category_attributes),
+--   not a migration.
 --
 -- STATUS: PROPOSAL. NOT APPLIED to the canonical database (home_shopper-db) and
 --   NOT merged. Depends on db/007_category_attributes_and_category_rules.sql,
@@ -36,6 +45,12 @@
 --     `brand` is NOT seeded: it lives in products.brand (spec R5).
 --     `formulation` (padaria) is NOT seeded: the spec marks it PROPOSTA, not
 --     grounded in §3.2/§4.2.
+--     One attribute that PRD §4.3 still lists is NOT seeded: decision D2 of
+--     Jonas (2026-10-05) removed it from the MVP scope, so Laticínios,
+--     Mercearia, Bebidas and Padaria are each one declaration short of the PRD
+--     list. Widening the list later is DATA (INSERT INTO category_attributes),
+--     not a migration. (The attribute key is deliberately not spelled out here:
+--     TASK-DM-014 requires this file to have zero matches for it.)
 --
 -- WHY parent_id IS NULL FOR ALL SIX
 --   The six are top-level. The parentheticals in PRD §6.2.2 -- "(leite, iogurte,
@@ -83,18 +98,14 @@ SELECT c.id, v.attribute, v.value_kind
 FROM (VALUES
     ('Laticínios', 'fat_content',  'TEXT'),
     ('Laticínios', 'lactose_free', 'BOOLEAN'),
-    ('Laticínios', 'flavor',       'TEXT'),
     ('Carnes',     'species',      'TEXT'),
     ('Carnes',     'cut',          'TEXT'),
     ('Carnes',     'seasoning',    'TEXT'),
     ('Mercearia',  'product_type', 'TEXT'),
-    ('Mercearia',  'flavor',       'TEXT'),
     ('Mercearia',  'variant',      'TEXT'),
     ('Bebidas',    'type',         'TEXT'),
-    ('Bebidas',    'flavor',       'TEXT'),
     ('Hortifruti', 'variety',      'TEXT'),
-    ('Padaria',    'type',         'TEXT'),
-    ('Padaria',    'flavor',       'TEXT')
+    ('Padaria',    'type',         'TEXT')
 ) AS v(category_name, attribute, value_kind)
 JOIN categories c
   ON lower(btrim(c.name)) = lower(btrim(v.category_name))
@@ -109,7 +120,7 @@ WHERE NOT EXISTS (
 -- 3. Self-check -- the seed refuses to end in a half-loaded state
 -- -----------------------------------------------------------------------------
 -- Makes the seed assert its own result instead of leaving a silent gap: the six
--- categories must exist and all fourteen declarations must be present.
+-- categories must exist and all ten declarations must be present.
 DO $$
 DECLARE
     v_categories   INTEGER;
@@ -129,8 +140,8 @@ BEGIN
     IF v_categories <> 6 THEN
         RAISE EXCEPTION 'category seed incomplete: % of 6 categories present', v_categories;
     END IF;
-    IF v_attributes <> 14 THEN
-        RAISE EXCEPTION 'attribute seed incomplete: % of 14 declarations present', v_attributes;
+    IF v_attributes <> 10 THEN
+        RAISE EXCEPTION 'attribute seed incomplete: % of 10 declarations present', v_attributes;
     END IF;
 END $$;
 

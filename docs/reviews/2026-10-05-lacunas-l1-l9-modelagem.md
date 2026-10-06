@@ -171,8 +171,14 @@ psql:<stdin>:30: ERROR:  more than one row returned by a subquery used as an exp
 
 Seed é **dado**, não schema; por isso vive em `seeds/` e é aplicado à mão depois do go.
 O seed é **idempotente** (casa pelo nome normalizado) e **se autoverifica**: um bloco `DO`
-levanta exceção se as 6 categorias ou as 14 declarações não estiverem presentes. Aplicado
-duas vezes no banco de teste: sem mudança.
+levanta exceção se as 6 categorias ou as **10** declarações não estiverem presentes.
+Aplicado duas vezes no banco de teste: sem mudança.
+
+**Escopo reduzido por D2 (2026-10-05):** `flavor` saiu dos atributos de categoria nesta
+primeira entrega — a lista caiu de **14 para 10** declarações (Laticínios, Mercearia,
+Bebidas e Padaria perderam uma cada), **sem tocar o DDL de `db/007`**. `flavor` continua
+listado no PRD §4.3; ampliar a lista depois é **dado** (`INSERT INTO category_attributes`),
+não migração. Revisão registrada em TASK-DM-014.
 
 ---
 
@@ -311,7 +317,7 @@ tocado**):
 db/001…db/006 aplicados        → 16 tabelas / 5 views / 53 índices / 7 enums / 11 triggers
 lista de tabelas e de índices  → idêntica à do canônico (diff vazio)
 db/007 aplicado                → 18 tabelas / 59 índices / 7 enums
-seeds/… aplicado (2×)          → 6 categorias + 14 declarações; idempotente
+seeds/… aplicado (2×)          → 6 categorias + 10 declarações; idempotente
 tests/smoke_test.sql           → 0 FAIL / 0 ERROR, 39 PASS, 8 blocos "RESULT: PASS"
                                  (a CI exige ≥5 blocos e ≥20 PASS)
 "every constraint is named"    → <none> fora de pk_/uk_/ck_/fk_
