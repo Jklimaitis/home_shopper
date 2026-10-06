@@ -61,7 +61,7 @@ Zeradas: `categories` (0), `synonyms` (0), `price_refs` (0), `price_alerts` (0),
 |---|---|---|---|
 | **L1** | `category_attributes` + `product_attributes` (atributos por categoria) | **SIM** | As duas tabelas não existem e são exigidas pela spec **aceita** de equivalência por categoria (3 estados por atributo, crit. #13); o desenho está em `db/007`. |
 | **L2** | Estados de revisão "não é nenhum" / "pulada" | **DEPENDE DE DECISÃO** | Três saídas de **modelagem** propostas e nenhuma escolhida (spec UX §6); é decisão do Jonas e está explicitamente fora deste card. |
-| **L3** | `categories` vazia (as 6 do escopo) | **NÃO** — é **dado/seed** | A tabela existe com `parent_id`; o que falta são as 6 linhas → `seeds/2026-10-05-categories-and-attributes.sql`. |
+| **L3** | `categories` vazia (as 8 do escopo, após D7) | **NÃO** — é **dado/seed** | A tabela existe com `parent_id`; o que falta são as 8 linhas → `seeds/2026-10-05-categories-and-attributes.sql`. |
 | **L3b** | Regras de `categories` aprovadas em 2026-10-03, nunca aplicadas | **SIM** | Unicidade normalizada, CHECK não-vazio, índice de `parent_id` e `RESTRICT` no lugar de `SET NULL` são **estrutura** aprovada e não aplicada → `db/007`. |
 | **L4** | `synonyms` vazia | **NÃO** — é **dado/conteúdo** | A tabela existe (termo→termo, com escopo); carregar alias é curadoria, e a ADR-0002 §4 proíbe promover um mapeamento de emissor a regra global. |
 | **L5** | `price_refs` / `price_alerts` vazias | **NÃO** — é **job** | As duas tabelas existem com chave e FKs; falta o processo batch que agrega `line_items` → `price_refs` (PRD §6.5, ADR-0003 §5), não schema. |
@@ -149,12 +149,12 @@ Resultado: **15/15 PASS**, 0 FAIL, 0 ERROR.
 
 ---
 
-## 4. L3 — NÃO: o seed das seis categorias
+## 4. L3 — NÃO: o seed das oito categorias
 
-**Fonte:** PRD §6.2.2; ADR-0001 §"Escopo ratificado" item 1.
+**Fonte:** PRD §6.2.2; ADR-0001 §"Escopo ratificado" item 1 (emendado em 2026-10-05).
 
-Seis categorias de topo — **Laticínios, Carnes, Mercearia, Bebidas, Hortifruti,
-Padaria** — com `parent_id NULL` (são todas raiz). As parentéticas do §6.2.2
+Oito categorias de topo — **Laticínios, Carnes, Mercearia, Bebidas, Hortifruti,
+Padaria, Limpeza, Higiene** — com `parent_id NULL` (são todas raiz). As parentéticas do §6.2.2
 (`(leite, iogurte, queijo)`, `(enlatados, massas, etc.)`) são **exemplos ilustrativos**,
 não filhas obrigatórias: semeá-las inventaria nomes no namespace global de `categories` e
 as deixaria sem atributo declarado (todo atributo leria "não se aplica"). A hierarquia
@@ -162,7 +162,7 @@ fica disponível (`categories.parent_id`) e sem uso até haver motivo com lastro
 
 **Por que o seed NÃO está em `db/`:** a CI aplica `db/*.sql` em ordem e depois roda
 `tests/smoke_test.sql`, que insere **uma** categoria e a relê com a subconsulta escalar
-`(SELECT id FROM categories)`. Com seis linhas semeadas, a subconsulta devolve mais de uma
+`(SELECT id FROM categories)`. Com linhas semeadas, a subconsulta devolve mais de uma
 linha e o teste **erra**. Confirmado na prática:
 
 ```
@@ -171,7 +171,7 @@ psql:<stdin>:30: ERROR:  more than one row returned by a subquery used as an exp
 
 Seed é **dado**, não schema; por isso vive em `seeds/` e é aplicado à mão depois do go.
 O seed é **idempotente** (casa pelo nome normalizado) e **se autoverifica**: um bloco `DO`
-levanta exceção se as 6 categorias ou as **10** declarações não estiverem presentes.
+levanta exceção se as 8 categorias ou as **14** declarações não estiverem presentes.
 Aplicado duas vezes no banco de teste: sem mudança.
 
 **Escopo reduzido por D2 (2026-10-05):** `flavor` saiu dos atributos de categoria nesta
@@ -179,6 +179,12 @@ primeira entrega — a lista caiu de **14 para 10** declarações (Laticínios, 
 Bebidas e Padaria perderam uma cada), **sem tocar o DDL de `db/007`**. `flavor` continua
 listado no PRD §4.3; ampliar a lista depois é **dado** (`INSERT INTO category_attributes`),
 não migração. Revisão registrada em TASK-DM-014.
+
+**Escopo ampliado por D7 (2026-10-05):** Jonas decidiu oito categorias — **Limpeza** e
+**Higiene** entram, com `product_type` e `variant` declarados em cada uma (card
+`t_0d928c8c`; registro em
+`docs/decisions/2026-10-05-escopo-8-categorias-limpeza-higiene.md`). O seed vai a
+**8 categorias e 14 declarações**, ainda `PROPOSAL` e ainda fora do canônico.
 
 ---
 
@@ -272,7 +278,7 @@ MVP**. **Esboço do que a decisão implicaria (não aplicado):**
 
 | # | Estrutura já existente | O que falta (não é tabela) |
 |---|---|---|
-| L3 | `categories` com `parent_id`, `uk_categories_name` | as 6 linhas → seed |
+| L3 | `categories` com `parent_id`, `uk_categories_name` | as 8 linhas → seed |
 | L4 | `synonyms` (`term`, `expands_to`, `scope`, `uk_synonyms_term_scope`, `idx_synonyms_expands`) | carregar alias com escopo (curadoria); ADR-0002 §4 veda regra global automática |
 | L5 | `price_refs` (chave por usuário×produto×loja×dia) e `price_alerts`; `v_price_aggregation` ponderada | o job batch `line_items` → `price_refs`; e o **mínimo de amostras** para `min_30d`/`max_30d` (decisão, ADR-0003) |
 | L6 | `staging_receipts`/`staging_lines` com índices de idempotência e fila de revisão | o fluxo de ingestão assíncrona (F01–F05, ADR-0006): API, worker, retry |
@@ -317,7 +323,7 @@ tocado**):
 db/001…db/006 aplicados        → 16 tabelas / 5 views / 53 índices / 7 enums / 11 triggers
 lista de tabelas e de índices  → idêntica à do canônico (diff vazio)
 db/007 aplicado                → 18 tabelas / 59 índices / 7 enums
-seeds/… aplicado (2×)          → 6 categorias + 10 declarações; idempotente
+seeds/… aplicado (2×)          → 8 categorias + 14 declarações; idempotente
 tests/smoke_test.sql           → 0 FAIL / 0 ERROR, 39 PASS, 8 blocos "RESULT: PASS"
                                  (a CI exige ≥5 blocos e ≥20 PASS)
 "every constraint is named"    → <none> fora de pk_/uk_/ck_/fk_
