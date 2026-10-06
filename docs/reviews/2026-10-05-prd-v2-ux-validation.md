@@ -273,6 +273,12 @@ introduz um fluxo de **sugestão de categoria pelo usuário + fila administrativ
 administrativa do catálogo é distinta da revisão da importação de notas") que **não existe em
 nenhuma tela** do PRD nem da spec.
 
+> ✅ **RESOLVIDO em 2026-10-05 (decisão D7, card `t_0d928c8c`):** o escopo passa a **8 categorias** —
+> Limpeza e Higiene entram (PRD §6.2.2, ADR-0001 e a spec alinhados no mesmo change set);
+> pet segue fora. **Pendente com o Shadow:** os chips do filtro em `WIREFRAMES.md` §1 (hoje 6) e o
+> fluxo de sugestão de categoria do usuário, que segue sem tela. Registro da decisão em
+> `docs/decisions/2026-10-05-escopo-8-categorias-limpeza-higiene.md`.
+
 ### 5.6 Número de lojas: 6 redes vs 4 cores de loja
 
 `SPRINTS.md` e o wireframe falam em **6 redes**; `DESIGN.md` define `store-a..store-d` (4) e diz
@@ -341,7 +347,8 @@ Ordenado por dependência. Itens 1–4 são **bloqueantes** da tela de revisão 
 8. **Estado "cobertura incompleta" no painel.** A spec do painel §7.3 define só vazio/carregando/
    erro; o PRD exige o quarto estado. Precisa entrar na spec do painel.
 9. **"vs Média" do Detalhe da Loja** — definir a fonte do número, ou remover a coluna.
-10. **Conjunto de categorias do filtro** (6 do PRD vs 8 da revisão de domínio) e o fluxo de
+10. **Conjunto de categorias do filtro** — **resolvido em 2026-10-05: 8 categorias** (D7, card
+    `t_0d928c8c`); falta só o reflexo em tela (`WIREFRAMES.md` §1, chips) e o fluxo de
     sugestão de categoria do usuário (fila administrativa) — existe em domínio, não em tela.
 11. **Upload de nota (F01) e estado de job** (`GET /receipts/{job_id}`): tela de envio, estado
     "processando", erro visível (§7.1 `B1`).
