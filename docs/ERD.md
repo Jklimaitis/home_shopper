@@ -176,7 +176,8 @@ erDiagram
         enum      base_unit
         numeric   min_30d
         numeric   max_30d
-        numeric   var_pct_30d
+        numeric   var_pct_30d "NULL: ADR-0003 does not define the formula"
+        integer   samples_30d "aggregated points in the 30d window"
         timestamptz updated_at
     }
 
