@@ -985,14 +985,14 @@ SELECT 'N5' AS test,
             THEN 'PASS' ELSE 'FAIL' END AS result;
 
 -- -----------------------------------------------------------------------------
--- N7: a presentation link requires its product (card t_29d45427, `db/014`)
+-- N7: a presentation link requires its product (card t_29d45427, `db/015`)
 -- -----------------------------------------------------------------------------
 -- Two FKs acted on the same pair of columns: fk_staging_lines_product (SET NULL)
 -- and the composite fk_staging_lines_presentation (SET NULL). Deleting a product
 -- cascaded the presentations away and nulled product_id first, so the composite
 -- FK's WHERE matched nothing and presentation_id stayed, pointing at a row that
 -- no longer existed -- invisible to the FK because MATCH SIMPLE is vacuous when
--- one column is NULL. db/014 repairs the unlink and forbids the contradiction.
+-- one column is NULL. db/015 repairs the unlink and forbids the contradiction.
 -- Before the fix this block FAILS at the first assertion: the line keeps
 -- presentation_id with product_id NULL. Runs before N2, which has to be last.
 \echo ''

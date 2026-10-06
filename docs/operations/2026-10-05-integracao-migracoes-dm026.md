@@ -145,7 +145,7 @@ correspondente:
 | 5 | `db/010_retention_policy` | commit de `d7624d5` |
 | 6 | `db/011_orphan_visibility` | commit de `72397a0` |
 | 7 | `db/012_users_email_constraints` | commit de `1e39cf0` |
-| 8 | `db/014_staging_presentation_requires_product` | `c391e9c` de `wt/t_29d45427`, renumerado e com o bloco `N7` (TASK-DM-028) |
+| 8 | `db/015_staging_presentation_requires_product` (era `db/014` até 2026-10-06) | `c391e9c` de `wt/t_29d45427`, renumerado e com o bloco `N7` (TASK-DM-028) |
 
 Cada um com o SHA de origem, o resultado da prova (§2–§4) e o conflito que ele resolve, no
 corpo do PR. Os commits de fixup (renumeração, rótulos N5/N6, fixture do órfão, contagens)
@@ -160,6 +160,11 @@ entram no PR que os torna necessários.
   `N5` para `N7` e não trouxe o `db/008` (byte a byte idêntico). Prova da cadeia
   `001`–`014` em `docs/operations/2026-10-06-integracao-db014-conserto-orfao.md`; o PR #6 nasceu
   direto da `main` depois que o #4 foi mergeado (03:26Z).
+  **Segunda renumeração (2026-10-06): `014` → `015`.** O `db/014` foi ocupado em `main` por
+  `db/014_price_variation_columns.sql` (PR #8, `661e9ba`, 04:44Z) com o PR #6 ainda aberto;
+  o conserto de órfão passou a `db/015`. A prova da cadeia final (`001`–`014` da `main` +
+  `db/015`) e a decisão estão em
+  `docs/decisions/2026-10-06-renumeracao-db014-db015.md`.
 - **PR #3 já aberto** para `home_shopper/t_8c422349-task-dm-016-…` (DM-016 isolado). Fica
   superseded pelo PR de integração (o branch dele não tem os rótulos N5 nem a resolução
   do fixture do órfão). Fechar ou rebasear é decisão do coordenador.

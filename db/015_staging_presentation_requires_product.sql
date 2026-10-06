@@ -1,5 +1,5 @@
 -- =============================================================================
--- home_shopper -- part 14: a staging line may not keep a presentation link
+-- home_shopper -- part 15: a staging line may not keep a presentation link
 --                  without the product that link belongs to
 -- PostgreSQL 16
 --
@@ -13,10 +13,14 @@
 --   published: the canonical database ran them and everyone who applies
 --   `db/*.sql` in order has to reach the same final state. Editing them would
 --   make the canonical database and a fresh one diverge. A new file carries
---   both through the same code path. The number is 014 because the integration
---   branch (TASK-DM-026) already took 007..013; this migration does not depend
---   on any of them and stacks on 008 (TASK-DM-015). Renumbering 009 -> 014 is
---   TASK-DM-028: 009 was taken by db/009_catalog_write_requests.sql.
+--   both through the same code path. The number is 015 because 007..013 were
+--   taken by the integration branch (TASK-DM-026) and 014 by the price-variation
+--   migration, merged to `main` as `661e9ba` (PR #8) after this file was first
+--   numbered. This migration does not depend on any of them and stacks on 008
+--   (TASK-DM-015). Renumbering history: 009 -> 014 (TASK-DM-028, 009 was taken by
+--   db/009_catalog_write_requests.sql), then 014 -> 015 (2026-10-06, 014 taken by
+--   db/014_price_variation_columns.sql). See
+--   docs/decisions/2026-10-06-renumeracao-db014-db015.md.
 --
 -- THE BUG (reproduced, not supposed)
 --   Two foreign keys act on the same pair of columns:
@@ -103,7 +107,7 @@ BEGIN
                  ORDER BY line_no
                  LIMIT 5) s;
         RAISE EXCEPTION
-            'db/014: % reviewed line(s) keep a presentation link with no product '
+            'db/015: % reviewed line(s) keep a presentation link with no product '
             '(a half link no review state can express); resolve them first. '
             'First ids: %', v_bad, v_sample
             USING ERRCODE = '23514';
@@ -138,7 +142,7 @@ BEGIN
                  ORDER BY line_no
                  LIMIT 5) s;
         RAISE NOTICE
-            'db/014: clearing the orphaned presentation_id of % staging line(s) '
+            'db/015: clearing the orphaned presentation_id of % staging line(s) '
             'whose product is gone. First ids: %', v_orph, v_sample;
     END IF;
 END $$;

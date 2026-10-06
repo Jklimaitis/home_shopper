@@ -16,6 +16,16 @@ cadeia `007`–`013` precisava estar presente para a prova; o **PR #4 foi mergea
 **Origem trazida:** `wt/t_29d45427` `c391e9c` (`feat: forbid a presentation link without its product`)
 **Data:** 2026-10-06
 
+> **NOTA DE RENUMERAÇÃO (2026-10-06, depois deste relatório).** O PR #8 mergeou o
+> `db/014_price_variation_columns.sql` na `main` (`661e9ba`, 04:44Z) **enquanto o PR #6
+> estava aberto**, e `014` passou a estar ocupado. O arquivo deste relatório foi
+> renumerado `db/014_staging_presentation_requires_product.sql` →
+> **`db/015_staging_presentation_requires_product.sql`** (só o número: cabeçalho
+> `part 14` → `part 15`, o parágrafo de numeração e as duas mensagens de runtime). Todas
+> as menções a `db/014` abaixo são **históricas** e referem-se a este mesmo arquivo, que
+> hoje é `db/015`; o `db/014` vigente é a migração de variação de preço. Decisão e prova:
+> [`docs/decisions/2026-10-06-renumeracao-db014-db015.md`](../decisions/2026-10-06-renumeracao-db014-db015.md).
+
 ---
 
 ## 1. O que o branch carrega
@@ -24,7 +34,7 @@ Um cherry-pick de `c391e9c`, com dois ajustes de integração:
 
 | # | Arquivo | O que mudou |
 |---|---|---|
-| 1 | `db/014_staging_presentation_requires_product.sql` | **novo**; é o `db/009_staging_presentation_requires_product.sql` de `wt/t_29d45427`, renumerado. DDL byte a byte idêntico fora dos rótulos |
+| 1 | `db/014_staging_presentation_requires_product.sql` (hoje `db/015_staging_presentation_requires_product.sql`, ver a nota acima) | **novo**; é o `db/009_staging_presentation_requires_product.sql` de `wt/t_29d45427`, renumerado. DDL byte a byte idêntico fora dos rótulos |
 | 2 | `tests/smoke_test.sql` | **+132 linhas**: o bloco do conserto, renumera de `N5` para `N7` |
 | 3 | `docs/decisions/2026-10-05-renumeracao-migracoes-db.md` | o hotspot `db/009` passa a registrado como resolvido |
 | 4 | `docs/operations/2026-10-05-integracao-migracoes-dm026.md` | idem, apontando para este documento |
