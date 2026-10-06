@@ -25,12 +25,20 @@
 --         -v ON_ERROR_STOP=1 -f - < seeds/2026-10-06-product-category-classification.sql
 --
 -- DEPENDÊNCIA (aplicar nesta ordem)
---   1. `db/001`..`db/013`
---   2. `seeds/2026-10-05-categories-and-attributes.sql` — precisa estar na versão
---      D7 (8 categorias / 14 declarações). O canônico já está nessa versão desde
---      2026-10-06. Este seed ABORTA com mensagem explícita se `Limpeza` ou `Higiene`
---      não existirem: sem as 8 categorias a classificação seria silenciosamente parcial.
+--   1. `db/` na íntegra (na `main` atual, `db/001`..`db/014`).
+--   2. `seeds/2026-10-05-categories-and-attributes.sql` na versão D7 — 8 categorias /
+--      14 declarações. Essa versão JÁ ESTÁ na `main` (PR #7, commit `d7265db`), e o
+--      canônico está nela desde 2026-10-06. Se a sua cópia for a antiga (6 categorias /
+--      10 declarações), você está num branch cortado antes do PR #7: use a da `main`.
+--      Este seed ABORTA com mensagem explícita se `Limpeza` ou `Higiene` não existirem:
+--      sem as 8 categorias a classificação seria silenciosamente parcial.
 --   3. este arquivo.
+--
+-- DECISÃO DE FRONTEIRA CITADA NAS LINHAS DE PRODUTO
+--   Ovos: os 5 produtos de ovo entram em `Carnes` por decisão do Jonas de 2026-10-06
+--   (card `t_e1fae368`): "Ovo é considerado Proteína - entra junto com Bovinos, Aves".
+--   A consequência de modelagem (Carnes declara `species`, `cut` e `seasoning`, e `cut`/
+--   `seasoning` não se aplicam a ovo) está registrada no relatório, §4.
 --
 -- FONTE DA FRONTEIRA DE CLASSIFICAÇÃO
 --   `docs/decisions/2026-10-05-escopo-8-categorias-limpeza-higiene.md` (decisão D7, ACEITA
@@ -422,7 +430,7 @@ INSERT INTO tmp_product_category_classification (name, category_name, rationale)
     ('sbt hid 400ml perf b', 'Higiene', 'sabonete/sabonete líquido hidratante 400 ml; cupom "SBT HID 400ML PERF B"'),
     ('sh pant 400ml bambu', 'Higiene', 'shampoo Pantene (D7 §4); cupom "SH PANT 400ML BAMBU"'),
     ('toal umed meu n 140u', 'Higiene', 'lenço umedecido (D7 lista lenço umedecido em Higiene); cupom "TOAL UMED MEU N 140U"'),
-    ('toalha hip snob c/3r', 'Higiene', 'papel higiênico (D7 §4: "TOALHA HIP" = papel higiênico); cupom "TOALHA HIP SNOB C/3R"'),
+    ('toalha hip snob c/3r', 'Higiene', 'papel higiênico ("HIP" = higiênica); pela decisão D7 §4 o triplo TOALHA HIP × TOALHA PAP × PAP TOAL é caso-limite NÃO resolvido, então a categoria se sustenta no texto do cupom e no balde de 14 descrições de Higiene medido pela própria D7 §4; cupom "TOALHA HIP SNOB C/3R"'),
     ('alcool cooper 1l cla', NULL, 'caso-limite deixado explicitamente aberto pela decisão D7 §4 (limpeza × higiene); cupom "ALCOOL COOPER 1L CLA"'),
     ('bicarbona kitano 80g', NULL, 'listado fora das 8 pela decisão D7 §4 (bicarbonato); cupom "BICARBONA KITANO 80G"'),
     ('carvao 5kg', NULL, 'listado fora das 8 pela decisão D7 §4 (carvão); cupom "CARVAO 5KG"'),
@@ -432,11 +440,11 @@ INSERT INTO tmp_product_category_classification (name, category_name, rationale)
     ('guard kitch 22,7x22,', NULL, 'listado fora das 8 pela decisão D7 §4 (guardanapo); cupom "GUARD KITCH 22,7X22,"'),
     ('hidrost blister 50ml', NULL, 'texto do cupom não identifica o produto (50 ml, blister); cupom "HIDROST BLISTER 50ML"'),
     ('l.seki espatula b un', NULL, 'utensílio de cozinha, não consumível — fora das 8; cupom "L.SEKI ESPATULA B UN"'),
-    ('ovo org c ftoca 20un', NULL, 'ovos: nenhuma das 8 categorias os cobre (Laticínios = leite/iogurte/queijo); cupom "OVO ORG C FTOCA 20UN"'),
-    ('ovos faz.toca org.caip.tp.gde.verm.20un', NULL, 'ovos: nenhuma das 8 categorias os cobre; cupom "OVOS FAZ.TOCA ORG.CAIP.TP.GDE.VERM.20un"'),
-    ('ovos ito caip c/10', NULL, 'ovos: nenhuma das 8 categorias os cobre; cupom "OVOS ITO CAIP C/10"'),
-    ('ovos ito caip verm', NULL, 'ovos: nenhuma das 8 categorias os cobre; cupom "OVOS ITO CAIP VERM"'),
-    ('ovos raiar org.caip.t.gde.verm.20un', NULL, 'ovos: nenhuma das 8 categorias os cobre; cupom "OVOS RAIAR ORG.CAIP.T.GDE.VERM.20un"'),
+    ('ovo org c ftoca 20un', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — "Ovo é considerado Proteína - entra junto com Bovinos, Aves", e Bovinos/Aves estão em Carnes; cupom "OVO ORG C FTOCA 20UN"'),
+    ('ovos faz.toca org.caip.tp.gde.verm.20un', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS FAZ.TOCA ORG.CAIP.TP.GDE.VERM.20un"'),
+    ('ovos ito caip c/10', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS ITO CAIP C/10"'),
+    ('ovos ito caip verm', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS ITO CAIP VERM"'),
+    ('ovos raiar org.caip.t.gde.verm.20un', 'Carnes', 'proteína: decisão do Jonas (card t_e1fae368, 2026-10-06 01:55) — ovo entra com Bovinos, Aves (= Carnes); cupom "OVOS RAIAR ORG.CAIP.T.GDE.VERM.20un"'),
     ('pap mant faci 7,5x30', NULL, 'listado fora das 8 pela decisão D7 §4 (papel-manteiga); cupom "PAP MANT FACI 7,5X30"'),
     ('pap toal snob cla 2u', NULL, 'listado fora das 8 pela decisão D7 §4 (papel-toalha); cupom "PAP TOAL SNOB CLA 2U"'),
     ('pq premium 400g', NULL, 'texto do cupom não identifica o produto (400 g, R$ 14,90); não classificar por semelhança de nome; cupom "PQ PREMIUM 400G"'),
@@ -532,7 +540,7 @@ BEGIN
     FOR r IN
         SELECT * FROM (VALUES
             ('Laticínios', 50),
-            ('Carnes', 17),
+            ('Carnes', 22),
             ('Mercearia', 107),
             ('Bebidas', 42),
             ('Hortifruti', 80),
@@ -557,11 +565,11 @@ BEGIN
       INTO v_class, v_null
       FROM products;
 
-    IF v_class <> 358 THEN
-        RAISE EXCEPTION 'produtos classificados: % (esperado 358)', v_class;
+    IF v_class <> 363 THEN
+        RAISE EXCEPTION 'produtos classificados: % (esperado 363)', v_class;
     END IF;
-    IF v_null <> 26 THEN
-        RAISE EXCEPTION 'produtos sem categoria: % (esperado 26)', v_null;
+    IF v_null <> 21 THEN
+        RAISE EXCEPTION 'produtos sem categoria: % (esperado 21)', v_null;
     END IF;
     IF v_class + v_null <> 384 THEN
         RAISE EXCEPTION 'total de produtos: % (esperado 384)', v_class + v_null;
