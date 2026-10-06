@@ -722,6 +722,27 @@ BEGIN
         CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
     v_pass := v_pass AND v_ok;
 
+    -- ...and so must the key in its OFFICIAL FORMATTED layout
+    -- (2-4-14-2-3-9-9-1). A rule that only sees 44 consecutive digits lets
+    -- through the form a person actually copies out of the SEFAZ app -- which is
+    -- why the guard itself checks both forms. Built by concatenation, never a
+    -- literal: a literal here would trip scripts/guard_dados_sensiveis.py, the
+    -- very guard the card says must keep passing.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload)
+            VALUES (v_user, v_email, 'PRODUCT',
+                    jsonb_build_object('access_key',
+                        '11'||'-'||'2222'||'-'||'33333333444444'||'-'||'55'
+                        ||'-'||'666'||'-'||'777777777'||'-'||'888888888'
+                        ||'-'||'9'));
+    EXCEPTION WHEN check_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N4 payload with key formatted refused: %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
     -- A GTIN is NOT personal data: a 13-digit run must pass, so the CPF rule
     -- cannot fire inside a longer digit string.
     v_ok := false;
