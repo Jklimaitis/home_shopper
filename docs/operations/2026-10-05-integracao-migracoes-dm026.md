@@ -1,9 +1,6 @@
 # Integração das 7 migrações — prova da cadeia e plano dos PRs (TASK-DM-026)
 
-**Status:** branch pronto e provado; **push autorizado pelo coordenador na revisão rodada 1
-(2026-10-05)** — PR único de integração **#4** aberto contra `main`
-(https://github.com/Jklimaitis/home_shopper/pull/4, ver §6). Falta só o merge, que é do
-coordenador/dono.
+**Status:** HISTÓRICO. PR #4 mergeado (commit 19015a2).
 **Card:** `t_21ea9537` (`TASK-DM-026`), board `home_shopper`
 **Branch:** `home_shopper/t_21ea9537-task-dm-026-integrar-as-7-migracoes-renu`
 **Base:** `main` em `97eb926` (só `db/001`–`db/006`)

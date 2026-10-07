@@ -1,7 +1,6 @@
 # Classificação dos 384 produtos nas 8 categorias (TASK-DM-034)
 
-**Status:** PROPOSTA — seed no branch do card, **canônico intocado**; a aplicação
-no canônico é passo separado, com go do Jonas.
+**Status:** HISTÓRICO. Seed mergeado (PR #9) e aplicado ao canônico (commit d0462c2).
 **Card:** `t_3d5001a0` · **Board:** `home_shopper`
 **Branch:** `home_shopper/t_3d5001a0-task-dm-034-classificar-os-384-produtos`
 **Data:** 2026-10-06

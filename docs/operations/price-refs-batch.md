@@ -139,6 +139,7 @@ rows: `min_bad = 0`, `max_bad = 0`, `n_bad = 0`, `base_price ≠ weighted_price 
 
 Other invariants over all 480 rows: `min_30d`/`max_30d` never NULL; `min_30d ≤ max_30d`
 always; `base_price` always inside `[min_30d, max_30d]`; `var_pct_30d` NULL in all 480.
+HISTÓRICO: `var_pct_30d` foi substituído por `price_spread_pct` e `price_change_pct` (db/014).
 
 `samples_30d` distribution: `1 → 445`, `2 → 30`, `3 → 5`. So 35 rows rest on ≥ 2
 observations; whether 2 is enough to alert is the open product decision.
@@ -305,9 +306,7 @@ the user has.
   is no longer a column: it is `v_price_window.samples` / `price_window().samples` for the
   window being asked about, and `db/016` fixes the one rule that is not a product decision —
   fewer than two observations means NO variation (NULL), never 0.
-- **The canonical database has not been migrated.** `db/014` is applied there; `db/016` is
-  **not**, and it drops columns: applying it needs Jonas's go, on a backup, the way TASK-DM-032
-  was applied.
+- **HISTÓRICO.** O canônico agora tem db/001..db/016 aplicados e price_refs populado (480 rows).
 - `price_window()` takes the window as a parameter; a preset list is a VALUES entry in
   `v_price_window`. When a preset stops being a screen filter and starts being a product
   decision, the list is the one place to change.

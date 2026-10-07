@@ -1,9 +1,9 @@
 # Integração do conserto do presentation órfão como `db/014` (TASK-DM-028)
 
-**Status:** branch pronto e provado; **PR [#6](https://github.com/Jklimaitis/home_shopper/pull/6)
-aberto contra a `main`**. O merge não é do implementador. O
-[#5](https://github.com/Jklimaitis/home_shopper/pull/5), aberto antes do merge do #4 e com base no
-branch já mergeado dele, foi fechado em favor do #6 — mesmo conteúdo.
+> **HISTÓRICO** — este documento descreve o estado do projeto em 2026-10-06.
+> O canônico agora tem db/001..db/016 aplicados.
+
+**Status:** HISTÓRICO. PR #6 mergeado (commit fe1c98e).
 **Card:** `t_81b0f365` (`TASK-DM-028`), board `home_shopper`
 **Branch:** `home_shopper/t_81b0f365-renumerar-db014-presentation-requires-product` (head `d44ef1d`;
 o branch de dispatcher, `home_shopper/t_81b0f365-task-dm-028-renumerar-db-009-do-conserto`, ficou

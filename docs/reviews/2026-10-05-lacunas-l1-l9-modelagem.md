@@ -1,6 +1,6 @@
 # Modelagem das lacunas L1–L9 — classificação e proposta
 
-**Status:** **PROPOSTA TÉCNICA — não aplicada, não mergeada** (`ddl_applied: false`)
+**Status:** **HISTÓRICO — proposta inicial. DDL mergeado (PR #4) e aplicado ao canônico.**
 **Autor:** Knuckles (backend / arquitetura) · **card:** `t_d135c52e` (`TASK-DM-013`)
 **Data:** 2026-10-05
 **Branch:** `home_shopper/t_d135c52e-task-dm-013-modelar-as-tabelas-estrutura`
@@ -18,9 +18,8 @@ O card pede: para cada lacuna L1–L9, decidir **SIM** (é tabela/coluna — pro
 **NÃO** (não é tabela — é dado, seed, job ou view) ou **DEPENDE DE DECISÃO** (política
 de produto), com uma linha de justificativa.
 
-**É** um parecer técnico com DDL de proposta em branch. **Não é** migração: nada foi
-aplicado ao banco canônico `home_shopper-db`, nada foi mergeado, `db/001`–`db/006`
-seguem intocados. A aplicação depende de "go" explícito do Jonas.
+**É** um parecer técnico com DDL de proposta em branch. **HISTÓRICO:** o DDL foi
+mergeado (PR #4, commit 19015a2) e aplicado ao canônico em 2026-10-06.
 
 **Achado central do trabalho:** das nove lacunas, **uma** é uma tabela que falta (L1).
 Quatro são **dado / job / comportamento** — a estrutura já existe e o que falta é
@@ -184,7 +183,7 @@ não migração. Revisão registrada em TASK-DM-014.
 **Higiene** entram, com `product_type` e `variant` declarados em cada uma (card
 `t_0d928c8c`; registro em
 `docs/decisions/2026-10-05-escopo-8-categorias-limpeza-higiene.md`). O seed vai a
-**8 categorias e 14 declarações**, ainda `PROPOSAL` e ainda fora do canônico.
+**8 categorias e 14 declarações**. HISTÓRICO: o seed foi mergeado (PR #7) e aplicado ao canônico.
 
 ---
 
@@ -335,8 +334,8 @@ canônico após tudo             → 16 / 53 / 7, categories = 0, products = 384
 
 ## 10. O que este documento e os artefatos NÃO fazem
 
-- **Nenhum DDL aplicado ao canônico.** `home_shopper-db` segue em 16/53/7 com
-  `categories = 0`.
+- **HISTÓRICO.** O canônico agora tem 20 tabelas, 9 views, 67 índices, 23 triggers,
+  8 enums, 244 constraints, e categories = 8.
 - Nenhum `commit`/`push`/merge. O branch do card fica pronto para auditoria.
 - Não altera `db/001`–`db/006`, `PRD.md`, `docs/DECISIONS.md` nem o design system.
 - Não decide L2, L7 nem L9 — apenas registra as opções e o que cada uma implicaria.

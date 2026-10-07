@@ -1,7 +1,6 @@
 # Decisão — renumeração das migrações e ordem de integração (TASK-DM-026)
 
-**Status:** **DECIDIDO — PENDENTE DE AUDITORIA** (integração provada em base descartável;
-nada aplicado no canônico)
+**Status:** **HISTÓRICO. Integração mergeada (PR #4).**
 **Decisão de:** knuckles (dono do domínio) · **autoriza o push/PR:** coordenador (Robotinik)
 **Data:** 2026-10-05
 **Card:** `t_21ea9537` (`TASK-DM-026`), board `home_shopper`
