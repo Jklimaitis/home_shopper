@@ -14,7 +14,7 @@
 
 | Componente | Status |
 |---|---|
-| Schema PostgreSQL 16 | **Pronto** — 14 tabelas, 5 views, 48 indexes, 14 triggers |
+| Schema PostgreSQL 16 | **Pronto** — 20 tabelas, 8 views, 67 indexes, 22 triggers, 8 enums |
 | ADRs | 0001 aceita; 0002 proposta; 0003–0006 rascunho |
 | Dados de teste | 15 notas fiscais reais (573 linhas de item, 7 cadastros de loja) |
 | API | **Inexistente** |
