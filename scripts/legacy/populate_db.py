@@ -92,7 +92,7 @@ def main():
     # Create user
     cur.execute("""
         INSERT INTO users (id, name, email)
-        VALUES ('00000000-0000-0000-0000-000000000001', 'Jonas Klimaitis', 'jonas@example.com')
+        VALUES ('00000000-0000-0000-0000-000000000001', 'default_user', 'jonas@example.com')
         ON CONFLICT (email) DO NOTHING
         RETURNING id
     """)
