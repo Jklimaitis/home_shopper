@@ -19,6 +19,9 @@ services:
   db:
     image: postgres:16-alpine
     container_name: home_shopper-db
+    # Sobe sozinho apos reboot do host/guest. Validado em 2026-10-10 no servidor
+    # ubuntu-hermes (Proxmox): container voltou healthy 8s depois do boot.
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-home_shopper}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env -- veja .env.example}
