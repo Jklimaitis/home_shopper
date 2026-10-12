@@ -48,6 +48,9 @@ pgdata/
 dump*.sql
 backup*.sql
 
+# Certificados TLS gerados localmente (nunca versionar chaves privadas)
+.certs/
+
 # Python
 __pycache__/
 *.py[cod]
