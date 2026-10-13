@@ -286,9 +286,21 @@ jobs:
 
       - name: Fail on any skipped test
         run: |
-          if grep -qE "skipped" /tmp/python_suite.log; then
-            echo "::error::Some tests were skipped — all three DSNs must be available"
-            grep -nE "skipped" /tmp/python_suite.log
+          # Duas checagens, e a primeira NAO pode ser `grep skipped`: existem
+          # testes cujo NOME contem a palavra (test_*_is_skipped_consistently_*),
+          # e um grep pela palavra reprovava uma suite saudavel (medido na CI
+          # em 2026-10-13). O estado do resumo e' o sinal correto: `OK` sem
+          # parentese significa zero pulados; `OK (skipped=N)` nao.
+          if ! grep -qE "^OK$" /tmp/python_suite.log; then
+            echo "::error::A suite nao terminou verde limpo (pulado, falha ou erro)"
+            tail -20 /tmp/python_suite.log
             exit 1
           fi
-          echo "No tests were skipped."
+          ran=$(grep -oE "^Ran [0-9]+ tests" /tmp/python_suite.log | grep -oE "[0-9]+" || echo 0)
+          declared=$(grep -h "def test" tests/*.py | wc -l)
+          echo "declarados: $declared | rodados: $ran"
+          if [ "$ran" -ne "$declared" ]; then
+            echo "::error::Rodaram $ran de $declared testes -- coleta incompleta"
+            exit 1
+          fi
+          echo "Sem pulados e com a contagem completa."
