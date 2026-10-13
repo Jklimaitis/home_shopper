@@ -525,7 +525,11 @@ class TestConsolidateReceipt(ConsolidationTestBase):
     def test_access_key_is_copied_from_a_44_digit_source_ref(self):
         from services.consolidation import consolidate_receipt
 
-        key = "35260612345678000199550010000123456789012345"
+        # Chave sintetica de 44 digitos: para a regra so o COMPRIMENTO importa,
+        # e o guard bloqueia qualquer sequencia de 44 digitos nao zerada (uma
+        # chave carrega dado do consumidor). 44 zeros e a forma anonima que o
+        # projeto ja usa em fixtures/nfce_exemplo.json.
+        key = "0" * 44
         rid = self.make_receipt(source_ref=key, total_gross=Decimal("20.00"),
                                amount_paid=Decimal("20.00"))
         lid = self.make_line(rid, 1)
