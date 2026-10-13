@@ -1501,6 +1501,131 @@ SELECT 'N6' AS test,
             THEN 'PASS' ELSE 'FAIL' END AS result;
 
 -- -----------------------------------------------------------------------------
+-- N7: one PRODUCT request per review line (ITEM 4, `db/022`)
+-- -----------------------------------------------------------------------------
+-- A NO_MATCH review line opens a catalogue write request (kind='PRODUCT')
+-- carrying the provenance in the payload. The unique partial index
+-- uq_catalog_write_requests_staging_line (db/022) makes at most one such
+-- request exist per staging line: a replay is refused by the DATABASE, not
+-- by the service. The request asserts NO identity -- products, presentations
+-- and synonyms are untouched (publishing is the approval act, D3 form 1).
+\echo ''
+\echo '--- N7: one PRODUCT request per review line (db/022) ---'
+DO $$
+DECLARE
+    v_user   UUID;
+    v_req    UUID;
+    v_ok     BOOLEAN;
+    v_pass   BOOLEAN := true;
+    v_prods0 INT;
+    v_prods1 INT;
+    v_pres0  INT;
+    v_pres1  INT;
+    v_syns0  INT;
+    v_syns1  INT;
+BEGIN
+    SELECT id INTO v_user FROM users WHERE email = 'test@example.com';
+
+    SELECT count(*) INTO v_prods0 FROM products;
+    SELECT count(*) INTO v_pres0  FROM presentations;
+    SELECT count(*) INTO v_syns0  FROM synonyms;
+
+    -- (1) a PRODUCT request with provenance is accepted.
+    INSERT INTO catalog_write_requests
+        (requested_by, requested_by_email, kind, payload, justification)
+    VALUES (v_user, 'test@example.com', 'PRODUCT',
+            jsonb_build_object('name', 'CAFE TORRADO 500G',
+                               'sale_unit', 'PC',
+                               'staging_line_id', gen_random_uuid()::text),
+            'linha 1 do recibo (loja: Store Alpha)')
+    RETURNING id INTO v_req;
+    v_ok := v_req IS NOT NULL;
+    RAISE NOTICE 'N7 PRODUCT request with provenance accepted: %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- (2) a second PRODUCT request for the SAME line is refused by the
+    --     unique index (db/022) -- the database is the arbiter, not the
+    --     service's SELECT-then-INSERT.
+    v_ok := false;
+    BEGIN
+        INSERT INTO catalog_write_requests
+            (requested_by, requested_by_email, kind, payload, justification)
+        VALUES (v_user, 'test@example.com', 'PRODUCT',
+                jsonb_build_object('name', 'CAFE TORRADO 500G',
+                                   'sale_unit', 'PC',
+                                   'staging_line_id',
+                                   (SELECT payload->>'staging_line_id'
+                                      FROM catalog_write_requests
+                                     WHERE id = v_req)),
+                'replay da mesma linha');
+    EXCEPTION WHEN unique_violation THEN v_ok := true;
+    END;
+    RAISE NOTICE 'N7 replay of the same line refused      : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    -- (3) a PRODUCT request for a DIFFERENT line is accepted (the index is
+    --     per line, not global).
+    INSERT INTO catalog_write_requests
+        (requested_by, requested_by_email, kind, payload, justification)
+    VALUES (v_user, 'test@example.com', 'PRODUCT',
+            jsonb_build_object('name', 'ACUCAR REFINADO 1KG',
+                               'sale_unit', 'PC',
+                               'staging_line_id', gen_random_uuid()::text),
+            'linha 2 do recibo (loja: Store Alpha)');
+    RAISE NOTICE 'N7 different line gets its own request  : PASS';
+    v_pass := v_pass AND true;
+
+    -- (4) a PRODUCT request WITHOUT the provenance key is OUTSIDE the
+    --     partial index: hand-opened requests (a steward typing a new item,
+    --     no review line behind it) may repeat.
+    INSERT INTO catalog_write_requests
+        (requested_by, requested_by_email, kind, payload, justification)
+    VALUES (v_user, 'test@example.com', 'PRODUCT',
+            jsonb_build_object('name', 'ITEM MANUAL', 'sale_unit', 'UN'),
+            'aberto pelo steward, sem linha de revisao');
+    RAISE NOTICE 'N7 provenance-less PRODUCT request accepted: PASS';
+    v_pass := v_pass AND true;
+
+    -- (5) the request asserts NO identity: the global catalogue is untouched.
+    SELECT count(*) INTO v_prods1 FROM products;
+    SELECT count(*) INTO v_pres1  FROM presentations;
+    SELECT count(*) INTO v_syns1  FROM synonyms;
+    v_ok := (v_prods0 = v_prods1) AND (v_pres0 = v_pres1) AND (v_syns0 = v_syns1);
+    RAISE NOTICE 'N7 global catalogue untouched           : % (prods %->%, pres %->%, syns %->%)',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END,
+        v_prods0, v_prods1, v_pres0, v_pres1, v_syns0, v_syns1;
+    v_pass := v_pass AND v_ok;
+
+    -- (6) the request is OPEN with no reviewer (the approval gate, db/009).
+    v_ok := (SELECT status = 'OPEN' AND reviewed_by IS NULL
+               FROM catalog_write_requests WHERE id = v_req);
+    RAISE NOTICE 'N7 request is OPEN with no reviewer     : %',
+        CASE WHEN v_ok THEN 'PASS' ELSE 'FAIL' END;
+    v_pass := v_pass AND v_ok;
+
+    IF v_pass THEN
+        RAISE NOTICE 'N7 RESULT: PASS (one PRODUCT request per review line)';
+    ELSE
+        RAISE NOTICE 'N7 RESULT: FAIL';
+    END IF;
+END $$;
+
+SELECT 'N7' AS test,
+       (SELECT count(*) FROM pg_indexes
+         WHERE indexname = 'uq_catalog_write_requests_staging_line') AS unique_index,
+       (SELECT count(*) FROM catalog_write_requests
+         WHERE kind = 'PRODUCT'
+           AND payload->>'staging_line_id' IS NOT NULL) AS requests_with_provenance,
+       CASE WHEN (SELECT count(*) FROM pg_indexes
+                   WHERE indexname = 'uq_catalog_write_requests_staging_line') = 1
+             AND (SELECT count(*) FROM catalog_write_requests
+                   WHERE kind = 'PRODUCT'
+                     AND payload->>'staging_line_id' IS NOT NULL) = 2
+            THEN 'PASS' ELSE 'FAIL' END AS result;
+
+-- -----------------------------------------------------------------------------
 -- N2: purchase_notes is immutable, except the staging link (TASK-DM-010, C2)
 -- -----------------------------------------------------------------------------
 -- The design was decided before but never exercised: an earlier probe ran
