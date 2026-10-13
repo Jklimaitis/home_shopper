@@ -101,7 +101,7 @@ class Recorder:
 def load_app(recorder):
     auth = load_auth()
     database = types.ModuleType("database")
-    database.get_connection = lambda: FakeConnection(recorder)  # type: ignore[attr-defined]
+    database.get_connection = lambda user_id=None: FakeConnection(recorder)  # type: ignore[attr-defined]
     spec = importlib.util.spec_from_file_location("hs_staging_main", ROOT / "api/main.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -200,7 +200,7 @@ class StagingQueryIntegrationTests(unittest.TestCase):
         auth = load_auth()
         database = types.ModuleType("database")
 
-        def get_connection():
+        def get_connection(user_id=None):
             # Mesmo contrato do api/database.py de produção: linhas como dicionário.
             # Sem isso o teste exercitaria um cursor diferente do que a API usa.
             return psycopg2.connect(cls.dsn, cursor_factory=RealDictCursor)

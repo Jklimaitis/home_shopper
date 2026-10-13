@@ -80,6 +80,22 @@ prefix.
 Prerequisites: Docker with Compose. A host `psql` client is used for one of the
 two schema loops below, but the container path works without it.
 
+### Papéis de banco: aplicação vs. administração
+
+A aplicação **nunca** conecta como superuser. Ela usa o papel `hs_app`
+(NOSUPERUSER, NOBYPASSRLS), criado pelo `db/020`, com os GRANTs mínimos que
+precisa. O caminho administrativo (CLI, migrações, seeds) continua em papel
+próprio — tipicamente o superuser `home_shopper` criado pelo container. Os dois
+caminhos são separados de propósito: a aplicação não pode burlar a RLS nem
+executar DDL.
+
+A conexão da aplicação é configurada por `DB_HOST`, `DB_PORT`, `DB_NAME`,
+`DB_USER` e `DB_PASSWORD` no `.env`. O `api/database.py` chama
+`set_config('app.user_id', <uuid>, true)` no início de cada transação que lê
+dados de titular — o UUID vem do JWT autenticado, nunca de parâmetro de rota.
+Sem esse contexto, as tabelas com RLS devolvem zero linhas (prova negativa em
+`tests/test_hard2_get_connection.py` e no container descartável).
+
 **1. Prepare the environment.** A worktree starts with no `.env`, and Compose
 refuses to start without `DB_PASSWORD`. One command creates `.env` byte for byte
 from the versioned model. It never touches an existing `.env`, never reads or
