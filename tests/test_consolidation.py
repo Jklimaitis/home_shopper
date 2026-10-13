@@ -777,5 +777,146 @@ class TestConsolidateReceipt(ConsolidationTestBase):
         self.assertEqual(progress["status"], "IN_REVIEW")
 
 
+class TestConsolidationConcurrency(ConsolidationTestBase):
+    """ITEM 3b -- prova de concorrência real: duas conexões, a segunda
+    esperando bloqueio real em pg_stat_activity (não tempo fixo).
+
+    A primeira conexão insere a nota e segura o lock do índice. A segunda
+    chama consolidate_receipt, que deve bloquear no ON CONFLICT até a
+    primeira commitar. Sem o ON CONFLICT (ou sem o índice), a segunda
+    não bloqueia e bifurca a nota.
+    """
+
+    P1 = "33333333-3333-3333-3333-333333333333"
+    PRES1 = "55555555-5555-5555-5555-555555555555"
+    P2 = "44444444-4444-4444-4444-444444444444"
+    PRES2 = "66666666-6666-6666-6666-666666666666"
+
+    def _wait_for_lock(self, conn, timeout=5.0):
+        """Poll pg_stat_activity até conn estar esperando bloqueio real.
+
+        NÃO filtre por `state = 'active'`: um backend esperando o desfecho de
+        outra transação (wait_event `transactionid`) é reportado como
+        `idle` — medido em 2026-10-13. Filtrar por 'active' faz a espera real
+        passar despercebida e o teste falhar sem que nada esteja errado.
+        """
+        import time
+        pid = conn.get_backend_pid()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT wait_event_type, wait_event
+                      FROM pg_stat_activity
+                     WHERE pid = %s AND wait_event_type = 'Lock'
+                    """,
+                    (pid,),
+                )
+                row = cur.fetchone()
+                if row:
+                    return row
+            time.sleep(0.05)
+        return None
+
+    def test_concurrent_consolidation_does_not_fork_note(self):
+        import threading
+        from services.consolidation import consolidate_receipt, apply_review_decision
+
+        # Preparar: receipt com duas linhas confirmadas
+        rid = self.make_receipt(
+            total_gross=Decimal("50.00"), amount_paid=Decimal("50.00")
+        )
+        l1 = self.make_line(
+            rid, 1, quantity=Decimal("1"), unit_price=Decimal("20.00"),
+            line_total=Decimal("20.00"),
+        )
+        l2 = self.make_line(
+            rid, 2, description="LEITE UHT INTEGRAL 1L", sale_unit="UN",
+            quantity=Decimal("2"), unit_price=Decimal("15.00"),
+            line_total=Decimal("30.00"),
+        )
+        apply_review_decision(
+            self.conn, l1, "CONFIRMED",
+            product_id=self.P1, presentation_id=self.PRES1,
+            actor_user_id=self.user,
+        )
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE staging_lines SET product_id=%s, presentation_id=%s, "
+                    "match_source='DESCRIPTION' WHERE id=%s",
+                    (self.P2, self.PRES2, l2),
+                )
+        apply_review_decision(
+            self.conn, l2, "CONFIRMED",
+            product_id=self.P2, presentation_id=self.PRES2,
+            actor_user_id=self.user,
+        )
+
+        # A: inserir a nota manualmente e segurar o lock do índice
+        # A conexão do teste pode ter trabalho não commitado: B lê as mesmas
+        # tabelas e ficaria preso NELE em vez de no índice sob teste -- e o
+        # teste mediria a coisa errada. Nada pendente aqui.
+        self.conn.commit()
+        conn_a = psycopg2.connect(self.dsn)
+        conn_a.autocommit = False
+        with conn_a.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO purchase_notes
+                    (user_id, store_id, staging_receipt_id, access_key,
+                     purchase_date, amount_paid)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (self.user, "11111111-1111-1111-1111-111111111111",
+                 rid, None, "2026-10-01", Decimal("50.00")),
+            )
+
+        # B: consolidate_receipt em thread — deve bloquear no ON CONFLICT
+        conn_b = psycopg2.connect(self.dsn)
+        conn_b.autocommit = True
+        result_b = {}
+
+        def run_b():
+            try:
+                result_b["result"] = consolidate_receipt(
+                    conn_b, rid, actor_user_id=self.user
+                )
+            except Exception as exc:
+                result_b["error"] = exc
+
+        thread_b = threading.Thread(target=run_b)
+        thread_b.start()
+
+        # Provar que B está esperando bloqueio real (não tempo fixo)
+        lock_info = self._wait_for_lock(conn_b, timeout=5.0)
+        self.assertIsNotNone(
+            lock_info,
+            "B não bloqueou esperando A — ON CONFLICT não serializou",
+        )
+
+        # A commita — B deve completar
+        conn_a.commit()
+        thread_b.join(timeout=5.0)
+        self.assertFalse(thread_b.is_alive(), "B não completou após A commitar")
+        self.assertNotIn("error", result_b, f"B falhou: {result_b.get('error')}")
+
+        # Provar que só existe uma nota (não bifurcou)
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM purchase_notes WHERE staging_receipt_id = %s",
+                (rid,),
+            )
+            count = cur.fetchone()[0]
+        self.assertEqual(
+            count, 1,
+            f"Nota bifurcou: {count} notas para o mesmo receipt",
+        )
+
+        conn_a.close()
+        conn_b.close()
+
+
 if __name__ == "__main__":
     unittest.main()

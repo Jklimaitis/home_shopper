@@ -472,32 +472,40 @@ def consolidate_receipt(
             # decision 4: the receipt's unique link (user_id, source,
             # source_ref_norm -- uq_staging_receipts_source, db/004) is the
             # identity the note inherits through staging_receipt_id. No new
-            # column, no new migration: the note is found-or-created under
-            # FOR UPDATE, so concurrent runs serialize and a retry reuses
-            # the note instead of forking a second one for the same receipt.
+            # column. The index uq_purchase_notes_staging_receipt (db/021)
+            # is the arbiter: INSERT ... ON CONFLICT DO NOTHING makes the
+            # second concurrent execution wait for the first, then the
+            # SELECT below reads the note the first one wrote. FOR UPDATE
+            # on an absent row takes no lock at all (no gap lock), so the
+            # old pattern forked the note under concurrency.
             cur.execute(
                 """
-                SELECT id FROM purchase_notes
-                 WHERE staging_receipt_id = %s
-                   FOR UPDATE
+                INSERT INTO purchase_notes
+                    (user_id, store_id, staging_receipt_id, access_key,
+                     purchase_date, amount_paid)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (staging_receipt_id)
+                WHERE staging_receipt_id IS NOT NULL
+                DO NOTHING
+                RETURNING id
                 """,
-                (receipt_id,),
+                (user_id, store_id, receipt_id, access_key, issued_at, paid),
             )
             row = cur.fetchone()
-            if row is not None:
-                note_id = row[0]
-            else:
+            if row is None:
+                # Either the note already existed (created by this transaction
+                # or by a concurrent one that just committed) or the INSERT
+                # was skipped by ON CONFLICT. The SELECT below reads it.
                 cur.execute(
                     """
-                    INSERT INTO purchase_notes
-                        (user_id, store_id, staging_receipt_id, access_key,
-                         purchase_date, amount_paid)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    RETURNING id
+                    SELECT id FROM purchase_notes
+                     WHERE staging_receipt_id = %s
                     """,
-                    (user_id, store_id, receipt_id, access_key, issued_at, paid),
+                    (receipt_id,),
                 )
                 note_id = cur.fetchone()[0]
+            else:
+                note_id = row[0]
 
             for lid in eligible:
                 cur.execute(
