@@ -182,22 +182,47 @@ class IngestIdempotencyTests(unittest.TestCase):
                 self.assertEqual(row[0],1)
 
 
-    def test_db_keyword_connection_handles_password_special_characters(self):
+    def test_db_keyword_connection_reaches_server_with_hostile_password(self):
+        """Uma senha hostil chega ao servidor como keyword, não interpolada em DSN.
+
+        A senha contém espaços, aspas e `host=alternate.invalid` — o valor que, numa
+        string de parâmetros montada por concatenação, viraria **parâmetro** em vez de
+        senha (e a conexão iria para outro host ou falharia). Ela é criada de verdade
+        neste banco descartável, e a conexão é feita com ela.
+
+        Correção de 2026-10-13: a versão anterior usava a senha do DSN descartada e
+        passava uma senha sintética **errada**, exigindo que a conexão funcionasse.
+        Isso só passa em servidor que não confere senha (`trust`): com `scram-sha-256`
+        o mesmo teste falha. Ele provava o argumento por um caminho que dependia do
+        método de autenticação do servidor; agora a senha é válida e o teste passa nos
+        dois. A propriedade de não interpolar já era provada, sem servidor, por
+        `IngestConnectionTests.test_db_settings_are_passed_as_keywords_without_dsn_interpolation`.
+        """
         from psycopg2.extensions import parse_dsn
         assert self.dsn is not None
         settings=parse_dsn(self.dsn)
+        role='hs_hostile_pw_'+uuid.uuid4().hex[:12]
+        password="synthetic words host=alternate.invalid ' \\"
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute('CREATE ROLE '+role+' LOGIN PASSWORD %s',(password,))
         env={'DB_HOST':settings['host'],'DB_PORT':settings['port'],
-             'DB_NAME':settings['dbname'],'DB_USER':settings['user'],
-             'DB_PASSWORD':"synthetic words host=alternate.invalid ' \\"}
-        with patch.dict(os.environ,env,clear=True):
-            c=ingest.connect_database()
+             'DB_NAME':settings['dbname'],'DB_USER':role,
+             'DB_PASSWORD':password}
         try:
-            with c.cursor() as cur:
-                cur.execute('SELECT current_database()')
-                row=cur.fetchone(); assert row is not None
-                self.assertEqual(row[0],settings['dbname'])
+            with patch.dict(os.environ,env,clear=True):
+                c=ingest.connect_database()
+            try:
+                with c.cursor() as cur:
+                    cur.execute('SELECT current_database()')
+                    row=cur.fetchone(); assert row is not None
+                    self.assertEqual(row[0],settings['dbname'])
+            finally:
+                c.close()
         finally:
-            c.close()
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute('DROP ROLE IF EXISTS '+role)
 
 
 class IngestConnectionTests(unittest.TestCase):
