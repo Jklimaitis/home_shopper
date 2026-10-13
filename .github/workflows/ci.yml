@@ -166,44 +166,63 @@ jobs:
       # RLS proofs (run against the main home_shopper database)
       # ------------------------------------------------------------------
 
-      - name: RLS setup
+      - name: RLS setup (senha do papel da aplicacao + fixture)
         env:
           PGPASSWORD: ci
         run: |
-          psql -h localhost -U home_shopper -d home_shopper \
-               -v ON_ERROR_STOP=1 -f tests/test_rls_setup.sql 2>&1 | tee /tmp/rls_setup.log
+          set -euo pipefail
+          # `db/020` cria `hs_app` SEM senha, de proposito (o arquivo nao guarda
+          # segredo). Aqui o banco e descartavel: damos a senha do CI para que os
+          # passos seguintes autentiquem. Sem isso eles falhavam na conexao -- e o
+          # erro era engolido pelo `tee`, deixando o gate passar no vacuo (2026-10-13).
+          psql -h 127.0.0.1 -U home_shopper -d home_shopper -v ON_ERROR_STOP=1 -c "ALTER ROLE hs_app PASSWORD 'ci';"
+          psql -h 127.0.0.1 -U home_shopper -d home_shopper -v ON_ERROR_STOP=1 -f tests/test_rls_setup.sql 2>&1 | tee /tmp/rls_setup.log
 
       - name: RLS hardening (as hs_app)
         env:
           PGPASSWORD: ci
         run: |
-          psql -h localhost -U hs_app -d home_shopper \
-               -v ON_ERROR_STOP=1 -f tests/test_rls_hardening.sql 2>&1 | tee /tmp/rls_hardening.log
+          set -euo pipefail
+          psql -h 127.0.0.1 -U hs_app -d home_shopper -v ON_ERROR_STOP=1 -f tests/test_rls_hardening.sql 2>&1 | tee /tmp/rls_hardening.log
 
       - name: RLS isolation (as hs_app)
         env:
           PGPASSWORD: ci
         run: |
-          psql -h localhost -U hs_app -d home_shopper \
-               -v ON_ERROR_STOP=1 -f tests/test_rls_isolation.sql 2>&1 | tee /tmp/rls_isolation.log
+          set -euo pipefail
+          psql -h 127.0.0.1 -U hs_app -d home_shopper -v ON_ERROR_STOP=1 -f tests/test_rls_isolation.sql 2>&1 | tee /tmp/rls_isolation.log
 
       - name: RLS mutation (as superuser)
         env:
           PGPASSWORD: ci
         run: |
-          psql -h localhost -U home_shopper -d home_shopper \
-               -v ON_ERROR_STOP=1 -f tests/test_rls_mutation.sql 2>&1 | tee /tmp/rls_mutation.log
+          set -euo pipefail
+          psql -h 127.0.0.1 -U home_shopper -d home_shopper -v ON_ERROR_STOP=1 -f tests/test_rls_mutation.sql 2>&1 | tee /tmp/rls_mutation.log
 
       - name: Orphan visibility test
         env:
           PGPASSWORD: ci
         run: |
-          psql -h localhost -U home_shopper -d hs_ingest_test_ci \
-               -v ON_ERROR_STOP=1 -f tests/orphan_visibility_test.sql 2>&1 | tee /tmp/orphan_visibility.log
+          set -euo pipefail
+          psql -h 127.0.0.1 -U home_shopper -d hs_ingest_test_ci -v ON_ERROR_STOP=1 -f tests/orphan_visibility_test.sql 2>&1 | tee /tmp/orphan_visibility.log
 
       - name: Fail on any RLS FAIL
         run: |
+          set -euo pipefail
           status=0
+          # Cada log TEM de conter assercao de verdade. Sem isto, um passo que falha
+          # ANTES de imprimir (conexao recusada, papel sem senha) passa como verde --
+          # foi o que acontecia aqui: as provas de RLS rodavam no vacuo.
+          declare -A minimo=( [/tmp/rls_hardening.log]=6 [/tmp/rls_isolation.log]=45 [/tmp/rls_mutation.log]=9 )
+          for log in "${!minimo[@]}"; do
+            n=$(grep -cE "\|[[:space:]]*(PASS|FAIL)" "$log" || true)
+            echo "$log: $n assercao(oes), minimo ${minimo[$log]}"
+            if [ "$n" -lt "${minimo[$log]}" ]; then
+              echo "::error::$log tem $n assercoes -- esperado >= ${minimo[$log]}; o passo nao rodou de verdade"
+              tail -5 "$log"
+              status=1
+            fi
+          done
           for log in /tmp/rls_setup.log /tmp/rls_hardening.log /tmp/rls_isolation.log /tmp/rls_mutation.log /tmp/orphan_visibility.log; do
             if grep -qE "\|[[:space:]]*FAIL" "$log"; then
               echo "::error::FAIL found in $log"
@@ -211,10 +230,8 @@ jobs:
               status=1
             fi
           done
-          if [ "$status" -ne 0 ]; then
-            exit 1
-          fi
-          echo "All RLS proofs passed."
+          if [ "$status" -ne 0 ]; then exit 1; fi
+          echo "Todas as provas de RLS rodaram e passaram."
 
   python-suite:
     name: Python test suite
