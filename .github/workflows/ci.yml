@@ -279,6 +279,7 @@ jobs:
           PGPASSWORD: ci
           HS_INGEST_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_ingest_test_ci
           HS_CONSOLIDATION_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_consolidation_test_ci
+          HS_CATALOG_REQUESTS_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_catalog_requests_test_ci
         run: |
           set -euo pipefail
           python -m unittest discover -s tests -p 'test_*.py' -v 2>&1 | tee /tmp/python_suite.log

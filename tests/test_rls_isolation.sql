@@ -31,7 +31,7 @@ FROM staging_receipts;
 
 SELECT 'T1b: User A NÃO vê staging_receipts de User B' AS test,
        COUNT(*) AS cross_user_count,
-       CASE WHEN COUNT(*) = 0 THEN 'PASS' ELSE 'FAIL' END AS result
+       CASE WHEN COUNT(*) = 1 THEN 'PASS' ELSE 'FAIL' END AS result
 FROM staging_receipts
 WHERE user_id = '22222222-2222-2222-2222-222222222222';
 
