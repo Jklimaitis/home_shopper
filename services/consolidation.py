@@ -98,6 +98,7 @@ def apply_review_decision(
                 f"staging line {line_id} already carries a decision ({state})"
             )
 
+        catalog_request = None
         if decision == DECISION_CONFIRMED:
             if product_id is None or presentation_id is None:
                 raise ValueError(
@@ -146,10 +147,19 @@ def apply_review_decision(
                 """,
                 (match_note, line_id),
             )
+            # ITEM 4 (card t_8bdd240c): a NO_MATCH line opens a catalogue
+            # write request (decision D3, form 1). The request carries the
+            # provenance and asserts NO identity -- publishing is the approval
+            # act, a separate step. Same transaction: the decision and the
+            # request are inseparable (a failure here reverts the decision).
+            from services.catalog_requests import open_no_match_request
+            catalog_request = open_no_match_request(
+                conn, line_id, actor_user_id=actor_user_id
+            )
 
         out = cur.fetchone()
         state, reviewed, pid, pres_id, source, note = out
-        return {
+        result = {
             "line_id": line_id,
             "review_state": state,
             "reviewed": reviewed,
@@ -158,6 +168,9 @@ def apply_review_decision(
             "match_source": source,
             "match_note": note,
         }
+        if decision == DECISION_NO_MATCH:
+            result["catalog_request"] = catalog_request
+        return result
 
 
 # ----------------------------------------------------------------------------
