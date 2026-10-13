@@ -5,6 +5,8 @@ Without it integration tests skip; unit tests never load a private .env.
 """
 import importlib.util
 import os
+import stat
+import shutil
 import sys
 import unittest
 import uuid
@@ -589,6 +591,156 @@ class ReviewInstructionIntegrationTests(unittest.TestCase):
         self.assertEqual((row[0],row[1]),('PENDING',False))
         self.assertIsNone(row[2])
         self.assertIsNone(row[3])
+
+
+class SourcePreservationTests(unittest.TestCase):
+    """ING-5: o ingest não pode guardar ponteiro para fonte que expira.
+
+    Um payload cuja origem é o scratch tem de terminar com cópia durável
+    (área privada 0600) — ou com a ausência declarada (file_path NULL) —
+    nunca com um ponteiro para o que a poda de 24h remove.
+    """
+
+    def _write_payload(self, folder, name="nota.json"):
+        payload = Path(folder) / name
+        content = json.dumps({
+            "header": {
+                "access_key": "0" * 44,
+                "total_gross": "10",
+                "amount_paid": "10",
+            },
+            "items": [{
+                "description_raw": "SYNTHETIC PRESERVATION TEST",
+                "sale_unit": "UN",
+                "quantity": "1",
+                "unit_price": "10",
+                "line_total": "10",
+            }],
+        })
+        payload.write_text(content, encoding="utf-8")
+        return payload, content
+
+    def test_payload_from_scratch_ends_with_durable_copy(self):
+        """Payload em scratch termina com cópia durável, não ponteiro que expira."""
+        with tempfile.TemporaryDirectory() as scratch:
+            payload, content = self._write_payload(scratch)
+            with tempfile.TemporaryDirectory() as durable:
+                with patch.dict(os.environ, {"HS_INGEST_PRESERVE_DIR": durable}):
+                    preserved = ingest.preserve_source_durable(payload)
+
+                self.assertIsNotNone(preserved, "a preservação não pode falhar silenciosamente")
+                self.assertNotIn(scratch, preserved, "file_path não pode apontar para scratch")
+                self.assertIn(durable, preserved, "file_path tem de apontar para a área durável")
+                self.assertTrue(Path(preserved).is_file(), "a cópia durável tem de existir")
+                self.assertEqual(
+                    Path(preserved).read_text(encoding="utf-8"), content,
+                    "a cópia durável tem de ser o payload verbatim",
+                )
+                mode = stat.S_IMODE(Path(preserved).stat().st_mode)
+                self.assertEqual(mode, 0o600, "cópia durável tem de ser 0600 (LGPD)")
+
+    def test_durable_copy_survives_scratch_removal(self):
+        """A cópia durável sobrevive à poda do scratch (simulada pela remoção)."""
+        with tempfile.TemporaryDirectory() as scratch:
+            payload, content = self._write_payload(scratch)
+            with tempfile.TemporaryDirectory() as durable:
+                with patch.dict(os.environ, {"HS_INGEST_PRESERVE_DIR": durable}):
+                    preserved = ingest.preserve_source_durable(payload)
+
+                shutil.rmtree(scratch)  # simula a poda de 24h
+                self.assertFalse(Path(scratch).exists(), "o scratch foi removido (poda simulada)")
+                self.assertTrue(
+                    Path(preserved).is_file(),
+                    "a cópia durável tem de sobreviver à remoção do scratch",
+                )
+                self.assertEqual(
+                    Path(preserved).read_text(encoding="utf-8"), content,
+                    "a cópia durável tem de manter o conteúdo após a poda",
+                )
+
+    def test_ingest_never_records_scratch_path_as_file_path(self):
+        """Integração: file_path gravado nunca aponta para o diretório de origem."""
+        with tempfile.TemporaryDirectory() as scratch:
+            payload, _ = self._write_payload(scratch)
+            with tempfile.TemporaryDirectory() as durable:
+                with patch.dict(os.environ, {"HS_INGEST_PRESERVE_DIR": durable}):
+                    with patch.object(ingest, "load_dotenv"), \
+                         patch.object(ingest, "connect_database",
+                                      side_effect=lambda: psycopg2.connect(self.dsn)), \
+                         patch.object(sys, "argv",
+                                      ["ingest_receipt.py", str(payload), "--user-id", self.user,
+                                       "--source", "QRCODE"]), \
+                         patch("sys.stdout", new_callable=io.StringIO):
+                        ingest.main()
+
+                with psycopg2.connect(self.dsn) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT file_path FROM staging_receipts WHERE user_id=%s",
+                            (self.user,),
+                        )
+                        row = cur.fetchone()
+                        self.assertIsNotNone(row, "o recibo tem de estar em staging")
+                        file_path = row[0]
+                        if file_path is not None:
+                            self.assertNotIn(
+                                scratch, file_path,
+                                "file_path não pode apontar para o diretório de origem (scratch)",
+                            )
+                            self.assertTrue(
+                                Path(file_path).is_file(),
+                                "file_path não-NULL tem de apontar para arquivo existente",
+                            )
+
+    def test_preservation_failure_declares_absence(self):
+        """Falha na preservação → file_path NULL (ausência declarada), nunca caminho que expira."""
+        with tempfile.TemporaryDirectory() as scratch:
+            payload, _ = self._write_payload(scratch)
+            # Diretório durável inválido: path que é um arquivo, não diretório
+            with tempfile.TemporaryDirectory() as blocker:
+                blocker_file = Path(blocker) / "blocker"
+                blocker_file.write_text("not a dir")
+                with patch.dict(os.environ, {"HS_INGEST_PRESERVE_DIR": str(blocker_file / "sub")}):
+                    preserved = ingest.preserve_source_durable(payload)
+                self.assertIsNone(
+                    preserved,
+                    "falha na preservação tem de declarar ausência (None), não apontar para nada",
+                )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dsn = os.environ.get("HS_INGEST_TEST_DSN")
+        if not cls.dsn:
+            raise unittest.SkipTest("Integration requires disposable HS_INGEST_TEST_DSN")
+        cls.conn = psycopg2.connect(cls.dsn)
+        with cls.conn.cursor() as cur:
+            cur.execute("SELECT current_database()")
+            row = cur.fetchone()
+            assert row is not None
+            db = row[0]
+        if not db.startswith("hs_ingest_test_"):
+            cls.conn.close()
+            raise RuntimeError("Refusing integration writes outside hs_ingest_test_*")
+        cls.conn.rollback()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.conn.close()
+
+    def setUp(self):
+        self.user = str(uuid.uuid4())
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO users(id,name,email) VALUES(%s,%s,%s)",
+                    (self.user, "Preservation Test", self.user + "@example.invalid"),
+                )
+
+    def tearDown(self):
+        self.conn.rollback()
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("DELETE FROM users WHERE id=%s", (self.user,))
 
 
 class ConcurrentStoreCreationTests(unittest.TestCase):
