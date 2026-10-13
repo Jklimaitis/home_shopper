@@ -89,12 +89,20 @@ próprio — tipicamente o superuser `home_shopper` criado pelo container. Os do
 caminhos são separados de propósito: a aplicação não pode burlar a RLS nem
 executar DDL.
 
-A conexão da aplicação é configurada por `DB_HOST`, `DB_PORT`, `DB_NAME`,
-`DB_USER` e `DB_PASSWORD` no `.env`. O `api/database.py` chama
-`set_config('app.user_id', <uuid>, true)` no início de cada transação que lê
-dados de titular — o UUID vem do JWT autenticado, nunca de parâmetro de rota.
-Sem esse contexto, as tabelas com RLS devolvem zero linhas (prova negativa em
-`tests/test_hard2_get_connection.py` e no container descartável).
+A conexão da aplicação é configurada por `DB_HOST`, `DB_PORT`, `DB_NAME` e —
+para o papel da aplicação — `DB_APP_USER` / `DB_APP_PASSWORD` no `.env`. O
+`api/database.py` resolve as credenciais com separação de papéis: usa
+`DB_APP_USER` quando presente e cai no `DB_USER` / `DB_PASSWORD` legado
+quando ausente (fallback — um `.env` antigo não quebra a API na subida). O
+papel administrativo (CLI, migrações, seeds) continua em `DB_USER`,
+tipicamente o superuser `home_shopper` criado pelo container.
+
+O `api/database.py` chama `set_config('app.user_id', <uuid>, true)` no início de
+cada transação que lê dados de titular — o UUID vem do JWT autenticado, nunca
+de parâmetro de rota. Sem esse contexto, as tabelas com RLS devolvem zero
+linhas (prova negativa em `tests/test_hard2_get_connection.py` e no container
+descartável). A resolução de papel é coberta por
+`tests/test_hard3_db_app_user.py` (RED→GREEN com prova por mutação).
 
 **1. Prepare the environment.** A worktree starts with no `.env`, and Compose
 refuses to start without `DB_PASSWORD`. One command creates `.env` byte for byte
