@@ -135,3 +135,157 @@ jobs:
             SELECT 'indexes: ' || count(*) FROM pg_indexes WHERE schemaname='public';
             SELECT 'triggers:' || count(*) FROM information_schema.triggers
              WHERE trigger_schema='public';"
+
+      # ------------------------------------------------------------------
+      # Disposable databases for the Python suite and RLS proofs
+      # ------------------------------------------------------------------
+
+      - name: Create disposable test databases
+        env:
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+            psql -h localhost -U home_shopper -d postgres -c "CREATE DATABASE $db;"
+          done
+
+      - name: Apply schema to disposable databases
+        env:
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+            echo "=== Applying schema to $db ==="
+            for f in db/*.sql; do
+              psql -h localhost -U home_shopper -d "$db" -v ON_ERROR_STOP=1 -f "$f"
+            done
+            psql -h localhost -U home_shopper -d "$db" -v ON_ERROR_STOP=1 -f seeds/2026-10-05-categories-and-attributes.sql
+          done
+
+      # ------------------------------------------------------------------
+      # RLS proofs (run against the main home_shopper database)
+      # ------------------------------------------------------------------
+
+      - name: RLS setup
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h localhost -U home_shopper -d home_shopper \
+               -v ON_ERROR_STOP=1 -f tests/test_rls_setup.sql 2>&1 | tee /tmp/rls_setup.log
+
+      - name: RLS hardening (as hs_app)
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h localhost -U hs_app -d home_shopper \
+               -v ON_ERROR_STOP=1 -f tests/test_rls_hardening.sql 2>&1 | tee /tmp/rls_hardening.log
+
+      - name: RLS isolation (as hs_app)
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h localhost -U hs_app -d home_shopper \
+               -v ON_ERROR_STOP=1 -f tests/test_rls_isolation.sql 2>&1 | tee /tmp/rls_isolation.log
+
+      - name: RLS mutation (as superuser)
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h localhost -U home_shopper -d home_shopper \
+               -v ON_ERROR_STOP=1 -f tests/test_rls_mutation.sql 2>&1 | tee /tmp/rls_mutation.log
+
+      - name: Orphan visibility test
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -h localhost -U home_shopper -d hs_ingest_test_ci \
+               -v ON_ERROR_STOP=1 -f tests/orphan_visibility_test.sql 2>&1 | tee /tmp/orphan_visibility.log
+
+      - name: Fail on any RLS FAIL
+        run: |
+          status=0
+          for log in /tmp/rls_setup.log /tmp/rls_hardening.log /tmp/rls_isolation.log /tmp/rls_mutation.log /tmp/orphan_visibility.log; do
+            if grep -qE "\|[[:space:]]*FAIL" "$log"; then
+              echo "::error::FAIL found in $log"
+              grep -nE "\|[[:space:]]*FAIL" "$log"
+              status=1
+            fi
+          done
+          if [ "$status" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All RLS proofs passed."
+
+  python-suite:
+    name: Python test suite
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: home_shopper
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: home_shopper
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install psycopg2-binary
+
+      - name: Create disposable test databases
+        env:
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+            psql -h localhost -U home_shopper -d postgres -c "CREATE DATABASE $db;"
+          done
+
+      - name: Apply schema to disposable databases
+        env:
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+            echo "=== Applying schema to $db ==="
+            for f in db/*.sql; do
+              psql -h localhost -U home_shopper -d "$db" -v ON_ERROR_STOP=1 -f "$f"
+            done
+            psql -h localhost -U home_shopper -d "$db" -v ON_ERROR_STOP=1 -f seeds/2026-10-05-categories-and-attributes.sql
+          done
+
+      - name: Run Python test suite
+        env:
+          PGPASSWORD: ci
+          HS_INGEST_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_ingest_test_ci
+          HS_CONSOLIDATION_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_consolidation_test_ci
+          HS_CATALOG_REQUESTS_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_catalog_requests_test_ci
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p 'test_*.py' -v 2>&1 | tee /tmp/python_suite.log
+
+      - name: Fail on any skipped test
+        run: |
+          if grep -qE "skipped" /tmp/python_suite.log; then
+            echo "::error::Some tests were skipped — all three DSNs must be available"
+            grep -nE "skipped" /tmp/python_suite.log
+            exit 1
+          fi
+          echo "No tests were skipped."
