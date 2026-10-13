@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import shutil
 import sys
 import uuid
 from decimal import Decimal, InvalidOperation
@@ -39,8 +40,38 @@ def connect_database():
 
 DEFAULT_USER_ID = os.getenv("DEFAULT_USER_ID", "00000000-0000-0000-0000-000000000001")
 
+# Área durável privada para preservação do payload original (ING-5/ADR-0002).
+# Fora do Git, modo 0700/0600. O scratch é podado em 24h — um file_path que
+# aponta para ele expira em silêncio. O preserva copia o payload para cá e o
+# file_path gravado aponta para a cópia, nunca para o original efêmero.
+# HS_INGEST_PRESERVE_DIR sobrescreve o destino (testes usam temp dir).
+DEFAULT_PRESERVE_DIR = Path(
+    os.getenv("HS_INGEST_PRESERVE_DIR")
+    or (Path.home() / ".local/share/home_shopper/private/receipt-audit/ingest")
+)
+
 
 # ─── Funções auxiliares ─────────────────────────────────────────
+
+def preserve_source_durable(payload_path: Path) -> Optional[str]:
+    """Copia o payload para área durável privada (0600) e retorna o caminho.
+
+    Retorna None quando a preservação não foi possível — a ausência é
+    declarada em file_path (NULL), nunca com ponteiro para área que expira.
+
+    O UUID no nome do arquivo evita colisão sem expor source_ref no path
+    (LGPD: a chave de acesso contém CNPJ, data, modelo fiscal).
+    """
+    try:
+        preserve_dir = Path(os.getenv("HS_INGEST_PRESERVE_DIR", str(DEFAULT_PRESERVE_DIR)))
+        preserve_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        dest = preserve_dir / f"{uuid.uuid4()}.json"
+        shutil.copy2(payload_path, dest)
+        dest.chmod(0o600)
+        return str(dest)
+    except OSError as e:
+        print(f"[!] Fonte não preservada (file_path será NULL): {e}")
+        return None
 
 def parse_decimal(value: Any) -> Optional[Decimal]:
     """Preserva ausência e aceita somente números finitos não negativos."""
@@ -482,7 +513,7 @@ def main():
                 note=parsed_note,
                 user_id=args.user_id,
                 source=args.source,
-                file_path=str(args.file.resolve())
+                file_path=preserve_source_durable(args.file)
             )
             stats = insert_staging_lines(conn, receipt_id, parsed_note["items"])
 
