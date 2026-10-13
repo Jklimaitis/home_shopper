@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""home_shopper -- consolidation slice: staging (reviewed) -> trusted layer.
+
+This module implements the vertical slice of ADR-0002 / ADR-0006 that the
+card t_287a2cce proves on a disposable database:
+
+  * apply_review_decision -- the human review path. A staging line leaves
+    PENDING (or SKIPPED) for CONFIRMED / NO_MATCH with the provenance of
+    the decision registered in match_source / match_note. The database
+    constraints written by db/008 (ck_staging_lines_confirmed /
+    ck_staging_lines_no_match / ck_staging_lines_review_state_reviewed)
+    are the final arbiter of coherence: this module never invents a link
+    or a reason, it only records what the human decided.
+
+Decisions that govern this slice (registered on t_11fea91d, not
+reinterpreted here):
+
+  1. Partial: CONFIRMED consolidates; PENDING stays in staging; the note
+     is marked incomplete.
+  2. Whole-note blockers: only unexplained total divergence and absence of
+     store or date. An identification doubt is a local pending item.
+  3. Date: the review enters the date DECLARED BY THE NOTE -- never the
+     date of the review itself.
+  4. Unique link: reuse (user_id, source, source_ref_norm). No new column.
+  5. Total paid: registered once, when the header validates, without
+     apportioning it across the items.
+"""
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import Optional
+
+import psycopg2.extensions
+
+# ----------------------------------------------------------------------------
+# The review path (piece 1)
+# ----------------------------------------------------------------------------
+
+DECISION_CONFIRMED = "CONFIRMED"
+DECISION_NO_MATCH = "NO_MATCH"
+_VALID_DECISIONS = (DECISION_CONFIRMED, DECISION_NO_MATCH)
+# db/008 semantics: PENDING and SKIPPED carry no decision; CONFIRMED and
+# NO_MATCH are decisions and cannot be applied twice.
+_DECIDED_STATES = (DECISION_CONFIRMED, DECISION_NO_MATCH)
+_DEFAULT_NOTE = "confirmado em revisao humana"
+
+
+def apply_review_decision(
+    conn: psycopg2.extensions.connection,
+    line_id: str,
+    decision: str,
+    *,
+    product_id: Optional[str] = None,
+    presentation_id: Optional[str] = None,
+    match_note: Optional[str] = None,
+    actor_user_id: Optional[str] = None,
+) -> dict:
+    """Record a human review decision on one staging line.
+
+    CONFIRMED  the line is linked to product_id + presentation_id.
+               match_source keeps the provenance of the proposal (a matcher
+               link keeps what found it; a line that had no link is MANUAL).
+    NO_MATCH   the line is cleared (product_id / presentation_id NULL) and
+               match_note carries the reason -- db/008's
+               ck_staging_lines_no_match refuses the state without one.
+
+    Returns the registered decision as a dict.
+
+    Raises ValueError for an invalid decision, an unknown line, a line
+    that already carries a decision, or a decision that contradicts its
+    own payload. A database constraint violation (IntegrityError)
+    propagates: coherence is enforced by the schema, not by this module.
+    """
+    if decision not in _VALID_DECISIONS:
+        raise ValueError(
+            f"unknown review decision {decision!r}; expected one of {_VALID_DECISIONS}"
+        )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, review_state, product_id, presentation_id,
+                   match_source, match_note
+              FROM staging_lines
+             WHERE id = %s
+               FOR UPDATE
+            """,
+            (line_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError(f"staging line {line_id} not found")
+
+        _, state, had_product, had_presentation, match_source, old_note = row
+        if state in _DECIDED_STATES:
+            raise ValueError(
+                f"staging line {line_id} already carries a decision ({state})"
+            )
+
+        if decision == DECISION_CONFIRMED:
+            if product_id is None or presentation_id is None:
+                raise ValueError(
+                    "CONFIRMED requires the full link: product_id and presentation_id"
+                )
+            # Provenance of the LINK: a proposal the matcher found keeps the
+            # match_source that explains it (db/008: match_source is the
+            # provenance, not the review decision); a line nobody linked is
+            # linked by the human review itself.
+            new_source = match_source if (had_product or had_presentation) else "MANUAL"
+            if old_note and old_note.strip():
+                note = f"{old_note} ; confirmado em revisao humana"
+            else:
+                note = match_note or _DEFAULT_NOTE
+            if actor_user_id:
+                note = f"{note} (ator={actor_user_id})"
+            cur.execute(
+                """
+                UPDATE staging_lines
+                   SET review_state = 'CONFIRMED',
+                       reviewed     = TRUE,
+                       product_id   = %s,
+                       presentation_id = %s,
+                       match_source = %s,
+                       match_note   = %s
+                 WHERE id = %s
+                RETURNING review_state, reviewed, product_id, presentation_id,
+                          match_source, match_note
+                """,
+                (product_id, presentation_id, new_source, note, line_id),
+            )
+        else:
+            if match_note is None or not match_note.strip():
+                raise ValueError("NO_MATCH requires a match_note explaining the reason")
+            cur.execute(
+                """
+                UPDATE staging_lines
+                   SET review_state = 'NO_MATCH',
+                       reviewed     = TRUE,
+                       product_id   = NULL,
+                       presentation_id = NULL,
+                       match_note   = %s
+                 WHERE id = %s
+                RETURNING review_state, reviewed, product_id, presentation_id,
+                          match_source, match_note
+                """,
+                (match_note, line_id),
+            )
+
+        out = cur.fetchone()
+        state, reviewed, pid, pres_id, source, note = out
+        return {
+            "line_id": line_id,
+            "review_state": state,
+            "reviewed": reviewed,
+            "product_id": str(pid) if pid else None,
+            "presentation_id": str(pres_id) if pres_id else None,
+            "match_source": source,
+            "match_note": note,
+        }
+
+
+# ----------------------------------------------------------------------------
+# Eligibility (piece 2)
+# ----------------------------------------------------------------------------
+
+# db/008: CONFIRMED already implies product_id + presentation_id. The rest
+# of the eligibility rule is what ADR-0002 requires of a line before it may
+# feed the trusted layer: the presentation must EXIST (identity of the
+# commercial form), carry a RECOGNISED sale unit (the unit the receipt
+# charged), a POSITIVE conversion factor (the comparison base), and the
+# line values must satisfy the constraints line_items itself enforces --
+# most visibly quantity > 0, which staging deliberately allows at zero.
+_ELIGIBILITY_SQL = """
+    SELECT sl.review_state,
+           sl.quantity, sl.unit_price, sl.discount_line, sl.line_total,
+           sl.product_id, sl.presentation_id,
+           p.factor_base, p.sale_unit_recognized
+      FROM staging_lines sl
+      LEFT JOIN presentations p
+        ON p.id = sl.presentation_id
+       AND p.product_id = sl.product_id
+     WHERE sl.id = %s
+"""
+
+
+def line_eligibility(
+    conn: psycopg2.extensions.connection, line_id: str
+) -> tuple[bool, Optional[str]]:
+    """(eligible, reason) for one staging line.
+
+    eligible == True means the line may be written to line_items as-is:
+    approved (CONFIRMED), linked to a real presentation that carries a
+    recognised sale unit and a positive conversion factor, and with values
+    that satisfy the trusted layer's own constraints.
+
+    The reason is None when eligible; otherwise it names the first failed
+    check, in the order the business reads them.
+    """
+    with conn.cursor() as cur:
+        cur.execute(_ELIGIBILITY_SQL, (line_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError(f"staging line {line_id} not found")
+
+        (state, quantity, unit_price, discount, line_total,
+         product_id, presentation_id, factor, sale_unit) = row
+
+        if state != DECISION_CONFIRMED:
+            return False, f"estado {state} (nao ha aprovacao da revisao humana)"
+        if presentation_id is None or product_id is None:
+            return False, "vínculo incompleto (produto ou apresentação ausente)"
+        if factor is None:
+            return False, "apresentação não encontrada para o produto"
+        if sale_unit is None:
+            return False, "unidade de venda não reconhecida na apresentação"
+        if factor <= 0:
+            return False, "fator de conversão não positivo"
+        if quantity is None or quantity <= 0:
+            return False, "quantidade deve ser maior que zero"
+        if unit_price is None or unit_price < 0:
+            return False, "preço unitário negativo"
+        if discount is None or discount < 0:
+            return False, "desconto negativo"
+        if line_total is None or line_total < 0:
+            return False, "total da linha negativo"
+        return True, None
+
+
+# ----------------------------------------------------------------------------
+# The approved batch: header blockers + transactional write (pieces 3, 5, 6)
+# ----------------------------------------------------------------------------
+
+# Rounding noise, not a business fact: a declared total that differs from
+# the sum of the rounded line totals by at most one cent is a sound note
+# (the tax authority rounds the LINE). Anything above is an unexplained
+# divergence -- decision 2 of t_11fea91d blocks the whole note for it.
+DEFAULT_TOLERANCE = Decimal("0.01")
+
+
+def header_blockers(
+    conn: psycopg2.extensions.connection,
+    receipt_id: str,
+    *,
+    tolerance: Decimal = DEFAULT_TOLERANCE,
+) -> list[str]:
+    """Whole-note blockers (decision 2): the only conditions that stop the
+    ENTIRE note, not just one line.
+
+      * store_id IS NULL        -- the note says nothing about where it was
+                                   bought; the trusted layer requires a store.
+      * issued_at IS NULL       -- purchase_notes.purchase_date is NOT NULL
+                                   and decision 3 fills it with the DECLARED
+                                   date; with none there is nothing honest to
+                                   write. The pending is resolved in review,
+                                   never invented here.
+      * unexplained divergence  -- |total_gross - sum(line_total)| above the
+                                   rounding tolerance, with no explanation.
+      * no total to register   -- neither amount_paid nor a derivable
+                                   total_gross - discount_total exists.
+
+    An identification doubt is NOT a blocker: it is a local pending item.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT store_id, issued_at, total_gross, discount_total,
+                   amount_paid, total_computed
+              FROM staging_receipts
+             WHERE id = %s
+            """,
+            (receipt_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError(f"staging receipt {receipt_id} not found")
+
+        store_id, issued_at, total_gross, discount, amount_paid, computed = row
+        blockers: list[str] = []
+
+        if store_id is None:
+            blockers.append("estabelecimento ausente (store_id NULL)")
+        if issued_at is None:
+            blockers.append(
+                "data declarada ausente (issued_at NULL): a revisao humana informa "
+                "a data da nota, nunca a data da revisao"
+            )
+        if total_gross is not None and computed is not None:
+            gap = abs(total_gross - computed)
+            if gap > tolerance:
+                blockers.append(
+                    f"divergencia de total nao explicada: declarado {total_gross} "
+                    f"vs soma das linhas {computed} (gap {gap} > tolerancia {tolerance})"
+                )
+        if amount_paid is None and total_gross is None:
+            blockers.append("total pago desconhecido (amount_paid e total_gross NULL)")
+
+        return blockers
+
+
+def get_receipt_progress(conn: psycopg2.extensions.connection, receipt_id: str) -> dict:
+    """Consolidation progress of one receipt -- what the screen reads.
+
+    complete means every non-discarded line is either consolidated or
+    resolved as NO_MATCH. PENDING/SKIPPED lines make the note incomplete;
+    a note with a consolidated batch is NEVER presented as complete while
+    lines are still owed a decision (decision 1).
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT status, store_id, issued_at
+              FROM staging_receipts WHERE id = %s
+            """,
+            (receipt_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError(f"staging receipt {receipt_id} not found")
+        status, store_id, issued_at = row
+
+        cur.execute(
+            """
+            SELECT review_state, count(*)
+              FROM staging_lines
+             WHERE receipt_id = %s AND NOT discarded
+             GROUP BY review_state
+            """,
+            (receipt_id,),
+        )
+        by_state = {state: n for state, n in cur.fetchall()}
+        pending = by_state.get("PENDING", 0) + by_state.get("SKIPPED", 0)
+
+        cur.execute(
+            """
+            SELECT n.id, count(li.id)
+              FROM purchase_notes n
+              LEFT JOIN line_items li ON li.note_id = n.id
+             WHERE n.staging_receipt_id = %s
+             GROUP BY n.id
+             ORDER BY n.created_at
+             LIMIT 1
+            """,
+            (receipt_id,),
+        )
+        note_row = cur.fetchone()
+        note_id = str(note_row[0]) if note_row else None
+        consolidated = note_row[1] if note_row else 0
+
+    confirmed = by_state.get("CONFIRMED", 0)
+    # complete means: every confirmed line is already in the trusted layer
+    # AND no line is still owed a decision. A blocked note whose confirmed
+    # lines were never written is INCOMPLETE, however clean its header is.
+    complete = note_id is not None and pending == 0 and confirmed == consolidated
+
+    return {
+        "receipt_id": receipt_id,
+        "status": status,
+        "store_known": store_id is not None,
+        "declared_date": issued_at,
+        "total_lines": sum(by_state.values()),
+        "confirmed_lines": confirmed,
+        "pending_lines": pending,
+        "no_match_lines": by_state.get("NO_MATCH", 0),
+        "purchase_note_id": note_id,
+        "consolidated_line_count": consolidated,
+        "has_note": note_id is not None,
+        "complete": complete,
+        "incomplete": not complete,
+    }
+
+
+def consolidate_receipt(
+    conn: psycopg2.extensions.connection,
+    receipt_id: str,
+    *,
+    actor_user_id: Optional[str] = None,
+    tolerance: Decimal = DEFAULT_TOLERANCE,
+) -> dict:
+    """Consolidate the approved lines of one receipt into the trusted layer.
+
+    Transactional by lot: the note, its lines and the receipt status move
+    together -- a failure reverts the whole lot, never affecting lots
+    consolidated before (ADR-0002 / ADR-0006).
+
+    * Whole-note blockers (decision 2) stop everything; nothing is written.
+    * Eligible lines (piece 2) are written; PENDING/SKIPPED stay in staging.
+    * purchase_date is the DECLARED date (decision 3); amount_paid is the
+      receipt's own total, registered once and never apportioned across the
+      lines (decision 5); the access key is copied when the source ref is a
+      44-digit NFC-e key.
+    * The receipt ends DONE only when no line is still owed a decision,
+      IN_REVIEW while any is (decision 1: partial is not incomplete-by-error).
+    """
+    blockers = header_blockers(conn, receipt_id, tolerance=tolerance)
+    if blockers:
+        progress = get_receipt_progress(conn, receipt_id)
+        return {
+            "receipt_id": receipt_id,
+            "written": False,
+            "status": progress["status"],
+            "blockers": blockers,
+            "purchase_note_id": None,
+            "consolidated_lines": 0,
+            "pending_lines": progress["pending_lines"],
+            "complete": False,
+        }
+
+    progress = get_receipt_progress(conn, receipt_id)
+
+    # -- the lot: eligibility, note, lines and status move together -----------
+    # Eligibility runs INSIDE the transaction on purpose: a failure after
+    # the first line was written must revert the whole lot (the lot is the
+    # unit of consistency, not the line).
+    with conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id FROM staging_lines
+                 WHERE receipt_id = %s AND NOT discarded
+                 ORDER BY line_no
+                """,
+                (receipt_id,),
+            )
+            line_ids = [str(r[0]) for r in cur.fetchall()]
+
+            eligible = [
+                lid for lid in line_ids if line_eligibility(conn, lid)[0]
+            ]
+            if not eligible:
+                # Nothing approved yet: the note stays under review. It is
+                # marked incomplete by its own pending lines -- never
+                # presented as done.
+                if progress["status"] not in ("IN_REVIEW", "DONE"):
+                    cur.execute(
+                        "UPDATE staging_receipts SET status = 'IN_REVIEW' WHERE id = %s",
+                        (receipt_id,),
+                    )
+                return {
+                    "receipt_id": receipt_id,
+                    "written": False,
+                    "status": "IN_REVIEW",
+                    "blockers": [],
+                    "purchase_note_id": progress["purchase_note_id"],
+                    "consolidated_lines": 0,
+                    "pending_lines": progress["pending_lines"],
+                    "complete": False,
+                }
+
+            cur.execute(
+                """
+                SELECT user_id, store_id, source_ref, issued_at,
+                       amount_paid, total_gross, discount_total
+                  FROM staging_receipts WHERE id = %s
+                """,
+                (receipt_id,),
+            )
+            (user_id, store_id, source_ref, issued_at,
+             amount_paid, total_gross, discount) = cur.fetchone()
+
+            # decision 5: the total paid is the receipt's own, registered
+            # once. When the receipt did not state it, the honest value is
+            # the declared gross minus the declared discount -- never an
+            # invention, and never apportioned across the lines.
+            paid = amount_paid
+            if paid is None and total_gross is not None:
+                paid = total_gross - (discount or Decimal("0"))
+
+            digits = re.sub(r"\D", "", source_ref) if source_ref else ""
+            access_key = digits if len(digits) == 44 else None
+
+            # decision 4: the receipt's unique link (user_id, source,
+            # source_ref_norm -- uq_staging_receipts_source, db/004) is the
+            # identity the note inherits through staging_receipt_id. No new
+            # column, no new migration: the note is found-or-created under
+            # FOR UPDATE, so concurrent runs serialize and a retry reuses
+            # the note instead of forking a second one for the same receipt.
+            cur.execute(
+                """
+                SELECT id FROM purchase_notes
+                 WHERE staging_receipt_id = %s
+                   FOR UPDATE
+                """,
+                (receipt_id,),
+            )
+            row = cur.fetchone()
+            if row is not None:
+                note_id = row[0]
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO purchase_notes
+                        (user_id, store_id, staging_receipt_id, access_key,
+                         purchase_date, amount_paid)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (user_id, store_id, receipt_id, access_key, issued_at, paid),
+                )
+                note_id = cur.fetchone()[0]
+
+            for lid in eligible:
+                cur.execute(
+                    """
+                    SELECT line_no, product_id, presentation_id, unit_price,
+                           quantity, discount_line, line_total
+                      FROM staging_lines WHERE id = %s
+                    """,
+                    (lid,),
+                )
+                (line_no, product_id, presentation_id, unit_price,
+                 quantity, discount_line, line_total) = cur.fetchone()
+                # uk_line_items_note_line (db/002) is the line-level guard:
+                # a retry of an already-written line conflicts on
+                # (note_id, line_no) and is skipped, never duplicated.
+                cur.execute(
+                    """
+                    INSERT INTO line_items
+                        (note_id, product_id, presentation_id, line_no,
+                         unit_price, quantity, discount_line, line_total)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (note_id, line_no) DO NOTHING
+                    """,
+                    (note_id, product_id, presentation_id, line_no,
+                     unit_price, quantity, discount_line, line_total),
+                )
+                # base_price and base_unit come from the schema's own trigger
+                # (tr_line_items_base_price); the service never computes or
+                # overrides them.
+
+            # the idempotent answer: how many lines the note carries NOW.
+            # A retry that inserted nothing answers the same total as the
+            # run that wrote them -- the operation converges (piece 4).
+            cur.execute(
+                "SELECT count(*) FROM line_items WHERE note_id = %s",
+                (note_id,),
+            )
+            consolidated = cur.fetchone()[0]
+
+            cur.execute(
+                """
+                SELECT review_state FROM staging_lines
+                 WHERE receipt_id = %s AND NOT discarded
+                """,
+                (receipt_id,),
+            )
+            undecided = sum(
+                1 for (state,) in cur.fetchall() if state in ("PENDING", "SKIPPED")
+            )
+            new_status = "DONE" if undecided == 0 else "IN_REVIEW"
+            cur.execute(
+                "UPDATE staging_receipts SET status = %s WHERE id = %s",
+                (new_status, receipt_id),
+            )
+
+    return {
+        "receipt_id": receipt_id,
+        "written": True,
+        "status": new_status,
+        "blockers": [],
+        "purchase_note_id": str(note_id),
+        "consolidated_lines": consolidated,
+        "pending_lines": undecided,
+        "complete": undecided == 0,
+    }
