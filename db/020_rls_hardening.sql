@@ -84,6 +84,11 @@ AS $$
   SELECT NULLIF(current_setting('app.user_id', true), '')::uuid
 $$;
 
+-- O papel de aplicação precisa executar a função; sem USAGE no schema a chamada
+-- falha com "permission denied" e as policies bloqueiam silenciosamente.
+GRANT USAGE ON SCHEMA app TO hs_app;
+GRANT EXECUTE ON FUNCTION app.current_user_id() TO hs_app;
+
 -- ============================================================
 -- POLICIES: staging_receipts (user_id direto)
 -- ============================================================

@@ -286,7 +286,7 @@ class User(BaseModel):
 
 @app.get("/users", response_model=list[User])
 def list_users(user_id: str = Depends(get_current_user_id)):
-    conn = get_connection()
+    conn = get_connection(user_id)
     try:
         cur = conn.cursor()
         try:
@@ -311,7 +311,7 @@ def list_price_refs(
     # Valida o cursor antes de abrir a conexão (cursor mal formado -> 422, não 500)
     cursor_date, cursor_id = parse_cursor(cursor) if cursor else (None, None)
 
-    conn = get_connection()
+    conn = get_connection(user_id)
     cur = conn.cursor()
     try:
         # A ordem (ref_date DESC, id DESC) precisa bater com a comparação (ref_date, id) < (%s, %s)
@@ -354,7 +354,7 @@ def list_price_refs(
 
 @app.get("/price_refs/product/{product_id}", response_model=PriceRefPage)
 def get_price_refs_by_product(product_id: str, user_id: str = Depends(get_current_user_id)):
-    conn = get_connection()
+    conn = get_connection(user_id)
     cur = conn.cursor()
     try:
         cur.execute(f"""
@@ -528,7 +528,7 @@ def list_staging_receipts(user_id: str = Depends(get_current_user_id)):
     Reusa `v_review_queue` de propósito: o que é "estar na fila" é definição do
     banco, em um lugar só, e não uma segunda interpretação escrita aqui.
     """
-    conn = get_connection()
+    conn = get_connection(user_id)
     cur = conn.cursor()
     try:
         cur.execute(STAGING_QUEUE_SQL, (user_id,))
@@ -561,7 +561,7 @@ def list_staging_lines(receipt_id: str, user_id: str = Depends(get_current_user_
     número. Se a tela precisar dele junto das linhas, isso é decisão de contrato a
     tomar com a tela na frente, não por conta própria.
     """
-    conn = get_connection()
+    conn = get_connection(user_id)
     cur = conn.cursor()
     try:
         cur.execute("SELECT 1 FROM staging_receipts WHERE id = %s AND user_id = %s",
