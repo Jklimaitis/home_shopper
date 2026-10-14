@@ -99,3 +99,8 @@ _*.sql
 
 # Worktrees por card (criados pelo dispatcher do Hermes) -- nunca versionar
 .worktrees/
+
+# Certificados TLS do Postgres (chaves privadas) -- gerados por scripts/000-gen-certs-and-hba.sh
+# Nunca versionar: o repositorio e remoto, e chave privada em Git e vazamento.
+certs/
+.certs/
