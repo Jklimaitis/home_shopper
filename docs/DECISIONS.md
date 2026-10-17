@@ -24,6 +24,13 @@ está documentado no [ERD](ERD.md).
 |---|---|---|
 | [2026-10-05 — qual banco é canônico](decisions/2026-10-05-canonical-database.md) | Dois bancos com dados divergentes (`home_shopper-db` vazio vs `preco-pg`/`precos` com 15 notas); loader e input. Card `TASK-DB-005` | **Aceita** (2026-10-05) — (A) `home_shopper-db` canônico + (c) os 4 inputs faltantes reconstruídos de `precos`; base carregada e verificada 15/573 |
 | [2026-10-05 — 8 categorias no escopo: Limpeza e Higiene](decisions/2026-10-05-escopo-8-categorias-limpeza-higiene.md) | Escopo do catálogo: 6 (PRD §6.2.2 / ADR-0001) × 8 (review de domínio de 2026-10-03); atributos das categorias novas. Card `TASK-DEC-D7` | **Aceita** (2026-10-05) — **8 categorias**; `product_type` + `variant` em Limpeza e Higiene; pet segue fora; PRD, ADR-0001, spec e seed alinhados |
+| [2026-10-05 — conteúdo, unidade e embalagem da apresentação](decisions/2026-10-05-apresentacoes-conteudo-unidade-embalagem.md) | Segmento 1 das apresentações: `content_kind` + `content_quantity`, `sale_unit` verbatim com camada reconhecida, `container_type`, `multipack_quantity`. Card `t_7a4b0d31` (`TASK-DM-006`) | **Decidida e implementada** (2026-10-05) — `ddl_applied: true`; forma comercial separada do mapeamento em `db/005` |
+| [2026-10-05 — forma, mapeamento e GTIN da apresentação](decisions/2026-10-05-apresentacoes-forma-mapeamento-gtin.md) | Segmento 2 (J1–J4): separar forma de mapeamento; GTIN em `presentation_identifiers`; `content_kind` NOT NULL com `DEFAULT 'UNKNOWN'`; unidade reconhecida na forma. Card `t_8f80f8d2` (`TASK-DEC-DM007`) | **Decidida e implementada** (2026-10-05) — `ddl_applied: true`; `products.ean` removido, `presentation_sources` criada |
+| [2026-10-05 — implementação do DDL das apresentações](decisions/2026-10-05-ddl-apresentacoes-implementacao.md) | Registro de execução do DDL que realizou os segmentos 1 e 2. Card `t_2c659825` (`TASK-DM-009`) | **Implementada** (2026-10-05) — `ddl_applied: true`; colunas/unicidade/FKs detalhadas na [revisão](../reviews/2026-10-05-presentations-columns-uniqueness-fks.md) |
+| [2026-10-05 — escrita no catálogo global](decisions/2026-10-05-escrita-catalogo-global.md) | Quem escreve no catálogo compartilhado: forma 1 (com aprovação) × forma 2 (base/overlay por usuário). Card `t_3c45bfcd` (`TASK-DEC-D3`) | **Aceita** (2026-10-05) — **forma 1**, escrita com aprovação; execução em `db/009`; consequência registrada: com um único usuário o aprovador é o próprio solicitante |
+| [2026-10-05 — catálogo após o expurgo LGPD](decisions/2026-10-05-catalogo-apos-purge.md) | Destino do catálogo global quando o titular é excluído: aceitar o órfão × fabricar nota sintética. Decisão D8. Card `t_17526b27` (`TASK-DM-021`) | **Implementada** (2026-10-05) — **aceitar o órfão**; a UI mostra "sem histórico de preço"; `db/011` + teste de prova |
+| [2026-10-05 — renumeração das migrações e ordem de integração](decisions/2026-10-05-renumeracao-migracoes-db.md) | Conflito de numeração entre `db/007`–`db/012` dos branches de origem; ordem final de integração. Card `t_21ea9537` (`TASK-DM-026`) | **Histórico — integração mergeada** (PR #4) — a decisão governou a ordem; não é regra ativa |
+| [2026-10-06 — o conserto de órfão passa a `db/015`](decisions/2026-10-06-renumeracao-db014-db015.md) | Segunda renumeração do mesmo arquivo (`014` → `015`); a decisão congelada no corpo do card ficou inviável e foi superada. Card `t_01201486` | **Decidida e executada** (2026-10-06) — na branch do PR #6, provada em base descartável. **Ressalva:** o texto do documento diz "nada aplicado no canônico", e isso está **desatualizado** — o `db/015` foi aplicado depois (card `t_fd1b9057`, `done`) |
 
 ## Leitura por estado, não por número
 
@@ -97,3 +104,52 @@ Ainda sem numeração, portanto ainda sem registro:
 - Procedimento para um item do catálogo compartilhado que se revela errado.
 - A camada de comunicação: como uma queda de preço vira mensagem para o usuário, com
   deduplicação de envio e janela de silêncio.
+
+## Classificação de lacunas e próximos temas
+
+Classificação produzida em 2026-10-15 pelo Tails, a partir do briefing
+`HANDOFF-DEC-REGISTRO-20261015-01`. Cada item classificado como **decisão de produto do
+Jonas**, **trabalho de código** ou **já resolvido**, com a evidência que sustenta a
+marcação. Item sem evidência suficiente é declarado **lacuna**, não inferido.
+
+### Lacunas conhecidas (6 itens)
+
+| # | Item | Classificação | Evidência |
+|---|---|---|---|
+| 1 | A exclusão LGPD deixa resíduo (imagem do cupom no disco) | **Já resolvido (mecanismo)** | `db/010_retention_policy.sql` criou `retention_policy` + trigger `tr_retention_policy_target` + `v_retention_due`; `scripts/purge_expired.py` existe (10.133 B); policy registra `staging_receipts.file_path` com ação `DELETE_FILE` |
+| 2 | O isolamento por `user_id` é disciplina, não restrição | **Já resolvido** | `db/020_rls_hardening.sql` habilita RLS em todas as tabelas com `user_id` (direto: `staging_receipts`, `purchase_notes`, `price_refs`, `price_alerts`, `user_credentials`, `data_erasure_requests`, `audit_log`; indireto: `staging_lines`, `line_items`), com policies SELECT/INSERT/UPDATE/DELETE usando `app.current_user_id()` |
+| 3 | O número mínimo de amostras antes de uma janela gerar alerta não está decidido | **Decisão de produto do Jonas** | `db/013` adicionou `samples_30d` com CHECK `>= 1`; `db/016` removeu a coluna (a janela virou consulta em `v_price_window`). Hoje o sistema usa 2 observações como limiar implícito (NULL abaixo disso). O número mínimo continua sendo decisão de produto |
+| 4 | Os mapeamentos de unidade não se propagam entre emissores | **Decisão de produto do Jonas** | Nenhum mecanismo de propagação automática existe. `db/005` separou forma de mapeamento, mas não há propagação entre emissores. Decisão: mapeamento validado para uma loja se aplica a outras do mesmo grupo? |
+| 5 | `audit_log` retém JSONB e não tem política de expurgo | **Já resolvido** | `db/010` criou `retention_policy` para `audit_log.before_data` e `audit_log.after_data` (90 dias, ação `ANONYMIZE_PAYLOAD`) + trigger + `v_retention_due` |
+| 6 | O peso drenado é um caso nomeado, não uma classe | **Decisão de produto do Jonas** | Nenhuma migration ou decisão trata peso drenado especificamente. `db/005` separou forma de mapeamento, mas não há classe para peso drenado. Decisão: atributo do produto (`drained_weight`) ou regra de apresentação? |
+
+### Próximos temas (2 itens)
+
+| # | Tema | Classificação | Evidência |
+|---|---|---|---|
+| 1 | Procedimento para um item do catálogo compartilhado que se revela errado | **Já resolvido (mecanismo)** | Decisão D3 (forma 1) define `ADJUSTMENT` com aprovação; `db/009_catalog_write_requests.sql` criou `catalog_write_requests` com `kind = 'ADJUSTMENT'` e `target_id` |
+| 2 | A camada de comunicação: como uma queda de preço vira mensagem, com deduplicação e janela de silêncio | **Trabalho de código** | Spec existe e está aprovada (card `t_f8c4b82`, `done`); implementação não iniciada |
+
+### Integrações externas (1 item)
+
+| Tema | Classificação | Evidência |
+|---|---|---|
+| Enriquecimento de alimentos pela API do Open Food Facts | **Decisão do Jonas (On Hold)** | Decisão registrada em §"Integrações externas em avaliação"; condição de retomada declarada: retomar apenas após nova decisão do usuário, considerando declaração de uso/autorização do fornecedor e condições da licença |
+
+### Perguntas objetivas ao Jonas
+
+1. **Mínimo de amostras para alerta:** "Qual o número mínimo de observações numa janela
+   para que um alerta de queda seja gerado? Hoje o sistema usa 2 (NULL abaixo disso)."
+2. **Propagação de mapeamentos entre emissores:** "Um mapeamento de unidade validado para
+   uma loja do Atacadão deve se aplicar automaticamente a outras filiais do mesmo grupo?"
+3. **Peso drenado:** "Peso drenado (ex: `ERVILHA 1KG` ≠ `ERVILHA 800G`) deve ser tratado
+   como atributo do produto (`drained_weight`) ou como regra de apresentação?"
+4. **Expurgo LGPD em produção:** "O expurgo da imagem do cupom via
+   `scripts/purge_expired.py` já foi executado no canônico e está agendado?"
+
+### Recomendação de cards para trabalho de código
+
+| # | Card sugerido | Justificativa |
+|---|---|---|
+| 1 | `TASK-LGPD-PURGE-EXEC`: Executar `scripts/purge_expired.py` no canônico e agendar execução periódica | Mecanismo existe (`db/010`), script existe, mas execução em produção não verificada |
+| 2 | `TASK-COMUNICACAO-IMPL`: Implementar a camada de comunicação (queda → mensagem, deduplicação, janela de silêncio) | Spec aprovada (`t_f8c4b82`), implementação não iniciada |
