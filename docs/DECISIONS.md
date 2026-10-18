@@ -105,6 +105,22 @@ Ainda sem numeração, portanto ainda sem registro:
 - A camada de comunicação: como uma queda de preço vira mensagem para o usuário, com
   deduplicação de envio e janela de silêncio.
 
+## Integração da comunicação na main (2026-10-18)
+
+A [spec D5 aprovada](superpowers/specs/2026-10-05-alertas-e-resumo-de-mercado.md)
+passa a ter sua primeira fatia integrada: `db/023_comunicacao_alertas.sql`, três
+views derivadas com `security_invoker`, serviço de alertas in-app e CLI com dedup
+por semana ISO, silêncio de 7 dias por produto/tipo e digest diário. O mínimo de
+3 observações para notificar segue a decisão ratificada abaixo; a janela é
+calculada em leitura, preservando D10 (`db/016`), sem recriar colunas de 30 dias.
+E-mail, cesta e geração de `BEST_PRICE` continuam fora desta fatia.
+
+Autorização: `TASK-DEC-COM-023` (`t_7c555e63`), execução `TASK-COM-023`
+(`t_4b155ed6`). [Validação da integração](reviews/2026-10-18-com023-integration.md).
+Esta integração no Git não aplica migrações nem faz deploy em produção; ambos
+continuam dependentes de autorização separada. A classificação de 2026-10-15
+abaixo é histórica, inclusive as referências a implementação ainda não iniciada.
+
 ## Decisões de produto ratificadas em 2026-10-17
 
 O registro [produto e ensaio isolado](decisions/2026-10-17-produto-e-ensaio-isolado.md) (`DEC-HS-PRODUTO-ENSAIO-20261017-01` r1) supera as perguntas pendentes sobre os itens 3, 4 e 6 da classificação histórica abaixo: mínimo de **3 observações em 30 dias para notificar / 2 para exibir variação**; **validação dos mapeamentos por loja sem propagação automática**; **peso drenado fora do escopo atual**. O público é amplo e a experiência principal deve ser simples, sem exigir conhecimento técnico.
