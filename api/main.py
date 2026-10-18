@@ -378,36 +378,34 @@ class LoginRequest(BaseModel):
 
 @app.post("/login")
 def login(data: LoginRequest):
-    #1. Buscar usuário pelo email
+    # A credencial vem por `app.login_credential` (db/024): `user_credentials`
+    # tem FORCE RLS por `app.user_id`, e no login a identidade ainda não existe
+    # — ler a tabela direto devolvia zero linhas e o login respondia 401 sempre.
+    # A função é SECURITY DEFINER, com search_path fixo e EXECUTE só para hs_app;
+    # devolve no máximo uma linha (id, e-mail e hash) e nada além disso.
     conn = get_connection()
     cur = conn.cursor()
     try:
-        cur.execute("SELECT id, email FROM users WHERE email = %s", (data.email,)) # Selecionando EMAIL
-        user= cast(dict[str, Any] | None, cur.fetchone())
-
-        # 3. Buscar credencial do usuario
-        credential: dict[str, Any] | None = None
-        if user is not None:
-            cur.execute(
-                "SELECT password_hash FROM user_credentials WHERE user_id = %s", # Selecionando HASH
-                (user["id"],),
-            )
-            credential = cast(dict[str, Any] | None, cur.fetchone())
+        cur.execute(
+            "SELECT user_id, email, password_hash FROM app.login_credential(%s)",
+            (data.email,),
+        )
+        user = cast(dict[str, Any] | None, cur.fetchone())
     finally:
         cur.close()
         conn.close()
 
-    # Mesma mensagem para "Não existe" e "senha errada" para não revelar quais e-maisl existem
-    if user is None or credential is None:
+    # Mesma mensagem para "Não existe" e "senha errada" para não revelar quais e-mails existem
+    if user is None:
         raise HTTPException(status_code=401, detail="Email ou senha incorretos")
 
     # 4. Verificar senha com verify_password
-    if not verify_password(data.password.get_secret_value(), credential["password_hash"]):
+    if not verify_password(data.password.get_secret_value(), user["password_hash"]):
         raise HTTPException(status_code=401, detail="Email ou senha incorretos")
 
     # 5. Gerar access_token e refresh_token
-    access_token = create_access_token(user["id"])
-    refresh_token= create_refresh_token(user["id"])
+    access_token = create_access_token(str(user["user_id"]))
+    refresh_token = create_refresh_token(str(user["user_id"]))
     # 7. Retornar os dois tokens
     return {
         "access_token": access_token,
