@@ -1,5 +1,17 @@
 # Implantação restrita do login no Proxmox — 2026-10-17
 
+## Provisionamento pessoal concluído — 2026-10-17, noite
+
+Jonas executou o comando no seu terminal e informou somente as mensagens de sucesso. Readback independente por SSH confirmou o estado privado **`complete`**: login HTTP 200, sujeito original preservado, permissão de Admin do catálogo e acesso ao histórico verificados pelo procedimento. Nenhum e-mail real, senha, hash ou token foi solicitado pelo chat ou incluído neste relatório.
+
+- Produção: **1 usuário original, 1 credencial, 15 notas, 573 itens e 480 referências**. Troca do e-mail de exemplo conferida apenas por comparação booleana, sem recuperar o novo valor.
+- Comparação integral com o checkpoint anterior ao deploy: mudanças somente em `users` e `user_credentials`; **19 tabelas restantes idênticas**, incluindo 2 registros de exclusão e 7 políticas.
+- API ativa; catálogo HTTP 200 com 384 produtos; `hs_app` sem superuser/BYPASSRLS; RLS/FORCE RLS em 9 tabelas.
+- Allowlist contém a identidade aprovada; `.env` 0600, demais settings/segredos preservados; documento preexistente intacto.
+- Nenhum usuário sintético novo em produção. Não repetir o cadastro nem transformar a conta pessoal em fixture automática/destrutiva. Navegação pela interface não foi testada nesta etapa.
+
+Os estados pendentes abaixo registram a entrega anterior à entrada privada, não o estado atual.
+
 ## Autorização e recorte
 
 Jonas autorizou backup, aplicação de `db/024`, troca somente da rota de login já testada e restart/verificação da API. A edição preexistente de `docs/DECISIONS.md`, os dados restaurados e os segredos existentes deveriam permanecer intactos.
