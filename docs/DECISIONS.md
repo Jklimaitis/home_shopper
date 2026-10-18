@@ -105,6 +105,12 @@ Ainda sem numeração, portanto ainda sem registro:
 - A camada de comunicação: como uma queda de preço vira mensagem para o usuário, com
   deduplicação de envio e janela de silêncio.
 
+## Decisões de produto ratificadas em 2026-10-17
+
+O registro [produto e ensaio isolado](decisions/2026-10-17-produto-e-ensaio-isolado.md) (`DEC-HS-PRODUTO-ENSAIO-20261017-01` r1) supera as perguntas pendentes sobre os itens 3, 4 e 6 da classificação histórica abaixo: mínimo de **3 observações em 30 dias para notificar / 2 para exibir variação**; **validação dos mapeamentos por loja sem propagação automática**; **peso drenado fora do escopo atual**. O público é amplo e a experiência principal deve ser simples, sem exigir conhecimento técnico.
+
+O mesmo registro autoriza somente **ensaio isolado** de restauração/expurgo com preservação LGPD, não execução nem agendamento em produção. `purge_expired.py` trata payloads/e-mail; a remoção de imagens é feita por `purge_coupon_image.py` — a classificação histórica não deve ser lida como prova de execução de ambos em produção.
+
 ## Classificação de lacunas e próximos temas
 
 Classificação produzida em 2026-10-15 pelo Tails, a partir do briefing
