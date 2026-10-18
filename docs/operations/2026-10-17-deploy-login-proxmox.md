@@ -1,5 +1,15 @@
 # Implantação restrita do login no Proxmox — 2026-10-17
 
+## Fechamento Git autorizado e conferido — 2026-10-17, noite
+
+- Integração funcional na `main`: `8571ec00207d94cfe62e931aeadfbfb058f5dabf`. Extraídos somente `api/main.py`, `db/024_login_credential.sql`, `tests/test_api_login_rls.py` e `tests/test_api_security.py` da origem já homologada. **`db/023` e o restante da branch de comunicação não foram incorporados.**
+- Suíte completa local no Python 3.14.4: **272 testes, nenhuma falha/erro/pulado**, com PostgreSQL descartável próprio; container removido. Na CI com Python 3.12, o mesmo commit passou nos **3 jobs**, incluindo **272 testes declarados/executados sem pulados**, guard e schema/domínio/RLS. Evidência: [checks do commit 8571ec0](https://github.com/Jklimaitis/home_shopper/commit/8571ec0/checks).
+- `main` publicada e commit remoto relido. Servidor avançado por fast-forward, sem novo commit independente, reset ou stash; árvore limpa. Código de login entregue idêntico ao que já estava ativo, sem migration adicional ou restart da API.
+- A edição anterior de `docs/DECISIONS.md` já estava integralmente preservada na `main` do WSL. Antes do alinhamento foi conferido que o documento inteiro do servidor é prefixo do documento alvo, além de backup privado. Adoção do alvo manteve todo o conteúdo anterior.
+- Releitura de produção: **21 tabelas idênticas** ao início do fechamento, `.env` idêntico e **mesmo PID da API**, catálogo HTTP 200. Conta pessoal e credencial permanecem intactas. Backup/evidência privados em `git-align-20261018T021626Z/`, sob o diretório da implantação.
+
+As seções anteriores de implantação sem push são checkpoints históricos. Este fechamento publica os registros e integra o recorte do login; não implanta comunicação nem cria consumidores sintéticos em produção.
+
 ## Provisionamento pessoal concluído — 2026-10-17, noite
 
 Jonas executou o comando no seu terminal e informou somente as mensagens de sucesso. Readback independente por SSH confirmou o estado privado **`complete`**: login HTTP 200, sujeito original preservado, permissão de Admin do catálogo e acesso ao histórico verificados pelo procedimento. Nenhum e-mail real, senha, hash ou token foi solicitado pelo chat ou incluído neste relatório.
