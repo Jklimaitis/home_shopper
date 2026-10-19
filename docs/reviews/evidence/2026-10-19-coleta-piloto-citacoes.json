@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": 1,
+      "url": "https://docs.scrapy.org/en/latest/topics/autothrottle.html",
+      "title": "AutoThrottle extension — Scrapy 2.19.0 documentation",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "latencies of non-200 responses are not allowed to decrease the delay;",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "url": "https://docs.scrapy.org/en/latest/topics/settings.html",
+      "title": "Settings — Scrapy 2.19.0 documentation",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "The maximum number of concurrent (i.e. simultaneous) requests that will be performed to any single domain.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "url": "https://www.rfc-editor.org/info/rfc9309",
+      "title": "RFC 9309: Robots Exclusion Protocol | RFC Editor",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "These rules are not a form of access authorization.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "url": "https://www.rfc-editor.org/info/rfc6585",
+      "title": "RFC 6585: Additional HTTP Status Codes | RFC Editor",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "The 429 status code indicates that the user has sent too many requests in a given amount of time (\"rate limiting\").",
+          "added": "2026-10-19"
+        },
+        {
+          "text": "MAY include a Retry-After header indicating how long to wait before making a new request.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/If-None-Match",
+      "title": "If-None-Match header",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "The server returns the requested resource in GET and HEAD methods with a 200 status, only if it doesn't have an ETag matching the ones in the If-None-Match header.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "url": "https://www.paodeacucar.com/especial/hs_ofertas",
+      "title": "Ofertas Especiais | Pão de Açúcar",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "Preços, ofertas e condições exclusivas para internet e válidos durante o dia de hoje, podendo sofrer alterações sem prévia notificação.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "url": "https://www.promobit.com.br/institucional/criterios-de-moderacao",
+      "title": "Critérios da Moderação do Promobit",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "O Promobit é uma comunidade onde os próprios membros, usuários da plataforma, compartilham ofertas que encontram na internet.",
+          "added": "2026-10-19"
+        },
+        {
+          "text": "Provas podem ser fotos do local, que mostrem a promoção, bem como informações sobre a oferta divulgadas pela loja.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "url": "https://associados.amazon.com.br/help/operating/policies",
+      "title": "Portal de Associados da Amazon.com.br",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "Os Links Especiais possibilitam o rastreamento, relatório e acúmulo precisos de comissões.",
+          "added": "2026-10-19"
+        },
+        {
+          "text": "Salvo se de outra forma aprovado pela Amazon, seu Site não poderá ter recurso de rastreamento de preços e/ou de alerta de preços.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "url": "https://core.telegram.org/bots/features",
+      "title": "Telegram Bot Features",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "By default, all bots added to groups run in Privacy Mode and only see relevant messages and commands:",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/groups",
+      "title": "Groups API",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "The Groups API is now open to all businesses with an Official Business Account (OBA).",
+          "added": "2026-10-19"
+        },
+        {
+          "text": "Max group participants: 8",
+          "added": "2026-10-19"
+        },
+        {
+          "text": "The Groups API uses per-message pricing.",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "url": "https://www.grupochama.com.br/tabloide-de-ofertas-supermercado-chama",
+      "title": "Tabloide de Ofertas Supermercado Chama - Grupo Chama Supermercados - Completo de Verdade",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "Tabloide de Ofertas Supermercado Chama",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "url": "https://www.supermercadosnegreiros.com.br/ofertas",
+      "title": "Ofertas - Supermercados Negreiros o seu supermercado online",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "Jornal da Semana",
+          "added": "2026-10-19"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "url": "https://tesseract-ocr.github.io/tessdoc",
+      "title": "Tesseract User Manual",
+      "accessed": "2026-10-19",
+      "quotes": [
+        {
+          "text": "to extract printed text from images.",
+          "added": "2026-10-19"
+        }
+      ]
+    }
+  ]
+}
