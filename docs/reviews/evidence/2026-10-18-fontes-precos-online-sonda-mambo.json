@@ -1,0 +1,39 @@
+{
+  "endpoint": "https://www.mambo.com.br/api/catalog_system/pub/products/search?ft=leite&_from=0&_to=0",
+  "status": 206,
+  "contentType": "application/json; charset=utf-8",
+  "anonymous": true,
+  "regionConfigured": false,
+  "records": 1,
+  "products": [
+    {
+      "productId": "29587",
+      "productName": "Doce de Leite Tradicional Momento Mambo 350g",
+      "brand": "Momento Mambo",
+      "link": "https://www.mambo.com.br/doce-de-leite-tradicional-momento-mambo-350g/p",
+      "items": [
+        {
+          "itemId": "285775",
+          "name": "Doce de Leite Tradicional Momento Mambo 350g",
+          "ean": "7898702154953",
+          "measurementUnit": "un",
+          "unitMultiplier": 1,
+          "sellers": [
+            {
+              "sellerId": "1",
+              "offer": {
+                "Price": 12.98,
+                "ListPrice": 18.98,
+                "IsAvailable": true,
+                "AvailableQuantity": 99999,
+                "PriceValidUntil": "2027-10-18T00:00:00Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "nonJsonPreview": null,
+  "scope": "Consulta pontual de pesquisa, sem CEP explicitamente selecionado, sem login e sem autorização obtida para coleta recorrente; não cotação de loja física."
+}

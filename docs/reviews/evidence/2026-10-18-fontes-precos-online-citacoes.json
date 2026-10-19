@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": 3,
+      "url": "https://developers.vtex.com/docs/api-reference/search-api",
+      "title": "Legacy Search API - developers.vtex.com",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Search for products with filter, order and pagination",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "url": "https://secure.mercado.carrefour.com.br/termos-de-uso",
+      "title": "Termos e Condições de Uso - secure.mercado.carrefour.com.br",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "No PORTAL CARREFOUR, é proibida a utilização de softwares spider, ou de mineração de dados, de qualquer tipo ou espécie, além de outro aqui não tipificado, mas que atue de modo automatizado, tanto para realizar operações massificadas como para quaisquer outras finalidades.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "url": "https://developers.vtex.com/docs/guides/faststore/storefront-features-implementing-regionalization-features",
+      "title": "Implementing regionalization features - United States",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "With the Regionalization feature enabled, if a customer enters their Postal Code while browsing the store (before checkout), only products available in the corresponding region will be displayed in the search results.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "url": "https://developers.vtex.com/docs/api-reference/intelligent-search-api",
+      "title": "Intelligent Search API (Legacy) - developers.vtex.com",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "All new headless integrations must use Intelligent Search API v1.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "url": "https://www.paodeacucar.com/especial/hs_ofertas",
+      "title": "Ofertas Especiais | Pão de Açúcar",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Preços, ofertas e condições exclusivas para internet e válidos durante o dia de hoje, podendo sofrer alterações sem prévia notificação.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "url": "https://developers.vtex.com/docs/guides/sessions-system-overview",
+      "title": "Sessions System Overview",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "The Sessions System also creates the `vtex_segment` cookie, which contains the information of the commercial conditions to be applied to a session.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "url": "https://www.mambo.com.br/termos-de-uso",
+      "title": "Termos de uso do site | Supermercado Mambo",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "a disponibilidade de estoque das Plataformas não se confunde com a disponibilidade de estoque das Lojas MAMBO",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+      "title": "Set-Cookie header",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Permanent cookies are removed at a specific date (`Expires`) or after a specific length of time (`Max-Age`) and not when the client is closed.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "url": "https://www.mambo.com.br/api/catalog_system/pub/products/search?ft=leite&_from=0&_to=0",
+      "title": "Sonda anônima pontual Mambo — 206 JSON, sem CEP explicitamente selecionado",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Doce de Leite Tradicional Momento Mambo 350g",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "url": "https://whatsappbusiness.com/products/platform-pricing",
+      "title": "WhatsApp Business Platform Pricing | WhatsApp API Pricing",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "We charge when a message is **delivered** (not sent).",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "url": "https://legal.rappi.com.co/brazil/termos-e-condicoes-de-uso-da-plataforma-rappi",
+      "title": "Legal | Rappi Brazil | Termos E Condições De Uso Da Plataforma “Rappi”",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "usar qualquer tipo de robô, processo ou meio automático/manual de dispositivo, ou métodos/atos similares de coleta dados, raspagem ou *scraping*, remoção, extração, monitoramento, cópia de dados ou de qualquer material contido na Plataforma;",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "url": "https://dev-portal.rappi.com/en/api-reference",
+      "title": "Developer Portal | Rappi",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Since integrating with our API requires direct contact with our team, follow these steps to get started.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "url": "https://www.uber.com/br/pt-br/newsroom/ifood-e-uber-iniciam-parceria-que-conecta-apps-e-programas-de-fidelidade",
+      "title": "iFood e Uber iniciam parceria que conecta apps e programas de fidelidade",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "A novidade chegará a todas as cidades em que as duas empresas estão presentes até janeiro de 2026.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "url": "https://www.uber.com/br/pt-br/newsroom/comunicado-sobre-a-cornershop-by-uber",
+      "title": "Comunicado sobre a Cornershop by Uber",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Nosso próximo passo será integrar o aplicativo e a marca Cornershop no aplicativo da Uber.",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "url": "https://help.uber.com/pt-BR/riders/article/a-aba-mercado-n%C3%A3o-est%C3%A1-mais-dispon%C3%ADvel?nodeId=1a6c009f-9582-4895-9d4f-c0a9da75ecdc",
+      "title": "A aba Mercado não está mais disponível | Usuários | Ajuda da Uber",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "Isso significa que não será mais possível pedir entregas de mercado e outras lojas pelo aplicativo da Uber a partir do dia 16 de Junho deste ano (2025).",
+          "added": "2026-10-18"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "url": "https://developer.uber.com/docs/eats/guides/getting-started",
+      "title": "Uber Developers",
+      "accessed": "2026-10-18",
+      "quotes": [
+        {
+          "text": "For additional use-cases outside of order fulfillment, please ensure you have an aligned business agreement with Uber ahead of beginning development.",
+          "added": "2026-10-18"
+        }
+      ]
+    }
+  ]
+}
