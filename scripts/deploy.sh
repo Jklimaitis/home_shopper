@@ -10,8 +10,12 @@
 #   scripts/deploy.sh --dry-run            # mostra o que faria, sem tocar em nada
 #   scripts/deploy.sh --aplicar-migracao   # faz dump, aplica db/*.sql do intervalo e publica
 #   scripts/deploy.sh --migracao-aplicada  # pula a migração porque você já aplicou à mão
-#
+#   scripts/deploy.sh --so-guard           # emergência declarada: pula a suíte, mantém o guard
+
 # Regras:
+#   * Gate antes de tocar no servidor: guard de dados sensíveis + suíte completa
+#     (`python -m unittest discover`, o mesmo comando do CI). Suíte vermelha
+#     aborta o deploy.
 #   * DDL nunca é aplicado por acidente: exige --aplicar-migracao ou --migracao-aplicada.
 #   * Com --aplicar-migracao o script faz um pg_dump antes e aplica na ordem,
 #     parando no primeiro erro (ON_ERROR_STOP).
@@ -39,13 +43,15 @@ PG_DB="${DEPLOY_PG_DB:-home_shopper}"
 DRY=0
 APLICAR=0
 JA_APLICADA=0
+SO_GUARD=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run|-n)          DRY=1 ;;
     --aplicar-migracao)    APLICAR=1 ;;
     --migracao-aplicada)   JA_APLICADA=1 ;;
-    -h|--help)             sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "uso: $0 [--dry-run] [--aplicar-migracao|--migracao-aplicada]" >&2; exit 64 ;;
+    --so-guard)            SO_GUARD=1 ;;
+    -h|--help)             sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "uso: $0 [--dry-run] [--so-guard] [--aplicar-migracao|--migracao-aplicada]" >&2; exit 64 ;;
   esac
 done
 if [ "$APLICAR" -eq 1 ] && [ "$JA_APLICADA" -eq 1 ]; then
@@ -161,6 +167,29 @@ if [ "$JA_APLICADA" -eq 1 ]; then
 fi
 
 # --- 6. publicar -------------------------------------------------------------
+titulo "gate: nada vai ao servidor sem passar aqui"
+if [ "$SO_GUARD" -eq 0 ]; then
+  SUITE_PY=""
+  for candidato in api/.venv/bin/python .venv/bin/python venv/bin/python; do
+    [ -x "$candidato" ] && { SUITE_PY="$candidato"; break; }
+  done
+  [ -n "$SUITE_PY" ] || erro "nenhuma venv encontrada (api/.venv, .venv, venv) — o gate exige a suite. Use --so-guard apenas em emergencia declarada"
+
+  printf '  guard de dados sensiveis ... '
+  python3 scripts/guard_dados_sensiveis.py >/tmp/guard.out 2>&1 \
+    || { cat /tmp/guard.out >&2; erro "o guard reprovou o repositorio"; }
+  echo "ok"
+
+  printf '  suite (%s) ... ' "$SUITE_PY"
+  if ! "$SUITE_PY" -m unittest discover -s tests -p 'test_*.py' >/tmp/suite.out 2>&1; then
+    tail -15 /tmp/suite.out >&2
+    erro "suite vermelha — nada foi publicado. Se a falha for banco fora do ar, suba o Postgres antes"
+  fi
+  echo "ok"
+else
+  aviso "--so-guard: a suite NAO foi executada. Publicando sem prova de teste."
+fi
+
 titulo "publicando"
 remoto "cd '$REMOTE_DIR' && git pull --ff-only -q" \
   || erro "pull falhou no servidor — verifique se ha alteracao local la (git -C $REMOTE_DIR status)"
