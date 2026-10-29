@@ -8,6 +8,11 @@
 # as provas SQL (RLS, orfao, sessao do BFF), o smoke test e a suite unittest --
 # os mesmos passos e os mesmos limiares do `.github/workflows/ci.yml`.
 #
+# O passo 0 e' a suite do shell Django (`frontend/`, 8 `SimpleTestCase`), que
+# NAO usa banco: ele roda antes de qualquer container e e' exatamente o que
+# `scripts/run_frontend_tests.sh` faz sozinho -- o mesmo script que o job
+# `frontend-shell` da CI executa num runner sem Postgres.
+#
 # Por que existe: a CI so roda no GitHub. Sem isto, "passou" numa maquina local
 # e uma afirmacao sem prova, e a cadeia de migracoes pode estar quebrada num
 # banco limpo sem ninguem ver.
@@ -26,7 +31,8 @@
 #   ./scripts/run_tests.sh --keep       # nao remove o container no fim
 #
 # Requisitos: docker, psql (cliente), python com as dependencias de
-# requirements.txt. Sem venv encontrada, usa `PYTHON` ou `python3`.
+# requirements.txt e um python com as de frontend/requirements.txt (Django).
+# Sem venv encontrada, usa `PYTHON` (suite Python) e `PYTHON_FRONTEND` (shell).
 # =============================================================================
 
 set -euo pipefail
@@ -77,6 +83,14 @@ limpar() {
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 }
 trap limpar EXIT
+
+# -----------------------------------------------------------------------------
+# 0. Shell Django (frontend) -- sem banco, sem docker
+# -----------------------------------------------------------------------------
+# Mesmo script que o job `frontend-shell` da CI roda: um unico lugar define o
+# passo. Falha aqui falha o gate inteiro, como qualquer outro passo.
+titulo "shell Django (frontend)"
+"$ROOT/scripts/run_frontend_tests.sh" || erro "suite do shell Django vermelha"
 
 command -v docker >/dev/null || erro "docker ausente"
 command -v psql   >/dev/null || erro "psql (cliente) ausente"
@@ -237,5 +251,5 @@ declarados=$(grep -h 'def test' tests/*.py | wc -l | tr -d ' ')
 log "Ran $rodados tests -- OK (declarados: $declarados, zero pulados)"
 
 titulo "GATE VERDE"
-log "banco limpo: cadeia db/*.sql + seeds | provas SQL | guard | suite Python"
+log "shell Django | banco limpo: cadeia db/*.sql + seeds | provas SQL | guard | suite Python"
 log "logs: $LOGDIR"

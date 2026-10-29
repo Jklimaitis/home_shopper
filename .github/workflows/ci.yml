@@ -17,6 +17,35 @@ jobs:
       - name: No personal data may be committed
         run: python scripts/guard_dados_sensiveis.py
 
+  frontend-shell:
+    name: Frontend shell tests
+    runs-on: ubuntu-latest
+    # Sem `services:` de Postgres de proposito: os 8 testes do shell sao
+    # `SimpleTestCase` e nenhum abre conexao. Docker/Postgres aqui so'
+    # adicionariam tempo e um ponto de falha alheio ao card.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install shell dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # `frontend/requirements-dev.txt` inclui `frontend/requirements.txt`
+          # (Django). O Playwright vem instalado como pacote, mas NENHUM
+          # navegador e' baixado e `tests/browser_smoke.py` NAO roda aqui:
+          # ele precisa de Chromium + servidor local e e' decisao separada
+          # (docs/decisions/2026-10-29-gate-frontend-shell.md).
+          pip install -r frontend/requirements-dev.txt
+
+      - name: Shell tests (same step as scripts/run_tests.sh)
+        # O mesmo script do gate local: falha em teste vermelho, falha em
+        # "zero testes executados" e prova no log que STATICFILES_DIRS resolve
+        # design_system/ neste runner.
+        run: ./scripts/run_frontend_tests.sh
+
   schema:
     name: Schema and domain tests
     runs-on: ubuntu-latest

@@ -255,13 +255,26 @@ psql -h localhost -U home_shopper -d home_shopper \
 ```
 
 The full gate the CI runs — fresh `postgres:16-alpine` container, `db/*.sql`
-applied from zero, the SQL proofs (RLS, orphan, session store), the guard and
-the Python suite — is one command locally:
+applied from zero, the SQL proofs (RLS, orphan, session store), the guard, the
+shell Django suite and the Python suite — is one command locally:
 
 ```bash
 ./scripts/run_tests.sh                       # uses an existing venv, or PYTHON=...
 ./scripts/run_tests.sh --keep                # keeps the container for inspection
 ```
+
+The front-end shell (`frontend/shell/tests.py`, 8 tests, no database) is step 0
+of that gate and also runs on its own, with the same rules — including "zero
+tests executed is a failure" and a proof that `STATICFILES_DIRS` resolves
+`design_system/`:
+
+```bash
+./scripts/run_frontend_tests.sh              # or PYTHON_FRONTEND=/path/to/python
+```
+
+`frontend/tests/browser_smoke.py` (Playwright/axe-core) stays **out** of the
+gate: it needs Chromium plus a running local server. Decision recorded in
+`docs/decisions/2026-10-29-gate-frontend-shell.md`.
 
 It never touches the canonical `home_shopper-db` container and fails if any
 step prints no assertion (a step that runs in a vacuum is not a pass).
