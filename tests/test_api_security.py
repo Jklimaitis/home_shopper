@@ -198,7 +198,12 @@ class FakeCursor:
             raise AssertionError("Database parameters must be a sequence or mapping, not a scalar")
         self.calls.append((query, params))
 
-    def fetchone(self):
+    def fetchone(self) -> dict | None:
+        # A descoberta de catalogo (`GET /products`, G06) conta o conjunto
+        # filtrado numa consulta propria quando a pagina vem vazia: o duble
+        # responde a ela com o contador em vez da linha de produto.
+        if self.calls and "AS matched" in self.calls[-1][0]:
+            return {"matched": 0}
         return self.row
 
     def fetchall(self):
@@ -328,12 +333,26 @@ class EndpointAuthorizationTests(unittest.TestCase):
         self.assertNotIn("email", schema["components"]["schemas"]["User"]["properties"])
 
     def test_public_catalog_reads_remain_available(self):
-        for path in ("/products", "/categories", "/stores"):
+        for path in ("/products/list", "/categories", "/stores"):
             with self.subTest(route=path):
                 with patch.object(self.main, "get_connection", return_value=FakeConnection()):
                     status, body = request(self.main.app, "GET", path)
                 self.assertEqual(status, 200)
                 self.assertEqual(body, [])
+
+    def test_public_catalog_discovery_is_available_without_a_token(self):
+        """`GET /products` (G06) continua PUBLICO -- agora com pagina e filtros.
+
+        O array cru de `Product` que esta rota devolvia antes vive em
+        `/products/list` (asserção acima); aqui se prova que a descoberta
+        filtrada nao passou a exigir JWT e que a pagina vazia ainda responde 200.
+        """
+        with patch.object(self.main, "get_connection", return_value=FakeConnection()):
+            status, body = request(self.main.app, "GET", "/products")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["products"], [])
+        self.assertEqual(body["page"]["matched"], 0)
+        self.assertFalse(body["page"]["has_more"])
 
     def test_invalid_admin_configuration_is_fatal(self):
         with self.assertRaises(RuntimeError):
