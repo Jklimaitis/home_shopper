@@ -14,6 +14,7 @@ não significa que a decisão esteja aceita** — significa que o documento exis
 | [ADR-0004](adr/0004-shared-catalogue-and-data-isolation.md) | Catálogo compartilhado e isolamento de dados de compra | **Implementada** (db/001–db/006) |
 | [ADR-0005](adr/0005-privacy-minimisation-and-erasure.md) | Minimização, retenção e exclusão de dados (LGPD) | **Implementada** (parcialmente, db/010) |
 | [ADR-0006](adr/0006-ingestion-idempotency-and-pipeline.md) | Ingestão assíncrona, idempotência e fronteira da compra | **Implementada** (db/001–db/006) |
+| [ADR-0007](adr/0007-access-token-30-min-and-local-logout-limit.md) | Access token de 30 minutos e limite do logout local (P10b) | **Aceita** (2026-10-29) — `api/auth.py` e `services/session_expiry.py`; logout local **não** revoga JWT copiado nem outras sessões |
 
 As definições de domínio estão em [CONTEXT.md](../CONTEXT.md). O estado implementado do banco
 está documentado no [ERD](ERD.md).
@@ -38,7 +39,7 @@ Os registros 0002 a 0006 misturam situações que valem caminhos de revisão dif
 
 | Tipo | Registros | Significado |
 |---|---|---|
-| **Aceita** | 0001 | A direção foi revisada e aceita; o código ainda pode não segui-la |
+| **Aceita** | 0001, 0007 | A direção foi revisada e aceita; o código ainda pode não segui-la |
 | **Implementada** | 0002, 0003, 0004, 0006 | Decisão implementada no código e migrações |
 | **Implementada (parcial)** | 0005 | Implementada com resíduo conhecido (foto do cupom no disco) |
 
