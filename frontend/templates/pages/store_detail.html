@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+  {% include 'components/store_detail_intro.html' %}
+  {% include 'components/store_body_open.html' %}
+  {% if state == 'error' %}
+    {% include 'components/store_error.html' %}
+  {% else %}
+    {% include 'components/store_detail_body.html' %}
+  {% endif %}
+  {% include 'components/store_body_close.html' %}
+{% endblock %}

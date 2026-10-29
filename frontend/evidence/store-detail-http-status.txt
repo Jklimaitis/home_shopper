@@ -1,0 +1,16 @@
+PASS  200 -> lista de lojas  (http://127.0.0.1:8771/stores/)
+PASS  200 -> detalhe da loja  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/)
+PASS  200 -> segunda página  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/?limit=10&offset=10)
+PASS  200 -> busca sem resultado  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/?q=zzz)
+PASS  503 -> categoria (defeito G10)  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/?category_id=9f1c0000-0000-4000-8000-000000000001)
+PASS  404 -> loja inexistente  (http://127.0.0.1:8771/stores/eeeeeeee-0000-4000-8000-0000000000ff/)
+PASS  404 -> id que não é UUID  (http://127.0.0.1:8771/stores/nao-e-uuid/)
+PASS  422 -> limit fora da faixa  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/?limit=0)
+PASS  422 -> offset negativo  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/?offset=-1)
+PASS  422 -> categoria inválida  (http://127.0.0.1:8771/stores/aaaaaaaa-0000-4000-8000-00000000000a/?category_id=nao-e-uuid)
+PASS  401 -> credencial recusada (detalhe)  (http://127.0.0.1:8772/stores/aaaaaaaa-0000-4000-8000-00000000000a/)
+PASS  200 -> credencial recusada não afeta a lista (API aberta)  (http://127.0.0.1:8772/stores/)
+PASS  503 -> API indisponível  (http://127.0.0.1:8773/stores/aaaaaaaa-0000-4000-8000-00000000000a/)
+PASS  405 -> POST é recusado  (detalhe da loja)
+
+TODOS OS STATUS CONFEREM

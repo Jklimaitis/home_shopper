@@ -185,3 +185,81 @@ O script de navegador grava `frontend/evidence/comparison-report.json` e as
 capturas de 390px e 1440px. Ele falha se o navegador fizer qualquer requisição
 para a API ou para fora de loopback.
 
+## Tela 3 — detalhe da loja (TASK-FE-005)
+
+A tela consome a API **no servidor**: o navegador recebe HTML pronto, não há
+chamada de API a partir do navegador, não há `<script>` na página e a URL da API
+e o token Bearer nunca aparecem no documento.
+
+| Rota | O que faz |
+|---|---|
+| `/stores/` | lista de lojas (`GET /stores` — só o cabeçalho) e entrada do detalhe |
+| `/stores/<store_id>/` | produtos da loja (`GET /stores/{id}/products`) com preço, unidade-base, data e "vs média" |
+
+`/stores/` deixou de ser placeholder nesta entrega; `/products/` e `/review/`
+continuam sendo o esqueleto da TASK-FE-001.
+
+### Regras de produto aplicadas na exibição
+
+- todo preço sai com a unidade-base (`R$ 24,90/UN`, `R$ 0,0349/G`); produto cuja
+  resposta não trouxe `base_unit` **não** exibe preço;
+- `ref_date` (a âncora da janela) aparece em cada linha, com o número de amostras
+  da janela;
+- "vs média" mostra os **quatro** insumos de P04: nº de lojas comparadas, média
+  com unidade-base, data da observação mais recente do comparador e os
+  identificadores das lojas (com o nome do catálogo ao lado, quando resolvível);
+- os quatro insumos vindo nulos juntos → só o rótulo `no_base_label` **da
+  resposta** ("sem base comparável"); a tela nunca escreve `0` nem `R$ 0,00`;
+- o bloco declara o recorte de `comparison` (`window_days`, `window_rule`,
+  `comparators_scope`, `mean_rule`) copiado **verbatim** da resposta — a tela não
+  reescreve a regra;
+- a posição contra a média (acima/abaixo/na média) é conta de exibição sobre dois
+  números que a API entregou; a tela **não** elege "melhor preço" (P07 é da Tela 2);
+- cobertura e notas fiscais têm **recorte próprio rotulado** (`coverage.scope`,
+  `coverage.fiscal.scope`) e não herdam `q`/`category_id`/`limit`/`offset`:
+  filtrar a lista não encolhe o bloco (P08 = A). `notes_with_access_key` e
+  `notes_without_access_key` aparecem separados, com o que cada um significa;
+- paginação usa `page.matched` (total filtrado), `page.returned` e
+  `page.has_more`; o tamanho da página nunca é apresentado como total;
+- nome de loja e nome de produto nunca são truncados (quebram em linhas);
+- cor semântica só na seta da variação contra a média — o resto usa tinta neutra.
+
+### Estados
+
+| Estado | Como aparece |
+|---|---|
+| vazio (loja sem observação) | 200 com "Esta loja ainda não tem produto com preço observado" + cobertura zerada |
+| vazio por filtro | 200 com texto **diferente** ("Nenhum produto desta loja para este filtro") |
+| carregando | esqueleto servido antes da leitura da API; sai de cena com `:has()` quando o resultado chega |
+| API indisponível | 503 (`PROGRESSIVE_LOADING=0`) / estado no corpo em fluxo |
+| credencial recusada | 401 — "Sessão encerrada" |
+| loja inexistente / id não-UUID | 404 sem chamar a API de preço |
+| parâmetro inválido (`limit`, `offset`, `category_id`) | 422 antes de qualquer leitura |
+
+### Verificar
+
+```sh
+frontend/.venv/bin/python frontend/manage.py test shell -v 2      # 63 testes (8 + 28 + 27)
+
+# Evidência com dado sintético (PostgreSQL descartável + API local):
+frontend/tests/demo_env.sh                                       # imprime /tmp/hs-fe005-demo.env
+# ... suba a API com as variáveis do arquivo e a prévia apontando para ela
+PLAYWRIGHT_BROWSERS_PATH="$PWD/frontend/.venv/browsers" \
+  frontend/.venv/bin/python frontend/tests/store_detail_smoke.py --url http://127.0.0.1:8767 --api http://127.0.0.1:8011
+
+# Status HTTP exatos (200/401/404/422/503/405):
+HOME_SHOPPER_API_BASE_URL=http://127.0.0.1:8011 HOME_SHOPPER_API_TOKEN="$(cat /tmp/token)" \
+  frontend/tests/store_detail_http_status.sh
+```
+
+O script de navegador grava `frontend/evidence/store-detail-report.json` e as
+capturas de 390px e 1440px de cada estado; falha se o navegador fizer qualquer
+requisição para a API.
+
+### Defeitos conhecidos da API que esta tela expõe
+
+- `category_id` em `GET /stores/{id}/products` responde **500** (`psycopg2:
+  can't adapt type 'UUID'`) — card `t_1ba11a95`. O chip de categoria, portanto,
+  cai no estado "API indisponível"; nada é inventado no lugar.
+- `GET /stores` e `GET /categories` não exigem Bearer hoje — card `t_31ed8cc4`.
+

@@ -1,0 +1,40 @@
+{
+  "url": "http://127.0.0.1:8766",
+  "store": "3c412c3f-df34-405b-b835-8bf084e5551a",
+  "records": [
+    {
+      "screen": "lista-lojas-real",
+      "viewport": "mobile",
+      "stores_listed": 7,
+      "axe_violations": 0,
+      "axe_incomplete": 0
+    },
+    {
+      "screen": "detalhe-loja-real",
+      "viewport": "mobile",
+      "price_rows": 10,
+      "no_base_rows": 10,
+      "with_base_rows": 0,
+      "total_label": "Dados da API",
+      "axe_violations": 0,
+      "axe_incomplete": 0
+    },
+    {
+      "screen": "lista-lojas-real",
+      "viewport": "desktop",
+      "stores_listed": 7,
+      "axe_violations": 0,
+      "axe_incomplete": 0
+    },
+    {
+      "screen": "detalhe-loja-real",
+      "viewport": "desktop",
+      "price_rows": 10,
+      "no_base_rows": 10,
+      "with_base_rows": 0,
+      "total_label": "Dados da API",
+      "axe_violations": 0,
+      "axe_incomplete": 0
+    }
+  ]
+}

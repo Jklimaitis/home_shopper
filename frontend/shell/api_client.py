@@ -24,6 +24,8 @@ __all__ = [
     "ApiUnauthorized",
     "ApiUnavailable",
     "fetch_product_prices",
+    "fetch_store_detail",
+    "list_categories",
     "list_stores",
     "search_products",
 ]
@@ -92,6 +94,37 @@ def search_products(query: str) -> list[dict]:
 def list_stores() -> list[dict]:
     """`GET /stores` — catálogo global, usado pelo recorte explícito de lojas."""
     payload = _get("/stores")
+    return payload if isinstance(payload, list) else []
+
+
+def fetch_store_detail(
+    store_id: str,
+    *,
+    q: str | None = None,
+    category_id: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> dict:
+    """`GET /stores/{id}/products` — o contrato da Tela 3 (G10).
+
+    `q` e `category_id` filtram **só** a lista de produtos; os blocos `coverage`
+    e `coverage.fiscal` da resposta têm recorte próprio e não herdam estes
+    parâmetros (P08 = A).
+    """
+    params: dict[str, object] = {"limit": limit, "offset": offset}
+    if q:
+        params["q"] = q
+    if category_id:
+        params["category_id"] = category_id
+    payload = _get(f"/stores/{store_id}/products", params)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /stores/{id}/products")
+    return payload
+
+
+def list_categories() -> list[dict]:
+    """`GET /categories` — as categorias do catálogo, para o filtro da lista."""
+    payload = _get("/categories")
     return payload if isinstance(payload, list) else []
 
 
