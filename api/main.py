@@ -5,7 +5,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from database import get_connection
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal, Any, Union, cast
 from uuid import UUID
 from auth import (
@@ -1611,4 +1611,288 @@ def get_store_detail(
                 "lines": coverage["lines"],
             },
         },
+    }
+
+
+# --- Cobertura de preco por recorte (G11 / P02 = texto de limite, P08 = A) ----
+#
+# O QUE ESTA ROTA E
+#
+#   O TEXTO DE LIMITE do dashboard: "quanto do meu recorte tem preco na janela".
+#   Ela responde com CONTADORES e DATAS, nao com um numero de economia nem com um
+#   percentual (P02). Quem consome escreve a frase ("3 de 5 produtos com preco
+#   nos ultimos 30 dias, ultima observacao em 2026-10-05"); a API nao publica a
+#   razao porque duas superficies para o mesmo numero divergem em silencio na
+#   primeira mudanca de regra -- o mesmo motivo do G10 para calcular a media em
+#   SQL e nao na tela.
+#
+#   Ela NAO e a cobertura fiscal (que ja existe em
+#   `GET /stores/{store_id}/products`, bloco `coverage.fiscal`) nem a
+#   `v_comparison_coverage` do resumo de mercado (db/023, por titular e sem
+#   janela: produtos observados, comparaveis e frescos). Aqui a pergunta e outra
+#   -- recorte de lojas + janela de dias + quantos produtos/lojas do recorte tem
+#   observacao DENTRO dessa janela -- e por isso a view de db/023 nao serve:
+#   ela nao aceita nem janela nem recorte.
+#
+# RECORTE (P08 = A) -- rotulado no corpo, nunca implicito
+#
+#   lojas     as de `store_ids` (repetido: ?store_ids=a&store_ids=b), inclusive
+#             as que NAO tem observacao -- estar no recorte e nao ter preco e
+#             exatamente o limite que a tela precisa poder dizer; ou, sem
+#             `store_ids`, todas as lojas em que o titular tem observacao em
+#             QUALQUER data (o acervo de precos do titular).
+#
+#   produtos  produtos do titular no recorte de lojas, em QUALQUER data. E o
+#             denominador honesto: o catalogo global tem milhares de produtos e
+#             "cobertura" contra ele mediria o catalogo, nao o preco.
+#
+#   janela    [as_of - (window_days - 1), as_of], inclusiva nas duas pontas --
+#             a mesma aritmetica de `price_window`/db/016. `as_of` ausente = a
+#             ultima observacao do titular NO RECORTE, nunca CURRENT_DATE:
+#             ancorar em hoje esvaziaria todo historico (dm/019). Trocar a
+#             ancora por CURRENT_DATE seria a unica forma de este painel ficar
+#             permanentemente em zero sem ninguem perceber.
+#
+# ZERO E UM VALOR LEGITIMO AQUI (ao contrario do G10)
+#
+#   `products.covered = 0` com `products.in_scope > 0` e uma medicao: "tenho 5
+#   produtos neste recorte e nenhum tem preco na janela". `0 de 0` (recorte
+#   vazio) e outra coisa -- "sem base de preco no recorte" -- e para isso existe
+#   `no_base_label`, para a tela nao escrever "0%" nem "0 de 0".
+#
+#   Quando `as_of` vem do proprio dado (padrao), a ancora e a observacao mais
+#   recente do recorte -- e mesmo assim os dois contadores de LOJA nao sao o
+#   mesmo numero: uma loja do recorte cujas observacoes sao TODAS mais antigas
+#   que a janela fica no denominador e sai do numerador (e o caso que a tela tem
+#   de escrever: "tenho preco desta loja, mas nao nos ultimos 30 dias").
+#
+# O QUE ESTA ROTA NAO FAZ
+#
+#   * Nao publica percentual, razao nem "economia" (P02).
+#   * Nao herda filtro de outra tela: nao aceita q/category_id/page (P08).
+#   * Nao le preco de outro titular: `user_id` e parametro do SQL e a conexao
+#     `hs_app` tem RLS por `app.user_id` como segunda barreira.
+
+COVERAGE_NO_BASE_LABEL = "sem base de preço no recorte"
+
+COVERAGE_WINDOW_RULE = (
+    "janela = [as_of - (window_days - 1), as_of], inclusiva nas duas pontas; "
+    "as_of ausente = a ultima observacao do titular NO RECORTE, nunca "
+    "CURRENT_DATE (a mesma aritmetica de price_window/db-016)"
+)
+
+COVERAGE_STORES_RULE = (
+    "lojas do recorte: as de store_ids (inclusive as que nao tem observacao) ou, "
+    "sem store_ids, todas as lojas em que o titular tem observacao de preco em "
+    "QUALQUER data; coberta = tem ao menos uma observacao dentro da janela"
+)
+
+COVERAGE_PRODUCTS_RULE = (
+    "produtos do recorte: produtos do titular nas lojas do recorte, em QUALQUER "
+    "data; coberto = tem ao menos uma observacao dentro da janela"
+)
+
+COVERAGE_LIMIT_RULE = (
+    "cobertura e texto de limite (P02): conta quanto do recorte tem preco na "
+    "janela; nao e indicador de economia, nao substitui o beneficio financeiro e "
+    "nao e publicada como percentual"
+)
+
+
+class CoverageScope(BaseModel):
+    """O recorte desta resposta, declarado no corpo -- nunca implicito (P08)."""
+
+    label: str
+    store_mode: Literal["EXPLICIT", "ALL_WITH_OBSERVATIONS"]
+    store_ids: list[UUID]              # recorte resolvido, ecoado
+    window_days: int
+    as_of: date | None = None          # ancora da janela (nunca CURRENT_DATE)
+    window_start: date | None = None   # primeira data da janela (inclusive)
+    window_end: date | None = None     # ultima data da janela (inclusive)
+    window_rule: str
+    stores_rule: str
+    products_rule: str
+
+
+class CoverageCounter(BaseModel):
+    """Um par de contadores. Zero e medicao; ausencia de base esta no rotulo."""
+
+    covered: int
+    in_scope: int
+
+
+class PriceCoverage(BaseModel):
+    """Cobertura de preco do recorte: contadores de limite, nao indicador."""
+
+    scope: CoverageScope
+    products: CoverageCounter
+    stores: CoverageCounter
+    observations_in_window: int
+    earliest_observation_date: date | None = None
+    latest_observation_date: date | None = None
+    no_base_label: str
+    limit_rule: str
+
+
+# Uma consulta. As CTEs, na ordem em que a regra se le:
+#   scope_stores  as lojas do recorte (explicitas ou todo o acervo do titular)
+#   scoped_obs    as observacoes do titular nessas lojas, em QUALQUER data --
+#                 e daqui que sai o denominador (produtos e lojas do recorte)
+#   anchor        a ancora: as_of pedido ou a ultima observacao do recorte
+#   windowed      as observacoes dentro da janela -- e daqui que sai o numerador
+#
+# `store_ids` volta como TEXT: psycopg2 nao le `uuid[]` (devolve o literal cru).
+COVERAGE_SQL = """
+    WITH scope_stores AS (
+        SELECT unnest(%(store_ids)s::uuid[]) AS store_id
+         WHERE %(store_ids)s::uuid[] IS NOT NULL
+        UNION
+        SELECT DISTINCT pr.store_id
+          FROM price_refs pr
+         WHERE %(store_ids)s::uuid[] IS NULL
+           AND pr.user_id = %(user_id)s
+    ),
+    scoped_obs AS (
+        SELECT pr.product_id, pr.store_id, pr.ref_date
+          FROM price_refs pr
+          JOIN scope_stores ss ON ss.store_id = pr.store_id
+         WHERE pr.user_id = %(user_id)s
+    ),
+    anchor AS (
+        SELECT coalesce(%(as_of)s::date,
+                        (SELECT max(ref_date) FROM scoped_obs)) AS as_of
+    ),
+    windowed AS (
+        SELECT o.product_id, o.store_id, o.ref_date
+          FROM scoped_obs o
+          CROSS JOIN anchor a
+         WHERE a.as_of IS NOT NULL
+           AND o.ref_date BETWEEN a.as_of - (%(window_days)s::integer - 1) AND a.as_of
+    )
+    SELECT
+        (SELECT array_agg(store_id::text ORDER BY store_id) FROM scope_stores)
+                                                            AS store_ids,
+        (SELECT count(*)::int FROM scope_stores)            AS stores_in_scope,
+        (SELECT count(DISTINCT product_id)::int FROM scoped_obs)
+                                                            AS products_in_scope,
+        (SELECT count(*)::int FROM windowed)                AS observations_in_window,
+        (SELECT count(DISTINCT store_id)::int FROM windowed) AS stores_covered,
+        (SELECT count(DISTINCT product_id)::int FROM windowed)
+                                                            AS products_covered,
+        (SELECT min(ref_date) FROM windowed)                AS earliest_observation_date,
+        (SELECT max(ref_date) FROM windowed)                AS latest_observation_date,
+        (SELECT as_of FROM anchor)                          AS as_of
+"""
+
+
+def _coverage_label(store_mode: str, store_count: int, window_days: int,
+                    as_of: date | None) -> str:
+    """Rotulo do recorte (P08): o que foi contado, com que janela e ancora.
+
+    Construido no servidor para que a frase da tela nao precise reinferir o
+    recorte a partir dos parametros que ela mandou -- e para nao existir um
+    segundo lugar que decida o que "recorte" significa.
+    """
+    if store_mode == "EXPLICIT":
+        base = f"cobertura de preço — recorte de {store_count} loja(s) informada(s)"
+    else:
+        base = (f"cobertura de preço — todas as {store_count} loja(s) com observação "
+                f"do titular")
+    if as_of is None:
+        return f"{base}; sem observação no recorte (janela de {window_days} dias)"
+    return f"{base}, janela de {window_days} dias encerrada em {as_of}"
+
+
+@app.get("/coverage", response_model=PriceCoverage)
+def get_price_coverage(
+    user_id: str = Depends(get_current_user_id),
+    window_days: int = Query(PRICE_WINDOW_DEFAULT_DAYS, ge=1, le=PRICE_WINDOW_MAX_DAYS),
+    as_of: date | None = Query(None),
+    store_ids: list[str] | None = Query(None),
+):
+    """Cobertura de preco do recorte: quantos produtos e lojas tem observacao.
+
+    Contadores de limite (P02), nao indicador de economia: `products.covered` /
+    `products.in_scope`, `stores.covered` / `stores.in_scope`, a contagem de
+    observacoes dentro da janela e as datas da mais antiga e da mais recente.
+
+    `store_ids` repetido e o recorte explicito: as lojas pedidas entram mesmo sem
+    observacao (404 se alguma nao existir no cadastro). Sem `store_ids`, o recorte
+    e o acervo do titular -- e ele e sempre ecoado em `scope.store_ids`.
+
+    `window_days` termina em `as_of`, inclusive nas duas pontas; `as_of` ausente
+    = a ultima observacao do titular no recorte (nunca `CURRENT_DATE`).
+    """
+    # Recorte pedido: UUID valido, sem repeticao, ordem preservada.
+    requested: list[str] = []
+    for raw_id in store_ids or []:
+        try:
+            canonical = str(uuid.UUID(raw_id))
+        except (AttributeError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="store_ids deve conter UUIDs válidos")
+        if canonical not in requested:
+            requested.append(canonical)
+
+    params = {
+        "user_id": user_id,
+        "window_days": window_days,
+        "as_of": as_of,
+        "store_ids": requested or None,
+    }
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        if requested:
+            # Loja inexistente -- e id que nem UUID e, que a validacao acima ja
+            # recusou -- responde 404 sem revelar nada de terceiro.
+            cur.execute("SELECT id FROM stores WHERE id = ANY(%s::uuid[])", (requested,))
+            found = {str(row["id"]) for row in cast(list[dict[str, Any]], cur.fetchall())}
+            if any(store_id not in found for store_id in requested):
+                raise HTTPException(status_code=404, detail="Loja não encontrada")
+        cur.execute(COVERAGE_SQL, params)
+        row = cast(dict[str, Any] | None, cur.fetchone())
+    finally:
+        cur.close()
+        conn.close()
+
+    if row is None:
+        # A consulta tem agregados sem GROUP BY: uma linha, sempre. Um resultado
+        # vazio aqui e banco fora do contrato, nao "sem cobertura".
+        raise HTTPException(status_code=503, detail="Cobertura indisponível")
+
+    store_mode = "EXPLICIT" if requested else "ALL_WITH_OBSERVATIONS"
+    resolved_stores = (
+        list(requested) if requested
+        else [str(store_id) for store_id in (row["store_ids"] or [])]
+    )
+    anchor = row["as_of"]
+    return {
+        "scope": {
+            "label": _coverage_label(store_mode, len(resolved_stores), window_days, anchor),
+            "store_mode": store_mode,
+            "store_ids": resolved_stores,
+            "window_days": window_days,
+            "as_of": anchor,
+            "window_start": (
+                anchor - timedelta(days=window_days - 1) if anchor is not None else None
+            ),
+            "window_end": anchor,
+            "window_rule": COVERAGE_WINDOW_RULE,
+            "stores_rule": COVERAGE_STORES_RULE,
+            "products_rule": COVERAGE_PRODUCTS_RULE,
+        },
+        "products": {
+            "covered": row["products_covered"],
+            "in_scope": row["products_in_scope"],
+        },
+        "stores": {
+            "covered": row["stores_covered"],
+            "in_scope": row["stores_in_scope"],
+        },
+        "observations_in_window": row["observations_in_window"],
+        "earliest_observation_date": row["earliest_observation_date"],
+        "latest_observation_date": row["latest_observation_date"],
+        "no_base_label": COVERAGE_NO_BASE_LABEL,
+        "limit_rule": COVERAGE_LIMIT_RULE,
     }
