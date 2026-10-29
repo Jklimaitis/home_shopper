@@ -2056,3 +2056,333 @@ def get_price_coverage(
         "no_base_label": COVERAGE_NO_BASE_LABEL,
         "limit_rule": COVERAGE_LIMIT_RULE,
     }
+
+
+# ─── Alertas de preço: leitura estruturada e marcação de leitura (G02) ───────
+#
+# `price_alerts` existe desde db/002 e ganhou dedup/canal em db/023, mas nunca
+# teve HTTP. A tela que consome (Dashboard, FE-003) precisa de LOJA, PREÇO,
+# UNIDADE e DATA em campos, não de uma frase: `message` continua no payload
+# como texto de exibição e NUNCA é a fonte desses quatro dados.
+#
+# FONTE ESTRUTURADA -- `price_alerts.price_ref_id` -> `price_refs` -> `stores`
+#
+#   store_id / store_name  price_refs.store_id / stores.name
+#   price                  price_refs.base_price   (unidade-base, ver ADR-0003 §1)
+#   base_unit              price_refs.base_unit    (a unidade do preço, por linha)
+#   observed_at            price_refs.ref_date     (a data da observação)
+#   var_pct                price_alerts.var_pct    (gravado no alerta, exato)
+#
+#   A FK é ON DELETE SET NULL (db/002: o alerta é registro de entrega e não pode
+#   morrer junto com o recálculo de preço). Alerta sem `price_refs` continua
+#   sendo devolvido -- com os quatro campos nulos e `structure_state =
+#   PRICE_REF_MISSING` --, porque sumir com o alerta esconderia do titular que
+#   ele recebeu uma mensagem. O que NÃO se faz é preencher esses campos a partir
+#   de `message`: texto livre não é contrato.
+#
+# P06 = A -- o limiar que gera alerta é |variação| >= 10% INCLUSIVO. Esta rota
+#   não cria alerta nem classifica movimento: publica `var_pct` exato (2 casas,
+#   Decimal no fio -- nunca float, que arredonda -10.00 para -9.999...) e
+#   declara o limiar em `scope.threshold_pct`/`scope.threshold_rule`.
+#
+# P08 = A -- bloco com recorte próprio e rotulado: só os alertas do titular
+#   autenticado, sem herdar filtro de nenhuma outra tela (nem produto, nem
+#   loja, nem janela). O recorte vem declarado em `scope.label`/`recut_rule`.
+#
+# ORDEM -- `created_at DESC, id DESC`: chave TOTAL (id é PK), então não existe
+#   empate e a paginação não pula nem repete linha. `limit` + cursor keyset na
+#   mesma tupla; `has_more`/`next_cursor` como em GET /price_refs.
+
+ALERT_DEFAULT_LIMIT = 50
+ALERT_MAX_LIMIT = 200
+ALERT_THRESHOLD_PCT = Decimal("10")
+
+ALERT_THRESHOLD_RULE = (
+    "P06 = A: o alerta nasce quando |variacao| >= 10% INCLUSIVO; esta rota nao "
+    "recalcula o limiar nem classifica o movimento -- publica `var_pct` exato, "
+    "como gravado no alerta (2 casas decimais, sem float)"
+)
+
+ALERT_RECUT_RULE = (
+    "P08 = A: bloco com recorte proprio e rotulado -- apenas os alertas do "
+    "titular autenticado, sem herdar filtro de produto, loja, categoria ou "
+    "janela de outra tela"
+)
+
+ALERT_ORDERING = "created_at DESC, id DESC"
+
+ALERT_ORDERING_RULE = (
+    "mais recente primeiro: ORDER BY created_at DESC, id DESC -- chave total, "
+    "sem empate; o cursor repete a mesma tupla (created_at, id) na pagina "
+    "seguinte"
+)
+
+ALERT_STRUCTURE_MISSING_LABEL = (
+    "alerta sem observacao de preco vinculada: loja, preco, unidade e data nao "
+    "estao disponiveis (a referencia de preco nao existe mais); `message` e "
+    "texto livre e nao substitui esses campos"
+)
+
+ALERT_READ_RULE = (
+    "POST idempotente: marca `read = true` no alerta do titular e devolve o "
+    "alerta no mesmo formato da lista; `changed` diz se ESTA chamada virou o "
+    "valor. `delivered_at` nao muda -- entrega nao e leitura"
+)
+
+
+class PriceAlertItem(BaseModel):
+    """Um alerta com os dados estruturados que a tela precisa exibir."""
+
+    id: UUID
+    product_id: UUID
+    product_name: str
+    alert_type: Literal["PRICE_DROP", "PRICE_RISE", "BEST_PRICE"]
+    # Exato, Decimal no fio: -10.00 é -10.00 (P06), nunca -9.999999.
+    var_pct: Decimal
+    store_id: UUID | None = None
+    store_name: str | None = None
+    price: Decimal | None = None       # base_price, na base_unit abaixo
+    base_unit: Literal["UN", "G", "ML"] | None = None
+    observed_at: date | None = None    # data da observação de preço
+    price_ref_id: UUID | None = None
+    # OBSERVED = os quatro campos acima vieram da observação vinculada.
+    # PRICE_REF_MISSING = não há observação: os campos são nulos, por contrato.
+    structure_state: Literal["OBSERVED", "PRICE_REF_MISSING"]
+    read: bool
+    delivered_at: datetime | None = None
+    channel: Literal["in_app", "email"]
+    created_at: datetime
+    message: str | None = None         # exibição; nunca fonte de loja/preço
+
+
+class PriceAlertScope(BaseModel):
+    """O recorte do bloco de alertas, declarado no corpo (P08 = A)."""
+
+    label: str
+    recut_rule: str
+    ordering: Literal["created_at DESC, id DESC"]
+    ordering_rule: str
+    limit: int
+    returned: int                      # alertas nesta página
+    total: int                         # alertas no recorte (todas as páginas)
+    unread_total: int                  # sem leitura no recorte, não na página
+    has_more: bool
+    next_cursor: str | None = None
+    threshold_pct: Decimal             # P06: ±10 inclusivo
+    threshold_rule: str
+    structure_missing_label: str
+
+
+class PriceAlerts(BaseModel):
+    scope: PriceAlertScope
+    alerts: list[PriceAlertItem]
+
+
+class PriceAlertRead(BaseModel):
+    alert: PriceAlertItem
+    changed: bool                      # esta chamada virou o valor (idempotência)
+    read_rule: str
+
+
+# Projeção única, usada pela lista e pela marcação de leitura: as duas rotas
+# devolvem o MESMO formato de alerta -- um segundo SELECT com as mesmas colunas
+# escrito à mão divergiria na primeira alteração (precedente: PRICE_REF_COLUMNS).
+#
+# `pr.user_id = a.user_id` no LEFT JOIN é redundante com a RLS e com a FK, e é
+# de propósito: se uma referência de preço de outro titular aparecesse aqui por
+# qualquer motivo, o join não a empresta para este alerta.
+ALERT_COLUMNS = """
+        a.id, a.product_id, p.name AS product_name,
+        a.alert_type, a.var_pct, a.message, a.read, a.channel,
+        a.delivered_at, a.created_at, a.price_ref_id,
+        pr.store_id, s.name AS store_name,
+        pr.base_price, pr.base_unit, pr.ref_date AS observed_at
+"""
+
+ALERT_FROM = """
+      FROM price_alerts a
+      JOIN products p ON p.id = a.product_id
+      LEFT JOIN price_refs pr
+             ON pr.id = a.price_ref_id
+            AND pr.user_id = a.user_id
+      LEFT JOIN stores s ON s.id = pr.store_id
+"""
+
+
+def parse_alert_cursor(cursor: str) -> tuple[datetime, str]:
+    """Cursor keyset de alertas: `<created_at ISO-8601 com offset>,<uuid>`.
+
+    Exige offset explícito: um carimbo sem fuso seria interpretado no fuso do
+    servidor e andaria horas conforme a configuração -- 422 é melhor que uma
+    página silenciosamente errada.
+    """
+    try:
+        raw_at, raw_id = cursor.rsplit(",", 1)
+        created_at = datetime.fromisoformat(raw_at)
+        if created_at.tzinfo is None:
+            raise ValueError("cursor sem offset")
+        return created_at, str(uuid.UUID(raw_id))
+    except (AttributeError, TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Cursor Inválido")
+
+
+def _price_alert_item(row: dict[str, Any]) -> dict[str, Any]:
+    """Linha do banco -> alerta no fio. Nenhum campo vem de `message`."""
+    observed = row["base_price"] is not None
+    return {
+        "id": row["id"],
+        "product_id": row["product_id"],
+        "product_name": row["product_name"],
+        "alert_type": row["alert_type"],
+        "var_pct": row["var_pct"],
+        "store_id": row["store_id"] if observed else None,
+        "store_name": row["store_name"] if observed else None,
+        "price": row["base_price"] if observed else None,
+        "base_unit": row["base_unit"] if observed else None,
+        "observed_at": row["observed_at"] if observed else None,
+        "price_ref_id": row["price_ref_id"],
+        "structure_state": "OBSERVED" if observed else "PRICE_REF_MISSING",
+        "read": row["read"],
+        "delivered_at": row["delivered_at"],
+        "channel": row["channel"],
+        "created_at": row["created_at"],
+        "message": row["message"],
+    }
+
+
+def _price_alert_label(returned: int, total: int, limit: int, unread_total: int,
+                       has_more: bool) -> str:
+    """Rótulo do recorte (P08): o que está sendo listado e sob que ordem."""
+    page = f"{returned} de {total} alerta(s) nesta página (limite {limit}"
+    page += ", há mais" if has_more else ", fim da lista"
+    page += ")"
+    unread = (f"{unread_total} sem leitura" if unread_total
+              else "nenhum sem leitura")
+    return (f"alertas de preço — recorte próprio do titular: {page}; {unread}; "
+            f"mais recente primeiro")
+
+
+@app.get("/price-alerts", response_model=PriceAlerts)
+def list_price_alerts(
+    user_id: str = Depends(get_current_user_id),
+    limit: int = Query(ALERT_DEFAULT_LIMIT, ge=1, le=ALERT_MAX_LIMIT),
+    cursor: str | None = None,
+):
+    """Alertas do titular com loja, preço, unidade e data em campos.
+
+    Cada alerta traz `store_id`/`store_name`, `price`, `base_unit`,
+    `observed_at` e `var_pct` exato -- os quatro primeiros vindos da observação
+    de preço vinculada (`price_refs`), nunca de `message`. Alerta cuja
+    referência de preço não existe mais vem com esses campos nulos e
+    `structure_state = PRICE_REF_MISSING` (não desaparece da lista).
+
+    Ordem determinística `created_at DESC, id DESC` (chave total), com `limit`
+    (1..200, padrão 50) e cursor keyset opcional. `scope` declara o recorte
+    (P08), o limiar de ±10% inclusive (P06) e os totais do recorte inteiro.
+    """
+    cursor_at, cursor_id = parse_alert_cursor(cursor) if cursor else (None, None)
+
+    params: dict[str, Any] = {"user_id": user_id, "limit": limit + 1}
+    sql = "SELECT " + ALERT_COLUMNS + ALERT_FROM + " WHERE a.user_id = %(user_id)s"
+    if cursor:
+        sql += "\n   AND (a.created_at, a.id) < (%(cursor_at)s, %(cursor_id)s)"
+        params["cursor_at"] = cursor_at
+        params["cursor_id"] = cursor_id
+    sql += "\n ORDER BY a.created_at DESC, a.id DESC\n LIMIT %(limit)s"
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        # Totais do RECORTE (todas as páginas), separados da página: um badge
+        # de não lidos que só contasse a página mentiria a cada virada.
+        cur.execute(
+            "SELECT count(*)::int AS total,"
+            " count(*) FILTER (WHERE NOT read)::int AS unread_total"
+            " FROM price_alerts WHERE user_id = %s",
+            (user_id,),
+        )
+        totals = cast(dict[str, Any], cur.fetchone())
+        cur.execute(sql, params)
+        rows = cast(list[dict[str, Any]], cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    next_cursor = None
+    if has_more and page:
+        last = page[-1]
+        next_cursor = f"{last['created_at'].isoformat()},{last['id']}"
+
+    total = int(totals["total"]) if totals else 0
+    unread_total = int(totals["unread_total"]) if totals else 0
+
+    return {
+        "scope": {
+            "label": _price_alert_label(len(page), total, limit, unread_total,
+                                        has_more),
+            "recut_rule": ALERT_RECUT_RULE,
+            "ordering": ALERT_ORDERING,
+            "ordering_rule": ALERT_ORDERING_RULE,
+            "limit": limit,
+            "returned": len(page),
+            "total": total,
+            "unread_total": unread_total,
+            "has_more": has_more,
+            "next_cursor": next_cursor,
+            "threshold_pct": ALERT_THRESHOLD_PCT,
+            "threshold_rule": ALERT_THRESHOLD_RULE,
+            "structure_missing_label": ALERT_STRUCTURE_MISSING_LABEL,
+        },
+        "alerts": [_price_alert_item(row) for row in page],
+    }
+
+
+@app.post("/price-alerts/{alert_id}/read", response_model=PriceAlertRead)
+def mark_price_alert_read(alert_id: str, user_id: str = Depends(get_current_user_id)):
+    """Marca um alerta do titular como lido. Idempotente.
+
+    `404 {"detail": "Alerta não encontrado"}` cobre os dois casos que não se
+    distinguem de fora: alerta que não existe e alerta de outro titular (a RLS
+    e o `user_id` da consulta fazem a mesma coisa, em duas barreiras).
+
+    Chamar de novo com o alerta já lido devolve `200`, o mesmo alerta e
+    `changed = false`: nenhum efeito novo, nenhum erro. `delivered_at` não é
+    tocado -- entrega e leitura são fatos diferentes (db/023 §5.4).
+    """
+    try:
+        canonical_id = str(uuid.UUID(alert_id))
+    except (AttributeError, TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Alerta inválido")
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT " + ALERT_COLUMNS + ALERT_FROM +
+            " WHERE a.id = %s AND a.user_id = %s",
+            (canonical_id, user_id),
+        )
+        row = cast(dict[str, Any] | None, cur.fetchone())
+        if row is None:
+            raise HTTPException(status_code=404, detail="Alerta não encontrado")
+        was_read = bool(row["read"])
+        if not was_read:
+            # Uma coluna: `read`. Sem `delivered_at`, sem `updated_at` -- marcar
+            # leitura não reescreve o registro de entrega.
+            cur.execute(
+                "UPDATE price_alerts SET read = TRUE WHERE id = %s AND user_id = %s",
+                (canonical_id, user_id),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close()
+        conn.close()
+
+    item = _price_alert_item(row)
+    item["read"] = True
+    return {"alert": item, "changed": not was_read, "read_rule": ALERT_READ_RULE}
