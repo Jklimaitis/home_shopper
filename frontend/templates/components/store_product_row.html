@@ -1,0 +1,66 @@
+<div class="store-row store-product">
+  <div class="stack tw:gap-xs compare-row-meta">
+    <div class="store-row__name store-product__name">{{ row.name }}</div>
+    <p class="t-body-sm t-steel">
+      {% if row.brand %}{{ row.brand }} · {% endif %}
+      {% if row.category %}{{ row.category }} · {% endif %}
+      {% if row.base_unit %}unidade-base {{ row.base_unit }} ({{ row.unit_long }}){% else %}unidade-base não declarada{% endif %}
+    </p>
+    <p class="t-caption t-steel">{{ row.ref_date_text }}{% if row.samples_text %} · {{ row.samples_text }}{% endif %}</p>
+
+    {% if row.vs_mean.has_base %}
+      <dl class="store-vs" aria-label="Comparação com a média das outras lojas em {{ row.name }}">
+        <div class="store-vs__item">
+          <dt class="t-caption-bold">Lojas comparadas</dt>
+          <dd class="t-body-sm">{{ row.vs_mean.count }}</dd>
+        </div>
+        <div class="store-vs__item">
+          <dt class="t-caption-bold">Média das outras lojas</dt>
+          <dd class="t-body-sm">{% if row.vs_mean.mean %}{{ row.vs_mean.mean.full }}{% else %}média sem unidade declarada{% endif %}</dd>
+        </div>
+        <div class="store-vs__item">
+          <dt class="t-caption-bold">Observação mais recente do comparador</dt>
+          <dd class="t-body-sm">{{ row.vs_mean.latest_text }}</dd>
+        </div>
+        <div class="store-vs__item">
+          <dt class="t-caption-bold">Lojas comparadas (identificadores)</dt>
+          <dd class="t-body-sm store-vs__ids">
+            {% for name in row.vs_mean.store_names %}{{ name }}{% if not forloop.last %}; {% endif %}{% endfor %}
+            <details class="store-vs__details">
+              <summary class="t-caption">ver identificadores</summary>
+              <ul class="store-vs__id-list">
+                {% for store_id in row.vs_mean.store_ids %}
+                  <li class="t-caption store-vs__id">{{ store_id }}</li>
+                {% endfor %}
+              </ul>
+            </details>
+          </dd>
+        </div>
+      </dl>
+    {% else %}
+      <p class="t-body-sm store-vs__no-base">
+        <span class="badge badge--attention compare-badge">{{ row.vs_mean.no_base_label }}</span>
+        — a API não devolveu contador, média, data nem lojas comparadas para este produto.
+        {% if row.vs_mean.incomplete %}A resposta trouxe o bloco de comparação incompleto; nenhum número é exibido em vez de um valor inventado.{% endif %}
+      </p>
+    {% endif %}
+  </div>
+
+  <div class="store-row__side store-product__side">
+    {% if row.price %}
+      <span class="price-tag">{{ row.price.value }}<span class="price-tag__unit">{{ row.price.unit }}</span></span>
+    {% else %}
+      <span class="t-body-sm-bold t-steel">{{ row.price_missing_text }}</span>
+    {% endif %}
+
+    {% if row.vs_mean.has_base and row.vs_mean.position %}
+      <span class="badge compare-badge store-delta store-delta--{{ row.vs_mean.position.arrow }}">
+        {% if row.vs_mean.position.arrow == 'down' %}<svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14"></path><path d="M6 13l6 6 6-6"></path></svg>
+        {% elif row.vs_mean.position.arrow == 'up' %}<svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg>
+        {% else %}<svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"></path></svg>{% endif %}
+        {% if row.vs_mean.position.delta_text %}<span class="store-delta__value">{{ row.vs_mean.position.delta_text }}</span>{% endif %}
+        {{ row.vs_mean.position.label }}
+      </span>
+    {% endif %}
+  </div>
+</div>

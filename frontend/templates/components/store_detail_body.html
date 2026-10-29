@@ -1,0 +1,51 @@
+<section class="card-price-comparison stack store-result" aria-labelledby="store-title">
+  <div class="row row--between">
+    <div class="stack tw:gap-xs">
+      <h2 class="t-heading-md card__title store-title" id="store-title">{{ store.name }}</h2>
+      <p class="t-body-sm t-steel">
+        {% if store.trade_name %}nome fantasia {{ store.trade_name }} · {% endif %}
+        {% if store.cnpj %}CNPJ {{ store.cnpj }}{% else %}CNPJ não informado{% endif %}
+        {% if store.ibge_code %} · IBGE {{ store.ibge_code }}{% endif %}
+      </p>
+    </div>
+    <span class="badge badge--store compare-badge">{{ page.total_text }}</span>
+  </div>
+
+  {% include 'components/store_filters.html' %}
+
+  {% include 'components/store_recut.html' %}
+
+  {% if state == 'no_rows' %}
+    <section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="store-empty-title">
+      <h3 class="t-heading-sm" id="store-empty-title">
+        {% if filters.filtered %}Nenhum produto desta loja para este filtro{% else %}Esta loja ainda não tem produto com preço observado{% endif %}
+      </h3>
+      <p>
+        {% if filters.filtered %}
+          A API respondeu zero produtos para a busca e a categoria escolhidas. Nada é exibido em vez de um resultado aproximado.
+        {% else %}
+          Nenhuma observação de preço deste titular nesta loja. A lista fica vazia em vez de mostrar produto genérico, e os blocos de cobertura abaixo continuam com o recorte da loja inteira.
+        {% endif %}
+      </p>
+      {% if filters.filtered %}<a class="btn-secondary" href="{{ filters.clear_filters_url }}">Limpar filtro</a>{% endif %}
+    </section>
+  {% else %}
+    <ul class="store-lines">
+      {% for row in rows %}
+        <li class="store-lines__item">{% include 'components/store_product_row.html' with row=row %}</li>
+      {% endfor %}
+    </ul>
+
+    {% include 'components/store_pagination.html' %}
+  {% endif %}
+</section>
+
+{% include 'components/store_coverage.html' %}
+
+<section class="stack tw:gap-xs" aria-labelledby="store-legend-title">
+  <h2 class="t-heading-sm" id="store-legend-title">O que cada rótulo significa</h2>
+  <p class="t-body-sm t-steel">UN = por unidade · G = por grama · ML = por mililitro. Todo preço aparece com a unidade-base; valor sem unidade não é exibido.</p>
+  <p class="t-body-sm t-steel">"vs média" traz o número de lojas comparadas, a média, a data mais recente do comparador e os identificadores dessas lojas. Sem base comparável, o rótulo é o que a API declara — nunca um zero.</p>
+  <p class="t-body-sm t-steel">A posição contra a média é uma conta de exibição feita sobre dois números que a API entregou. Esta tela não elege "melhor preço" e não pondera a média.</p>
+  <p class="t-body-sm t-steel">Cobertura e notas fiscais têm recorte próprio (a loja inteira): filtrar ou paginar a lista não encolhe esses blocos.</p>
+</section>

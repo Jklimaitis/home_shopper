@@ -1,0 +1,72 @@
+/* Tela 3 — detalhe da loja: composição da lista de produtos, do bloco de
+   recorte e dos blocos de cobertura/fiscal.
+   Só tokens de design_system/tokens.css; nenhum valor visual novo. */
+
+.store-intro { max-width: 68ch; }          /* mesma medida de leitura de .section__note */
+
+/* Lista de produtos: <ul> sem marcador, um cartão por produto. */
+.store-lines { display: flex; flex-direction: column; gap: var(--space-base); padding: 0; margin: 0; list-style: none; }
+.store-lines__item { display: block; }
+
+/* O produto usa a linha de loja do DS (.store-row). Em telas estreitas o preço
+   desce para baixo do nome em vez de espremer a coluna de texto. */
+.store-product { align-items: flex-start; flex-wrap: wrap; }
+.store-product__side { flex-direction: column; align-items: flex-end; flex-wrap: wrap; }
+/* Nome de produto e de loja nunca são truncados: quebram em linhas. */
+.store-product__name { overflow-wrap: anywhere; }
+.store-title { overflow-wrap: anywhere; }
+.store-row--link { width: 100%; }
+.store-row--link:hover { text-decoration: none; background: var(--color-surface-soft); }
+
+/* Texto copiado verbatim da resposta (regra da janela, do comparador, da média
+   e dos recortes de cobertura): quebra em vez de estourar a largura. */
+.store-scope { overflow-wrap: anywhere; }
+
+/* Os quatro insumos de P04, um por linha, com rótulo próprio. */
+.store-vs { display: grid; gap: var(--space-xs); margin: 0; padding: 0; }
+.store-vs__item { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.store-vs__item dt { min-width: var(--space-xxxl); color: var(--color-steel); }
+.store-vs__item dd { margin: 0; }
+.store-vs__ids { overflow-wrap: anywhere; }
+.store-vs__details { margin-top: var(--space-xs); }
+.store-vs__details summary { cursor: pointer; color: var(--color-steel); }
+.store-vs__id-list { display: flex; flex-direction: column; gap: var(--space-xxs); margin: var(--space-xs) 0 0; padding-left: var(--space-lg); }
+.store-vs__id { overflow-wrap: anywhere; }
+
+/* Posição contra a média: a cor semântica fica na seta (decorativa) e o texto
+   vai em ink-deep sobre surface-soft — mesma composição AA da Tela 2
+   (.compare-badge), aqui só para variação. */
+.store-delta .icon { color: var(--color-steel); }
+.store-delta--down .icon { color: var(--color-price-drop); }
+.store-delta--up .icon { color: var(--color-price-rise); }
+.store-delta--flat .icon { color: var(--color-price-stable); }
+.store-delta__value { font-weight: 700; }
+
+/* Recorte declarado pelo servidor. */
+.store-recut__list { display: grid; gap: var(--space-sm); margin: 0; }
+.store-recut__item { display: flex; flex-direction: column; gap: var(--space-xxs); }
+.store-recut__item dd { margin: 0; color: var(--color-ink); }
+
+/* Filtro: o formulário reutiliza .card-stat/.search-pill/.btn-* do DS. */
+.store-filters .app-search__input { width: 100%; min-width: 0; }
+.store-categories { padding-bottom: 0; }
+.store-categories .filter-chip:hover { text-decoration: none; }
+
+/* Cobertura e notas fiscais: recorte próprio, com os números em cartões. */
+.store-coverage__grid { display: grid; grid-template-columns: 1fr; gap: var(--space-base); margin: 0; }
+.store-coverage__item { display: flex; flex-direction: column; gap: var(--space-xxs); }
+.store-coverage__item dd { margin: 0; }
+.store-fiscal { border-top: var(--space-xxs) solid var(--color-hairline-soft); padding-top: var(--space-base); }
+
+.store-pagination { flex-wrap: wrap; }
+
+/* Renderização em duas partes: o esqueleto sai de cena quando o resultado (ou o
+   estado de erro/vazio) chega, sem JavaScript. Navegador sem :has() mantém o
+   esqueleto visível acima do resultado — estado honesto, nunca página em branco. */
+.store-body:has(.store-result) .store-loading,
+.store-body:has(.store-error) .store-loading { display: none; }
+
+@media (min-width: 768px) {
+  .store-product__side { align-items: flex-end; }
+  .store-coverage__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

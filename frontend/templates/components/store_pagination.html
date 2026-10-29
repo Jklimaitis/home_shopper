@@ -1,0 +1,13 @@
+<nav class="row row--between store-pagination" aria-label="Paginação dos produtos desta loja">
+  <div class="row">
+    {% if page.prev_url %}
+      <a class="btn-secondary" href="{{ page.prev_url }}" rel="prev">Página anterior</a>
+    {% endif %}
+    {% if page.next_url %}
+      <a class="btn-secondary" href="{{ page.next_url }}" rel="next">Próxima página</a>
+    {% endif %}
+  </div>
+  <p class="t-body-sm t-steel">
+    Página {{ page.page_number }} · {{ page.range_text }} · <span class="t-body-sm-bold">{{ page.total_text }}</span>
+  </p>
+</nav>

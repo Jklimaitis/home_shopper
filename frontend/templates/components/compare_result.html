@@ -1,0 +1,44 @@
+<section class="card-price-comparison stack compare-result" aria-labelledby="compare-title">
+  <div class="row row--between">
+    <div class="stack tw:gap-xs">
+      <h2 class="t-heading-md card__title" id="compare-title">{{ product.name }}</h2>
+      <p class="t-body-sm t-steel">{% if product.brand %}{{ product.brand }} · {% endif %}unidade-base {{ product.base_unit }} ({{ product.unit_long }})</p>
+    </div>
+    <span class="badge badge--store">{{ scope.store_count }} lojas no recorte</span>
+  </div>
+
+  <p class="t-body-sm t-steel">{{ scope.summary }}</p>
+
+  <div class="stack tw:gap-xs" role="group" aria-labelledby="status-title">
+    <div class="row row--between">
+      <h3 class="t-heading-sm" id="status-title">{{ status_block.title }}</h3>
+      <span class="badge {{ status_block.badge_class }} compare-badge">{{ status_block.badge }}</span>
+    </div>
+    <p class="t-body-md">{{ status_block.message }}</p>
+    {% if status_block.winner %}
+      <p class="t-body-md"><span class="t-body-sm-bold">{{ status_block.winner_label }}:</span> {{ status_block.winner }}</p>
+    {% endif %}
+  </div>
+
+  <nav class="row compare-presets" aria-label="Janela de comparação">
+    {% for preset in presets %}
+      <a class="pill-tab{% if preset.active %} is-active{% endif %}" href="{{ preset.url }}"{% if preset.active %} aria-current="true"{% endif %}>{{ preset.label }}</a>
+    {% endfor %}
+  </nav>
+
+  <div class="compare-lines">
+    {% for line in lines %}{% include 'components/store_price_row.html' %}{% endfor %}
+  </div>
+
+  <p class="t-body-sm t-steel">Faixa de estabilidade: variação de até {{ stability_band }} (inclusive) contra a observação anterior conta como estável; acima disso a linha diz queda ou alta. O percentual exato aparece ao lado do rótulo.</p>
+</section>
+
+{% include 'components/store_filter.html' %}
+
+<section class="stack tw:gap-xs" aria-labelledby="legend-title">
+  <h2 class="t-heading-sm" id="legend-title">O que cada rótulo significa</h2>
+  <p class="t-body-sm t-steel">UN = por unidade · G = por grama · ML = por mililitro. Todo preço aparece com a unidade-base; nenhum valor aparece sem unidade.</p>
+  <p class="t-body-sm t-steel">"melhor preço" só aparece quando há duas ou mais lojas com observação na janela, e sai em todas as lojas empatadas. Com uma única loja o rótulo é "observação".</p>
+  <p class="t-body-sm t-steel">A comparação "vs média" é a média simples das outras lojas com observação na mesma janela, e vem sempre com o número de lojas e a data mais recente do comparador.</p>
+  <p class="t-body-sm t-steel">A janela termina na última observação do produto, nunca em "hoje": o servidor declara a âncora usada no topo deste bloco.</p>
+</section>

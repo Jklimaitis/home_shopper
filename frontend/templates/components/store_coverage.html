@@ -1,0 +1,78 @@
+{% if coverage.available %}
+<section class="card-stat stack store-coverage" aria-labelledby="coverage-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="coverage-title">Cobertura e notas fiscais desta loja</h2>
+    <span class="badge badge--store compare-badge">recorte próprio</span>
+  </div>
+  <p class="t-body-sm t-steel store-scope">{{ coverage.scope }}</p>
+  <p class="t-caption t-steel">Este bloco não herda a busca, a categoria nem a paginação da lista acima: os números são da loja inteira, e a API é quem declara o recorte.</p>
+
+  <dl class="store-coverage__grid">
+    <div class="store-coverage__item">
+      <dt class="t-caption-bold">Produtos com observação</dt>
+      <dd class="t-subtitle-lg t-ink-deep">{{ coverage.products }}</dd>
+    </div>
+    <div class="store-coverage__item">
+      <dt class="t-caption-bold">Observações de preço</dt>
+      <dd class="t-subtitle-lg t-ink-deep">{{ coverage.observations }}</dd>
+    </div>
+    <div class="store-coverage__item">
+      <dt class="t-caption-bold">Primeira observação</dt>
+      <dd class="t-body-md">{{ coverage.first_ref_text|default:"sem observação" }}</dd>
+    </div>
+    <div class="store-coverage__item">
+      <dt class="t-caption-bold">Última observação</dt>
+      <dd class="t-body-md">{{ coverage.last_ref_text|default:"sem observação" }}</dd>
+    </div>
+  </dl>
+
+  {% if coverage.fiscal %}
+    <section class="stack tw:gap-xs store-fiscal" aria-labelledby="fiscal-title">
+      <div class="row row--between">
+        <h3 class="t-heading-sm" id="fiscal-title">Notas fiscais consolidadas</h3>
+        <span class="badge badge--attention compare-badge">recorte próprio</span>
+      </div>
+      <p class="t-body-sm t-steel store-scope">{{ coverage.fiscal.scope }}</p>
+      <p class="t-caption t-steel">O total abaixo é o valor pago nas notas desta loja — não é preço por unidade e não deve ser comparado ao subconjunto filtrado da lista.</p>
+
+      <dl class="store-coverage__grid">
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Notas</dt>
+          <dd class="t-subtitle-lg t-ink-deep">{{ coverage.fiscal.notes }}</dd>
+        </div>
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Total pago</dt>
+          <dd class="t-subtitle-lg t-ink-deep">{{ coverage.fiscal.amount_paid_total|default:"—" }}</dd>
+        </div>
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Primeira compra</dt>
+          <dd class="t-body-md">{{ coverage.fiscal.first_purchase_text|default:"sem compra" }}</dd>
+        </div>
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Última compra</dt>
+          <dd class="t-body-md">{{ coverage.fiscal.last_purchase_text|default:"sem compra" }}</dd>
+        </div>
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Notas com chave de acesso</dt>
+          <dd class="t-subtitle-lg t-ink-deep">{{ coverage.fiscal.with_key }}</dd>
+          <dd class="t-caption t-steel">conferível na SEFAZ pela chave</dd>
+        </div>
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Notas sem chave de acesso</dt>
+          <dd class="t-subtitle-lg t-ink-deep">{{ coverage.fiscal.without_key }}</dd>
+          <dd class="t-caption t-steel">a nota existe, mas não é conferível pela chave</dd>
+        </div>
+        <div class="store-coverage__item">
+          <dt class="t-caption-bold">Linhas de item</dt>
+          <dd class="t-body-md">{{ coverage.fiscal.lines }}</dd>
+        </div>
+      </dl>
+    </section>
+  {% endif %}
+</section>
+{% else %}
+<section class="card-stat stack store-coverage" aria-labelledby="coverage-missing-title">
+  <h2 class="t-heading-sm" id="coverage-missing-title">Cobertura não informada nesta resposta</h2>
+  <p class="t-body-sm t-steel">A resposta da API não trouxe o bloco de cobertura. Nenhum número é exibido em vez de um total estimado.</p>
+</section>
+{% endif %}

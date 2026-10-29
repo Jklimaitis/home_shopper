@@ -1,0 +1,26 @@
+<form class="card-stat stack store-filters" method="get" action="{{ filters.form_action }}" aria-labelledby="store-filter-title">
+  <div class="row row--between">
+    <h3 class="t-heading-sm" id="store-filter-title">Filtrar os produtos desta loja</h3>
+    <span class="t-caption t-steel">a API filtra no servidor</span>
+  </div>
+  <input type="hidden" name="limit" value="{{ page.limit }}">
+  <label class="t-body-sm" for="store-filter-q">Buscar por nome do produto</label>
+  <div class="row">
+    <input class="search-pill app-search__input" id="store-filter-q" name="q" type="search" value="{{ filters.query }}" placeholder="Nome do produto">
+    {% if filters.category_id %}<input type="hidden" name="category_id" value="{{ filters.category_id }}">{% endif %}
+    <button class="btn-primary" type="submit">Filtrar</button>
+    {% if filters.filtered %}<a class="btn-ghost" href="{{ filters.clear_filters_url }}">Limpar filtro</a>{% endif %}
+  </div>
+  {% if filters.category_chips %}
+    <div class="stack tw:gap-xs">
+      <p class="t-body-sm-bold">Categoria</p>
+      <nav class="filter-bar store-categories" aria-label="Categoria dos produtos">
+        {% for chip in filters.category_chips %}
+          <a class="filter-chip{% if chip.active %} is-active{% endif %}" href="{{ chip.url }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.name }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+  {% else %}
+    <p class="t-caption t-steel">As categorias do catálogo não puderam ser lidas agora; o filtro por texto continua valendo.</p>
+  {% endif %}
+</form>

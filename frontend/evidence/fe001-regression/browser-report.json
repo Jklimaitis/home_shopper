@@ -1,0 +1,136 @@
+{
+  "checks": [
+    {
+      "width": 320,
+      "height": 812,
+      "path": "/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 320,
+      "height": 812,
+      "path": "/products/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 320,
+      "height": 812,
+      "path": "/stores/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 320,
+      "height": 812,
+      "path": "/review/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "path": "/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "path": "/products/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "path": "/stores/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "path": "/review/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "path": "/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "path": "/products/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "path": "/stores/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "path": "/review/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 1440,
+      "height": 1000,
+      "path": "/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 1440,
+      "height": 1000,
+      "path": "/products/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 1440,
+      "height": 1000,
+      "path": "/stores/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    },
+    {
+      "width": 1440,
+      "height": 1000,
+      "path": "/review/",
+      "status": 200,
+      "axe_violations": [],
+      "axe_incomplete": []
+    }
+  ],
+  "browser_errors": [],
+  "external_requests": [],
+  "keyboard_search": "passed at all four widths",
+  "no_javascript": "passed"
+}

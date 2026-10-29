@@ -1,0 +1,38 @@
+/* Tela 2 — composição da comparação e da busca.
+   Só tokens de design_system/tokens.css; nenhum valor visual novo. */
+.compare-intro { max-width: 68ch; }        /* mesma medida de leitura de .section__note */
+.compare-lines { display: flex; flex-direction: column; gap: var(--space-base); }
+.compare-row-meta { min-width: 0; }        /* o nome da loja quebra em várias linhas, nunca é truncado */
+.compare-presets .pill-tab { min-height: var(--space-xxxl); }
+.compare-presets .pill-tab:hover { text-decoration: none; }
+.compare-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.compare-option { cursor: pointer; }
+.compare-lines a.store-row:hover { text-decoration: none; background: var(--color-surface-soft); }
+.compare-lines a.store-row { width: 100%; }
+/* Nome de loja nunca é truncado: ele quebra em linhas, e a coluna de preço/badges
+   também quebra em vez de estourar a largura do cartão em telas estreitas. */
+.store-row__name { overflow-wrap: anywhere; }
+.store-row__side { flex-wrap: wrap; }
+.app-search__input { width: 100%; min-width: 0; font-family: var(--font-family-base); color: var(--color-ink); }
+.app-search__input::placeholder { color: var(--color-steel); opacity: 1; }
+/* Chips da Tela 2 (composição, não é valor novo):
+   o par texto branco sobre --color-price-drop/#31a24c mede 3,27:1 e sobre
+   --color-attention/#f2a918 mede 2,1:1 -- abaixo do mínimo AA de 4,5:1 para
+   texto pequeno, medido com axe-core 4.11. Aqui a forma do badge do DS é
+   mantida, o texto vai para --color-ink-deep sobre --color-surface-soft e a
+   cor semântica continua visível na seta (elemento decorativo). */
+.compare-badge {
+  background: var(--color-surface-soft);
+  color: var(--color-ink-deep);
+  box-shadow: inset 0 0 0 var(--space-xxs) var(--color-hairline-soft);
+}
+.compare-badge .icon { color: var(--color-steel); }
+.compare-badge--drop .icon { color: var(--color-price-drop); }
+.compare-badge--rise .icon { color: var(--color-price-rise); }
+.compare-badge--flat .icon { color: var(--color-price-stable); }
+/* A comparação é renderizada em duas partes: o esqueleto e, depois, o resultado.
+   Sem JavaScript, o esqueleto sai de cena quando o resultado chega -- o seletor
+   :has() olha o que já foi escrito no mesmo contêiner pelo próprio servidor.
+   Navegador sem :has() mantém o esqueleto visível acima do resultado. */
+.compare-body:has(.compare-result) .compare-loading,
+.compare-body:has(.compare-error) .compare-loading { display: none; }

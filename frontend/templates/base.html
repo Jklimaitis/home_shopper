@@ -1,28 +1,4 @@
-{% load static %}
-<!doctype html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="home_shopper — comparação de preços de supermercado. Estrutura inicial de interface, sem dados conectados.">
-  <title>{{ page.label }} · home_shopper</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="{% static 'design_system/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'design_system/design-system.css' %}">
-  <link rel="stylesheet" href="{% static 'frontend/shell.css' %}">
-  <link rel="stylesheet" href="{% static 'frontend/layout.css' %}">
-</head>
-<body>
-  <header class="nav-top app-header">
-    <a class="skip-link btn-primary" href="#main-content">Pular para o conteúdo</a>
-    {% include 'components/header.html' %}
-  </header>
-  <main id="main-content" class="container stack tw:gap-xxl" tabindex="-1">
-    {% include 'components/navigation.html' %}
+{% include 'components/document_head.html' %}
+{% include 'components/document_main_open.html' %}
     {% block content %}{% endblock %}
-  </main>
-  <footer class="container app-footer t-body-sm t-steel">
-    <p>home_shopper · Estrutura inicial de interface. Nenhum dado de compra conectado.</p>
-  </footer>
-</body>
-</html>
+{% include 'components/document_main_close.html' %}
