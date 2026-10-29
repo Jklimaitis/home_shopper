@@ -370,6 +370,16 @@ def list_price_refs(
 
 @app.get("/price_refs/product/{product_id}", response_model=PriceRefPage)
 def get_price_refs_by_product(product_id: str, user_id: str = Depends(get_current_user_id)):
+    """LEGADO -- leitura bruta, sem janela e sem recorte de lojas.
+
+    Devolve TODAS as referências de preço do produto para o titular, da mais
+    recente para a mais antiga, sem janela de tempo e sem recorte de lojas
+    elegíveis: nada aqui é filtrado pela tela. Não é o contrato da comparação --
+    esse é `GET /products/{product_id}/prices` (janela parametrizável, última
+    referência por loja, recorte explícito e nº de amostras). Mantida para não
+    quebrar consumidores existentes; **não usar como contrato novo**.
+    Ver `docs/api/2026-10-29-product-prices-contract.md` §6.
+    """
     conn = get_connection(user_id)
     cur = conn.cursor()
     try:
@@ -387,6 +397,286 @@ def get_price_refs_by_product(product_id: str, user_id: str = Depends(get_curren
         conn.close()
     
     return {"data": rows, "has_more": False}
+
+# ─── Preços por produto: a leitura da tela de comparação (G07/G08) ───────────
+#
+# A tela de comparação precisa da última referência de preço POR LOJA, numa
+# janela escolhida e dentro de um recorte de lojas elegíveis -- e precisa saber
+# quando um número não é comparável. A agregação já existe no banco: `db/016`
+# (decisão D10) criou `price_window()`, que devolve um par (produto, loja) por
+# janela ancorada numa data explícita, com nº de amostras, mínimo, máximo e
+# `coverage`. Esta rota NÃO reescreve min/max/média em SQL próprio: ela lê a
+# função e compõe a resposta. Duas verdades sobre a mesma janela é o defeito
+# que a D10 eliminou.
+#
+# Decisões de produto (DEC-HS-FRONTEND-20261029-01 r1), registradas no contrato
+# docs/api/2026-10-29-product-prices-contract.md:
+#
+#   P04 -- a média "vs média" é calculada NO SERVIDOR (a outra camada que a
+#          decisão permite). `comparator_mean_price` é a média SIMPLES das
+#          OUTRAS lojas frescas do recorte, na mesma base_unit e na mesma
+#          janela, com o nº de comparadores e a data da janela na resposta.
+#          Sem peso por recência e sem peso por nº de amostras: uma observação
+#          de ontem e uma de 29 dias atrás pesam igual.
+#   P07 -- a rota devolve o FATO (preço, loja, data, frescor, menor preço entre
+#          as lojas frescas do recorte) e o estado da comparação. Com UMA loja
+#          fresca o estado é SINGLE_STORE_OBSERVATION e `lowest_price` /
+#          `best_store_ids` vêm vazios: "melhor preço" com um só candidato é a
+#          ficção que a decisão proíbe. O rótulo exibido é da UI.
+#   P06 -- `vs_comparator_mean_pct` é a variação numérica exata; o limiar de
+#          ±10% é apresentação, então nenhuma classe (queda/alta/estável) sai
+#          daqui.
+#
+# Unidades (ADR-0003 §1): `base_unit` é por linha. Havendo mais de uma unidade
+# na janela -- de uma loja (`unit_count > 1`) ou entre lojas -- não há
+# comparação: o estado é MIXED_UNITS, o preço da linha ambígua não é exposto e
+# nenhuma média é calculada. G e ML nunca entram no mesmo cálculo.
+
+PRICE_WINDOW_DEFAULT_DAYS = 30
+# Teto = o maior preset da tela (7/30/90/180/365, decisão D10). Acima disso não
+# é janela de comparação, é histórico -- que o card não pede.
+PRICE_WINDOW_MAX_DAYS = 365
+
+
+class ProductPriceStore(BaseModel):
+    store_id: str
+    store_name: str
+    # Fresco = tem pelo menos UMA observação DENTRO da janela. O mesmo critério
+    # que a tela usa para dizer "esta loja está no páreo" (P07).
+    fresh: bool
+    coverage: Literal["OK", "INSUFFICIENT", "NO_OBSERVATIONS"]
+    base_unit: Literal["UN", "G", "ML"] | None = None
+    # > 1 significa janela com unidades misturadas: preço e unidade não são
+    # atribuíveis, então `price` vem nulo (ADR-0003 §1).
+    unit_count: int
+    price: float | None = None          # última referência dentro da janela
+    price_min: float | None = None
+    price_max: float | None = None
+    observed_at: date | None = None     # data da última referência (last_ref_date)
+    price_change_pct: float | None = None  # vs. observação anterior; NULL se < 2 amostras
+    samples: int                        # nº de amostras dentro da janela
+    # P04: média simples das OUTRAS lojas frescas do recorte (mesma unidade,
+    # mesma janela). Nulo quando não há outro comparador.
+    comparator_mean_price: float | None = None
+    comparator_store_count: int = 0
+    vs_comparator_mean_pct: float | None = None
+
+
+class ProductPriceScope(BaseModel):
+    window_days: int
+    freshness_days: int                 # o que "fresco" significa nesta resposta
+    as_of: date | None = None           # âncora da janela (nunca CURRENT_DATE)
+    store_mode: Literal["EXPLICIT", "ALL_WITH_OBSERVATIONS"]
+    store_ids: list[str]                # recorte resolvido, ecoado
+
+
+class ProductPriceComparison(BaseModel):
+    status: Literal["COMPARISON", "SINGLE_STORE_OBSERVATION", "NO_FRESH_STORE", "MIXED_UNITS"]
+    base_unit: Literal["UN", "G", "ML"] | None = None
+    fresh_store_count: int
+    lowest_price: float | None = None   # só com >= 2 lojas frescas (P07)
+    best_store_ids: list[str]           # empate => todos os ids no menor preço
+
+
+class ProductPrices(BaseModel):
+    product: Product
+    scope: ProductPriceScope
+    comparison: ProductPriceComparison
+    stores: list[ProductPriceStore]
+
+
+def _product_price_row(entry: dict[str, Any], raw: dict[str, Any] | None) -> dict[str, Any]:
+    """Uma linha por loja do recorte, inclusive as que não têm observação.
+
+    `raw` é a linha de `price_window()`; `None` significa loja do recorte sem
+    nenhuma observação do produto na janela -- ela continua aparecendo, com
+    `samples = 0` e `coverage = NO_OBSERVATIONS`, porque "não tenho preço desta
+    loja agora" é uma resposta que a tela precisa poder dizer.
+    """
+    if raw is None:
+        return {
+            "store_id": entry["store_id"], "store_name": entry["store_name"],
+            "fresh": False, "coverage": "NO_OBSERVATIONS", "base_unit": None,
+            "unit_count": 0, "price": None, "price_min": None, "price_max": None,
+            "observed_at": None, "price_change_pct": None, "samples": 0,
+            "comparator_mean_price": None, "comparator_store_count": 0,
+            "vs_comparator_mean_pct": None,
+        }
+    samples = int(raw["samples"] or 0)
+    unit_count = int(raw["unit_count"] or 0)
+    mixed = unit_count > 1
+    return {
+        "store_id": entry["store_id"], "store_name": entry["store_name"],
+        "fresh": samples >= 1,
+        "coverage": raw["coverage"],
+        # Unidades heterogêneas não são comparáveis nem atribuíveis: sem preço.
+        "base_unit": None if mixed else raw["base_unit"],
+        "unit_count": unit_count,
+        "price": None if mixed else raw["base_price"],
+        "price_min": None if mixed else raw["price_min"],
+        "price_max": None if mixed else raw["price_max"],
+        "observed_at": raw["ref_date"],
+        "price_change_pct": None if mixed else raw["price_change_pct"],
+        "samples": samples,
+        "comparator_mean_price": None, "comparator_store_count": 0,
+        "vs_comparator_mean_pct": None,
+    }
+
+
+@app.get("/products/{product_id}/prices", response_model=ProductPrices)
+def get_product_prices(
+    product_id: str,
+    user_id: str = Depends(get_current_user_id),
+    window_days: int = Query(PRICE_WINDOW_DEFAULT_DAYS, ge=1, le=PRICE_WINDOW_MAX_DAYS),
+    as_of: date | None = Query(None),
+    store_ids: list[str] | None = Query(None),
+):
+    """Preços do produto por loja, em unidade-base, com janela e recorte.
+
+    `window_days` é a janela em dias que TERMINA em `as_of`, inclusive nas duas
+    pontas (mesma definição de `price_window()`/db/016). `as_of` ausente = a
+    última observação deste produto para este titular: "os últimos 30 dias"
+    significam os 30 dias que terminam no último preço que temos, nunca os 30
+    dias que terminam hoje.
+
+    `store_ids` repetido (`?store_ids=a&store_ids=b`) é o recorte explícito:
+    só as lojas pedidas aparecem, inclusive as sem observação. Sem o parâmetro,
+    o recorte são as lojas com observação do produto -- e ele é sempre ecoado
+    em `scope`, para não existir recorte implícito.
+    """
+    # Recorte pedido: UUID válido, sem repetição, ordem preservada.
+    requested: list[str] = []
+    for raw_id in store_ids or []:
+        try:
+            canonical = str(uuid.UUID(raw_id))
+        except (AttributeError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="store_ids deve conter UUIDs válidos")
+        if canonical not in requested:
+            requested.append(canonical)
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        try:
+            cur.execute(
+                "SELECT id, name, brand, base_unit FROM products WHERE id = %s",
+                (product_id,),
+            )
+            product = cast(dict[str, Any] | None, cur.fetchone())
+        except psycopg2.errors.InvalidTextRepresentation:
+            raise HTTPException(status_code=404, detail="Produto não encontrado")
+        if product is None:
+            raise HTTPException(status_code=404, detail="Produto não encontrado")
+        # psycopg2 devolve UUID; o modelo publica string (o mesmo formato do
+        # resto da API). Sem esta normalização o response_model recusa a linha.
+        product = {**product, "id": str(product["id"])}
+        product_id = product["id"]
+
+        if as_of is None:
+            cur.execute(
+                "SELECT max(ref_date) AS as_of FROM price_refs"
+                " WHERE user_id = %s AND product_id = %s",
+                (user_id, product_id),
+            )
+            anchor = cast(dict[str, Any] | None, cur.fetchone())
+            as_of = anchor["as_of"] if anchor else None
+
+        if requested:
+            cur.execute("SELECT id, name FROM stores WHERE id = ANY(%s::uuid[])", (requested,))
+            names = {
+                str(row["id"]): row["name"]
+                for row in cast(list[dict[str, Any]], cur.fetchall())
+            }
+            if any(store_id not in names for store_id in requested):
+                raise HTTPException(status_code=404, detail="Loja não encontrada")
+            cut = [{"store_id": store_id, "store_name": names[store_id]} for store_id in requested]
+            store_mode = "EXPLICIT"
+        else:
+            # Recorte declarado: toda loja com observação DESTE produto para
+            # este titular, em qualquer data. A janela é aplicada depois.
+            cur.execute(
+                """
+                SELECT s.id, s.name
+                  FROM stores s
+                 WHERE EXISTS (
+                       SELECT 1 FROM price_refs pr
+                        WHERE pr.user_id = %s
+                          AND pr.product_id = %s
+                          AND pr.store_id = s.id
+                 )
+                 ORDER BY s.name
+                """,
+                (user_id, product_id),
+            )
+            cut = [{"store_id": str(row["id"]), "store_name": row["name"]}
+                   for row in cast(list[dict[str, Any]], cur.fetchall())]
+            store_mode = "ALL_WITH_OBSERVATIONS"
+
+        cur.execute(
+            """
+            SELECT w.store_id, w.base_unit, w.unit_count, w.ref_date, w.base_price,
+                   w.price_change_pct, w.samples, w.price_min, w.price_max, w.coverage
+              FROM price_window(%s::uuid, %s::integer, %s::date) AS w
+             WHERE w.product_id = %s::uuid
+            """,
+            (user_id, window_days, as_of, product_id),
+        )
+        window_rows = {str(row["store_id"]): row
+                       for row in cast(list[dict[str, Any]], cur.fetchall())}
+    finally:
+        cur.close()
+        conn.close()
+
+    rows = [_product_price_row(entry, window_rows.get(entry["store_id"])) for entry in cut]
+    fresh = [row for row in rows if row["fresh"]]
+
+    # Unidades heterogêneas: nada de média entre G e ML (ADR-0003 §1).
+    mixed_units = any(row["unit_count"] > 1 for row in fresh) or len(
+        {row["base_unit"] for row in fresh}
+    ) > 1
+
+    comparison: dict[str, Any] = {
+        "status": "NO_FRESH_STORE", "base_unit": None,
+        "fresh_store_count": len(fresh), "lowest_price": None, "best_store_ids": [],
+    }
+    if fresh and mixed_units:
+        comparison["status"] = "MIXED_UNITS"
+    elif len(fresh) == 1:
+        # P07: uma loja só é OBSERVAÇÃO. Expor "menor preço" aqui seria chamar
+        # de comparação o que não tem com o que comparar.
+        comparison.update(status="SINGLE_STORE_OBSERVATION", base_unit=fresh[0]["base_unit"])
+    elif len(fresh) > 1:
+        lowest = min(row["price"] for row in fresh)
+        comparison.update(
+            status="COMPARISON",
+            base_unit=fresh[0]["base_unit"],
+            lowest_price=float(lowest),
+            best_store_ids=[row["store_id"] for row in fresh if row["price"] == lowest],
+        )
+        # P04 no servidor: média SIMPLES das outras lojas frescas. Sem peso por
+        # recência e sem peso por número de amostras.
+        for row in fresh:
+            others = [other["price"] for other in fresh if other["store_id"] != row["store_id"]]
+            mean = sum(others, Decimal("0")) / len(others)
+            row["comparator_mean_price"] = float(mean)
+            row["comparator_store_count"] = len(others)
+            if mean != 0:
+                row["vs_comparator_mean_pct"] = float(
+                    round((Decimal(str(row["price"])) - mean) / mean * 100, 6)
+                )
+
+    return {
+        "product": product,
+        "scope": {
+            "window_days": window_days,
+            "freshness_days": window_days,
+            "as_of": as_of,
+            "store_mode": store_mode,
+            "store_ids": [entry["store_id"] for entry in cut],
+        },
+        "comparison": comparison,
+        "stores": rows,
+    }
 
 class LoginRequest(BaseModel):
     email: str
