@@ -1,0 +1,272 @@
+"""Cliente da API do home_shopper, do lado do servidor (fronteira do BFF).
+
+Nada daqui chega ao navegador: o navegador recebe apenas o HTML já renderizado.
+A URL da API e o token Bearer vivem em `config/settings.py`, lidos do ambiente
+do servidor, e nunca são interpolados em template, cookie ou resposta.
+
+Os erros são tipados porque cada um vira um estado diferente na tela:
+indisponibilidade (503), credencial recusada (401), recurso inexistente (404),
+pedido inválido (422), fora da autoridade do titular (403) e conflito de estado
+(409). Um erro genérico obrigaria a tela a adivinhar — e, na revisão, a
+diferença entre 403 (não é sua nota) e 409 (a nota não aceita mais decisão) é
+justamente o que a pessoa precisa ler.
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from django.conf import settings
+
+__all__ = [
+    "ApiConflict",
+    "ApiError",
+    "ApiForbidden",
+    "ApiInvalidRequest",
+    "ApiNotFound",
+    "ApiUnauthorized",
+    "ApiUnavailable",
+    "consolidate_receipt",
+    "decide_line",
+    "fetch_consolidation_preview",
+    "fetch_product_prices",
+    "fetch_receipt_lines",
+    "fetch_store_detail",
+    "list_categories",
+    "list_staging_receipts",
+    "list_stores",
+    "search_products",
+]
+
+
+class ApiError(Exception):
+    """Base dos erros da API. A mensagem é para log, nunca para a tela.
+
+    `detail` guarda o campo `detail` do corpo do erro quando a API manda um
+    (texto, ou objeto com `message`/`blockers`). A tela mostra esse conteúdo,
+    não uma paráfrase: a recusa do servidor chega como o servidor escreveu.
+    """
+
+    def __init__(self, message: str, *, detail: object = None) -> None:
+        super().__init__(message)
+        self.detail = detail
+
+
+class ApiUnavailable(ApiError):
+    """A API não respondeu, demorou além do limite ou devolveu 5xx."""
+
+
+class ApiUnauthorized(ApiError):
+    """A API recusou a credencial da sessão (401)."""
+
+
+class ApiForbidden(ApiError):
+    """A nota não está sob a autoridade do titular (403).
+
+    O corpo é opaco de propósito (contrato §2): o mesmo texto vale para "não
+    existe" e para "é de outro titular". A tela não tenta adivinhar qual é.
+    """
+
+
+class ApiNotFound(ApiError):
+    """O recurso pedido não existe (404)."""
+
+
+class ApiConflict(ApiError):
+    """O estado atual recusa a operação (409).
+
+    Na revisão é o mais informativo dos erros: linha já decidida, linha
+    descartada, nota fora da revisão, vínculo incoerente ou consolidação
+    bloqueada. `detail` traz `blockers` quando o servidor os manda.
+    """
+
+
+class ApiInvalidRequest(ApiError):
+    """A API recusou o payload (422)."""
+
+
+def _detail_of(raw: bytes) -> object:
+    """O campo `detail` do corpo de erro, quando o corpo é JSON."""
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return payload.get("detail") if isinstance(payload, dict) else None
+
+
+def _typed_error(status: int, path: str, detail: object = None) -> ApiError:
+    suffix = f" — {detail}" if isinstance(detail, str) and detail else ""
+    if status == 401:
+        return ApiUnauthorized(f"401 em {path}{suffix}", detail=detail)
+    if status == 403:
+        return ApiForbidden(f"403 em {path}{suffix}", detail=detail)
+    if status == 404:
+        return ApiNotFound(f"404 em {path}{suffix}", detail=detail)
+    if status == 409:
+        return ApiConflict(f"409 em {path}{suffix}", detail=detail)
+    if status == 422:
+        return ApiInvalidRequest(f"422 em {path}{suffix}", detail=detail)
+    return ApiUnavailable(f"{status} em {path}{suffix}", detail=detail)
+
+
+def _request(
+    method: str,
+    path: str,
+    *,
+    params: dict | None = None,
+    payload: dict | None = None,
+) -> object:
+    """Uma requisição à API. GET, PATCH e POST passam por aqui."""
+    url = f"{settings.API_BASE_URL}{path}"
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params, doseq=True)}"
+    headers = {"Accept": "application/json"}
+    body = None
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    token = settings.API_TOKEN
+    if token:
+        # O bearer existe só neste processo. Não é assinado, não vai ao cliente.
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=settings.API_TIMEOUT_SECONDS) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        detail = _detail_of(exc.read())
+        exc.close()
+        raise _typed_error(exc.code, path, detail) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ApiUnavailable(f"sem resposta de {path}: {type(exc).__name__}") from None
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ApiUnavailable(f"resposta não-JSON de {path}") from None
+
+
+def _get(path: str, params: dict | None = None) -> object:
+    return _request("GET", path, params=params)
+
+
+def search_products(query: str) -> list[dict]:
+    """`GET /products/search?q=` — descoberta por texto (sem filtro de categoria)."""
+    payload = _get("/products/search", {"q": query})
+    return payload if isinstance(payload, list) else []
+
+
+def list_stores() -> list[dict]:
+    """`GET /stores` — catálogo global, usado pelo recorte explícito de lojas."""
+    payload = _get("/stores")
+    return payload if isinstance(payload, list) else []
+
+
+def fetch_store_detail(
+    store_id: str,
+    *,
+    q: str | None = None,
+    category_id: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> dict:
+    """`GET /stores/{id}/products` — o contrato da Tela 3 (G10).
+
+    `q` e `category_id` filtram **só** a lista de produtos; os blocos `coverage`
+    e `coverage.fiscal` da resposta têm recorte próprio e não herdam estes
+    parâmetros (P08 = A).
+    """
+    params: dict[str, object] = {"limit": limit, "offset": offset}
+    if q:
+        params["q"] = q
+    if category_id:
+        params["category_id"] = category_id
+    payload = _get(f"/stores/{store_id}/products", params)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /stores/{id}/products")
+    return payload
+
+
+def list_categories() -> list[dict]:
+    """`GET /categories` — as categorias do catálogo, para o filtro da lista."""
+    payload = _get("/categories")
+    return payload if isinstance(payload, list) else []
+
+
+def fetch_product_prices(
+    product_id: str,
+    window_days: int,
+    store_ids: list[str] | None = None,
+    as_of: str | None = None,
+) -> dict:
+    """`GET /products/{id}/prices` — o contrato da Tela 2 (G07)."""
+    params: dict[str, object] = {"window_days": window_days}
+    if store_ids:
+        params["store_ids"] = list(store_ids)
+    if as_of:
+        params["as_of"] = as_of
+    payload = _get(f"/products/{product_id}/prices", params)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /products/{id}/prices")
+    return payload
+
+
+# ── Revisão de notas (Tela 4, contrato G13) ─────────────────────────────────
+# Leitura da fila e do detalhe, decisão por linha e consolidação da nota. A
+# ordem da fila NÃO é reordenada aqui: o `ORDER BY` é do servidor
+# (`abs(divergence_cents) DESC NULLS LAST, unmatched_lines DESC, issued_at DESC
+# NULLS LAST`) e a tela herda exatamente o que recebe.
+
+
+def list_staging_receipts() -> list[dict]:
+    """`GET /staging/receipts` — a fila de revisão deste titular, já ordenada."""
+    payload = _get("/staging/receipts")
+    return payload if isinstance(payload, list) else []
+
+
+def fetch_receipt_lines(receipt_id: str) -> dict:
+    """`GET /staging/receipts/{id}/lines` — `progress` + `lines` da nota."""
+    payload = _get(f"/staging/receipts/{receipt_id}/lines")
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /staging/receipts/{id}/lines")
+    return payload
+
+
+def fetch_consolidation_preview(receipt_id: str) -> dict:
+    """`GET /staging/receipts/{id}/consolidation` — resumo e bloqueios REAIS.
+
+    É a única fonte dos bloqueios (contrato §3.2): os mesmos que a consolidação
+    aplica. A tela não reimplementa `header_blockers`.
+    """
+    payload = _get(f"/staging/receipts/{receipt_id}/consolidation")
+    if not isinstance(payload, dict):
+        raise ApiUnavailable(
+            "resposta inesperada de /staging/receipts/{id}/consolidation"
+        )
+    return payload
+
+
+def decide_line(receipt_id: str, line_id: str, decision: dict) -> dict:
+    """`PATCH /staging/receipts/{id}/lines/{line_id}` — UMA decisão explícita.
+
+    O payload é discriminado por `decision` e vem pronto do formulário; o
+    cliente não completa campo nenhum por conta própria (nada de "as de
+    confiança", nada de decisão inferida). A resposta é o detalhe inteiro.
+    """
+    payload = _request(
+        "PATCH", f"/staging/receipts/{receipt_id}/lines/{line_id}", payload=decision
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da decisão de linha")
+    return payload
+
+
+def consolidate_receipt(receipt_id: str) -> dict:
+    """`POST /staging/receipts/{id}/consolidate` — etapa separada da decisão."""
+    payload = _request("POST", f"/staging/receipts/{receipt_id}/consolidate")
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da consolidação")
+    return payload

@@ -1,0 +1,334 @@
+/* ==========================================================================
+   Tela 4 — fila de revisão (staging)
+   Só tokens do design system: nenhuma cor, tipografia ou espaçamento solto.
+   Mobile-first: a coluna única é o padrão; o segundo lado só aparece a partir
+   do breakpoint de 768 pixels.
+
+   Duas exceções declaradas, ambas de acessibilidade e não de design:
+   * alvo de toque mínimo de 44 pixels (WCAG 2.5.5) = --space-xxxl + --space-xxs;
+   * anel de foco com a palavra-chave `medium` (não há token de largura de
+     contorno; o design system usa dois pixels) e o azul de foco do sistema.
+   ========================================================================== */
+
+.review-intro,
+.review-body,
+.review-confirmation,
+.review-banner,
+.review-loading,
+.review-error,
+.review-warning,
+.review-note,
+.review-form,
+.review-manual,
+.review-nomatch,
+.review-candidates,
+.review-blockers,
+.review-lines__item,
+.review-queue__item {
+  min-width: 0;
+}
+
+.review-back {
+  color: var(--color-primary);
+  font-weight: var(--type-body-sm-weight);
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+  display: inline-flex;
+  align-items: center;
+}
+
+.review-back:focus-visible {
+  outline: medium solid var(--color-fb-blue);
+  outline-offset: var(--space-xxs);
+}
+
+/* ---- rótulos de estado -------------------------------------------------
+   O design system tem `.badge--attention` e `.badge--success` preenchidos:
+   branco sobre o amarelo mede 2,01:1 e sobre o verde 3,28:1 — reprovam WCAG AA
+   para texto pequeno (medido com axe e com `tests/review_contrast.py`). A tela
+   usa as variantes CLARAS do próprio sistema com `--color-ink-deep` em cima
+   (16,4:1 a 17,7:1), e a cor nunca é o único sinal: o rótulo é textual.
+   ------------------------------------------------------------------------ */
+
+.review-state {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-xxs) var(--space-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-soft);
+  color: var(--color-ink-deep);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-button-weight);
+  line-height: var(--type-caption-lh);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.review-state--neutral {
+  background: var(--color-surface-soft);
+}
+
+.review-state--attention {
+  background: var(--color-attention-soft);
+}
+
+.review-state--warning {
+  background: var(--color-attention-soft);
+}
+
+.review-state--success {
+  background: var(--color-success-soft);
+}
+
+.review-state--critical {
+  background: var(--color-critical-soft);
+}
+
+/* ---- fila de notas ------------------------------------------------------ */
+
+.review-queue {
+  display: grid;
+  gap: var(--space-base);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-facts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-xs) var(--space-lg);
+  margin: 0;
+}
+
+.review-facts__item {
+  display: grid;
+  gap: var(--space-xxs);
+  min-width: 0;
+}
+
+.review-facts__item dt {
+  color: var(--color-steel);
+}
+
+.review-facts__item dd {
+  margin: 0;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.review-divergence {
+  color: var(--color-charcoal);
+}
+
+.review-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+}
+
+/* ---- um card por linha -------------------------------------------------- */
+
+.review-lines {
+  display: grid;
+  gap: var(--space-base);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-line {
+  border-left: var(--space-xxs) solid var(--color-attention);
+}
+
+.review-line--discarded {
+  border-left: var(--space-xxs) solid var(--color-hairline);
+  background: var(--color-surface-soft);
+}
+
+.review-line__badges {
+  flex-wrap: wrap;
+  gap: var(--space-xxs);
+}
+
+.review-line__raw {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.review-reason,
+.review-warning-text,
+.review-resolved-text,
+.review-note-raw,
+.review-form-error {
+  overflow-wrap: anywhere;
+}
+
+.review-warning-text {
+  color: var(--color-charcoal);
+  border-left: var(--space-xxs) solid var(--color-attention);
+  padding-left: var(--space-md);
+}
+
+.review-resolved-text {
+  color: var(--color-charcoal);
+  border-left: var(--space-xxs) solid var(--color-success);
+  padding-left: var(--space-md);
+}
+
+.review-form-error {
+  color: var(--color-critical);
+  border-left: var(--space-xxs) solid var(--color-critical);
+  padding-left: var(--space-md);
+}
+
+.review-note-raw {
+  font-family: var(--font-family-mono);
+  color: var(--color-charcoal);
+  background: var(--color-surface-soft);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm);
+  margin: 0;
+}
+
+.review-raw-note > summary,
+.review-manual > summary,
+.review-nomatch > summary {
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-primary);
+}
+
+.review-raw-note > summary:focus-visible,
+.review-manual > summary:focus-visible,
+.review-nomatch > summary:focus-visible {
+  outline: medium solid var(--color-fb-blue);
+  outline-offset: var(--space-xxs);
+}
+
+/* ---- formulário da decisão --------------------------------------------- */
+
+.review-form {
+  border-top: var(--space-xxs) solid var(--color-hairline-soft);
+  padding-top: var(--space-md);
+}
+
+.review-candidates {
+  border: var(--space-xxs) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  margin: 0;
+}
+
+.review-candidates legend {
+  padding: 0 var(--space-xxs);
+  color: var(--color-ink-deep);
+}
+
+.review-candidate {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+  padding: var(--space-xxs) 0;
+}
+
+.review-candidate__input {
+  width: var(--space-lg);
+  height: var(--space-lg);
+  margin: var(--space-md) 0 0 0;
+  accent-color: var(--color-primary);
+  flex: none;
+}
+
+.review-candidate__input:focus-visible {
+  outline: medium solid var(--color-fb-blue);
+  outline-offset: var(--space-xxs);
+}
+
+.review-candidate label {
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+}
+
+.review-textarea {
+  width: 100%;
+  font-family: var(--font-family-base);
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+}
+
+.review-actions {
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.review-action {
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+  min-width: calc(var(--space-xxxl) + var(--space-xxs));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.review-action[disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* ---- etapa de confirmação --------------------------------------------- */
+
+.review-blockers {
+  border-left: var(--space-xxs) solid var(--color-attention);
+  padding-left: var(--space-md);
+}
+
+.review-blockers__list {
+  display: grid;
+  gap: var(--space-xxs);
+  margin: 0;
+  padding-left: var(--space-base);
+}
+
+.review-blockers__list li {
+  overflow-wrap: anywhere;
+  color: var(--color-charcoal);
+}
+
+/* ---- avisos do resultado da escrita ----------------------------------- */
+
+.review-banner--success {
+  border-left: var(--space-xxs) solid var(--color-success);
+}
+
+.review-banner--conflict,
+.review-banner--invalid {
+  border-left: var(--space-xxs) solid var(--color-warning);
+}
+
+.review-banner--unauthorized,
+.review-banner--forbidden {
+  border-left: var(--space-xxs) solid var(--color-critical);
+}
+
+.review-banner--unavailable,
+.review-banner--not_found {
+  border-left: var(--space-xxs) solid var(--color-attention);
+}
+
+@media (min-width: 768px) {
+  .review-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .review-queue {
+    gap: var(--space-lg);
+  }
+
+  .review-actions {
+    flex-wrap: nowrap;
+  }
+}
+.review-break {
+  overflow-wrap: anywhere;
+}

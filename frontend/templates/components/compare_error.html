@@ -1,0 +1,12 @@
+<section class="card-stat stack compare-error" role="alert" aria-labelledby="error-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="error-title">{{ error.title }}</h2>
+    <span class="badge {{ error.badge_class }} compare-badge">{{ error.badge }}</span>
+  </div>
+  <p class="t-body-md">{{ error.message }}</p>
+  <p class="t-body-sm t-steel">{{ error.hint }}</p>
+  <div class="row">
+    <a class="btn-primary" href="{{ error.retry_url }}">{{ error.retry_label }}</a>
+    <a class="btn-ghost" href="{% url 'shell:compare_search' %}">Voltar à busca</a>
+  </div>
+</section>

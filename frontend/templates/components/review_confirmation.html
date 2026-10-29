@@ -1,0 +1,95 @@
+<section class="card-price-comparison stack review-confirmation" aria-labelledby="review-confirmation-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="review-confirmation-title">2. Confirmação da nota</h2>
+    {% if consolidation.available %}
+      <span class="review-state review-state--neutral">{{ consolidation.status }}</span>
+    {% endif %}
+  </div>
+
+  {% if not consolidation.available %}
+    <p class="t-body-md review-warning-text" role="status">{{ consolidation.error_text }}</p>
+    <p class="t-body-sm t-steel">{{ consolidation.reason_not_available }}</p>
+    <form class="review-form" method="post" action="{% url 'shell:review_consolidate' receipt_id %}">
+      {% csrf_token %}
+      <button class="btn-primary review-action" type="submit" disabled aria-disabled="true">
+        {{ consolidation.cta_label|default:"Consolidar itens aprovados" }}
+      </button>
+    </form>
+  {% else %}
+    <p class="t-body-sm t-steel review-break">
+      Resumo e bloqueios vêm da API (<span class="t-body-sm-bold">GET /staging/receipts/{id}/consolidation</span>):
+      a tela não reimplementa a regra de bloqueio. Sem este resumo, o CTA não é habilitado.
+    </p>
+
+    <dl class="review-facts">
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Linhas na nota</dt>
+        <dd class="t-body-sm">{{ consolidation.total_lines|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Aprovadas</dt>
+        <dd class="t-body-sm">{{ consolidation.confirmed_lines|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Devendo decisão</dt>
+        <dd class="t-body-sm">{{ consolidation.pending_lines|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">“Não é nenhum”</dt>
+        <dd class="t-body-sm">{{ consolidation.no_match_lines|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Já na camada confiável</dt>
+        <dd class="t-body-sm">{{ consolidation.consolidated_line_count|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Loja declarada</dt>
+        <dd class="t-body-sm">{% if consolidation.store_known %}sim{% else %}não — bloqueio do servidor{% endif %}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Data declarada</dt>
+        <dd class="t-body-sm">{{ consolidation.declared_date_text|default:"ausente na nota" }}</dd>
+      </div>
+      {% if consolidation.purchase_note_id %}
+        <div class="review-facts__item">
+          <dt class="t-caption-bold">Nota consolidada</dt>
+          <dd class="t-body-sm">{{ consolidation.purchase_note_id }}</dd>
+        </div>
+      {% endif %}
+    </dl>
+
+    <div class="review-blockers">
+      <h3 class="t-body-sm-bold">Bloqueios informados pelo servidor</h3>
+      {% if consolidation.blockers %}
+        <ul class="review-blockers__list">
+          {% for blocker in consolidation.blockers %}
+            <li class="t-body-sm">{{ blocker }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="t-body-sm">Nenhum bloqueio de cabeçalho: nada impede a consolidação do que está aprovado.</p>
+      {% endif %}
+    </div>
+
+    <p class="t-body-sm t-steel">{{ consolidation.complete_text }}</p>
+
+    {% if consolidation.can_consolidate %}
+      <form class="stack tw:gap-xs review-form" method="post" action="{% url 'shell:review_consolidate' receipt_id %}">
+        {% csrf_token %}
+        <button class="btn-primary review-action" type="submit">{{ consolidation.cta_label }}</button>
+        <p class="t-body-sm t-steel">
+          Entra só o que está aprovado. Linha pendente ou adiada fica em staging e a nota não é
+          apresentada como concluída.
+        </p>
+      </form>
+    {% else %}
+      <form class="review-form" method="post" action="{% url 'shell:review_consolidate' receipt_id %}">
+        {% csrf_token %}
+        <button class="btn-primary review-action" type="submit" disabled aria-disabled="true">
+          {{ consolidation.cta_label }}
+        </button>
+      </form>
+      <p class="t-body-sm review-warning-text" role="status">{{ consolidation.blocked_text }}</p>
+    {% endif %}
+  {% endif %}
+</section>

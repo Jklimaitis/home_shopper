@@ -1,0 +1,140 @@
+{% comment %}
+  Um card por linha. A ordem de leitura é a ordem da decisão: o que veio do cupom →
+  por que está pendente → candidatos → ações. Nada depende de cor: cada estado tem
+  rótulo textual próprio.
+{% endcomment %}
+<article class="card-stat stack tw:gap-xs review-line{% if line.discarded %} review-line--discarded{% endif %}" aria-labelledby="line-title-{{ line.id }}">
+  <div class="row row--between">
+    <h3 class="t-heading-sm card__title" id="line-title-{{ line.id }}">
+      Linha {{ line.line_no }}
+    </h3>
+    <div class="row review-line__badges">
+      <span class="review-state {{ line.state_class }}">{{ line.state_text }}</span>
+      <span class="badge badge--store">{{ line.match_source_text }}</span>
+    </div>
+  </div>
+
+  <p class="t-body-md t-ink-deep review-line__raw">{{ line.description_raw }}</p>
+
+  <dl class="review-facts">
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Unidade de venda</dt>
+      <dd class="t-body-sm">{{ line.sale_unit|default:"não declarada" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Quantidade</dt>
+      <dd class="t-body-sm">{{ line.quantity|default:"—" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Preço unitário</dt>
+      <dd class="t-body-sm">{% if line.unit_price %}{{ line.unit_price }}{% else %}—{% endif %}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Desconto da linha</dt>
+      <dd class="t-body-sm">{% if line.discount_line %}{{ line.discount_line }}{% else %}—{% endif %}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Total da linha</dt>
+      <dd class="t-body-sm t-body-sm-bold">{% if line.line_total %}{{ line.line_total }}{% else %}—{% endif %}</dd>
+    </div>
+    {% if line.store_code %}
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Código da loja</dt>
+        <dd class="t-body-sm">{{ line.store_code }}</dd>
+      </div>
+    {% endif %}
+  </dl>
+
+  <p class="t-body-sm review-reason">
+    <span class="t-caption-bold">Por que está pendente:</span> {{ line.reason.text }}
+  </p>
+
+  {% if line.has_link %}
+    <p class="t-body-sm t-steel">
+      Vínculo atual: produto {{ line.product_id }} · apresentação {{ line.presentation_id }}.
+    </p>
+  {% endif %}
+
+  {% if line.match_note %}
+    <details class="review-raw-note">
+      <summary class="t-body-sm">Texto de auditoria da linha (<span class="t-body-sm-bold">match_note</span>)</summary>
+      <p class="t-body-sm review-note-raw">{{ line.match_note }}</p>
+      {% if line.match_note_truncated %}
+        <p class="t-body-sm t-steel">Texto exibido até o limite de leitura da tela.</p>
+      {% endif %}
+    </details>
+  {% endif %}
+
+  {% if line.discarded %}
+    <p class="t-body-sm review-warning-text" role="status">{{ line.undecidable_text }}</p>
+  {% elif not line.decidable %}
+    <p class="t-body-sm review-resolved-text" role="status">{{ line.undecidable_text }}</p>
+  {% else %}
+    <form class="stack tw:gap-xs review-form" method="post" action="{% url 'shell:review_decide' receipt_id line.id %}"
+          aria-labelledby="line-title-{{ line.id }}">
+      {% csrf_token %}
+
+      {% if line.candidates %}
+        <fieldset class="review-candidates">
+          <legend class="t-body-sm-bold">Candidatos propostos pelo matcher ({{ line.candidate_count }})</legend>
+          <p class="t-body-sm t-steel">
+            A API não manda nome de produto no candidato — só o par de identificadores. A tela
+            mostra exatamente isso, sem inventar nome.
+          </p>
+          {% for candidate in line.candidates %}
+            <div class="review-candidate">
+              <input class="review-candidate__input" type="radio" name="candidate"
+                     id="cand-{{ line.id }}-{{ candidate.index }}"
+                     value="{{ candidate.product_id }}|{{ candidate.presentation_id }}">
+              <label class="t-body-sm" for="cand-{{ line.id }}-{{ candidate.index }}">
+                {{ candidate.label }}
+              </label>
+            </div>
+          {% endfor %}
+        </fieldset>
+      {% else %}
+        <p class="t-body-sm t-steel">
+          Sem candidato na resposta: escolha um par de identificadores ou registre outra decisão.
+        </p>
+      {% endif %}
+
+      <details class="review-manual">
+        <summary class="t-body-sm">Vincular com identificadores</summary>
+        <p class="t-body-sm t-steel">
+          Só o que já existe no catálogo: confirmar aqui não cria nem altera produto, apresentação ou
+          sinônimo.
+        </p>
+        <label class="t-body-sm" for="product-{{ line.id }}">Produto (UUID)</label>
+        <input class="text-input" id="product-{{ line.id }}" name="product_id" type="text"
+               autocomplete="off" spellcheck="false">
+        <label class="t-body-sm" for="presentation-{{ line.id }}">Apresentação (UUID)</label>
+        <input class="text-input" id="presentation-{{ line.id }}" name="presentation_id" type="text"
+               autocomplete="off" spellcheck="false">
+      </details>
+
+      <div class="row review-actions">
+        <button class="btn-primary review-action" type="submit" name="decision" value="CONFIRMED">
+          Confirmar seleção
+        </button>
+        <button class="btn-ghost review-action" type="submit" name="decision" value="SKIPPED">
+          Pular
+        </button>
+      </div>
+      <p class="t-body-sm t-steel">{{ line.skip_hint }}</p>
+
+      <details class="review-nomatch">
+        <summary class="t-body-sm">Não é nenhum…</summary>
+        <p class="t-body-sm t-steel">
+          É uma afirmação forte: o motivo é obrigatório e é o que separa “não é nenhum” de “nunca
+          revisada”. A linha sai da revisão e a API abre uma solicitação de catálogo (não publica nada).
+        </p>
+        <label class="t-body-sm" for="reason-{{ line.id }}">Motivo (obrigatório)</label>
+        <textarea class="text-input review-textarea" id="reason-{{ line.id }}" name="reason"
+                  rows="2" maxlength="1000"></textarea>
+        <button class="btn-secondary review-action" type="submit" name="decision" value="NO_MATCH">
+          Registrar “não é nenhum”
+        </button>
+      </details>
+    </form>
+  {% endif %}
+</article>

@@ -5,7 +5,7 @@
     <h1 class="t-heading-lg t-ink-deep">{{ page.title }}</h1>
     <p class="t-subtitle-md t-steel">{{ page.description }}</p>
   </div>
-  <p class="t-body-sm t-steel" id="search-help">A busca ainda não está conectada à API. Este formulário apenas abre a prévia de comparação.</p>
+  <p class="t-body-sm t-steel">A busca ainda não está conectada à API. Este formulário apenas abre a prévia de comparação.</p>
   {% if query %}
     <section class="card-stat stack tw:gap-xs" aria-labelledby="query-title">
       <h2 class="t-subtitle-lg" id="query-title">Busca solicitada: {{ query }}</h2>
@@ -32,4 +32,10 @@
     </section>
   {% endif %}
   {% include 'components/placeholder.html' %}
+  {% if current_screen == 'products' %}
+    <div class="row">
+      <a class="btn-secondary" href="{% url 'shell:compare_search' %}">Abrir a comparação de preços</a>
+      <span class="t-caption t-steel">A comparação lê a API no servidor; esta prévia continua estática.</span>
+    </div>
+  {% endif %}
 {% endblock %}

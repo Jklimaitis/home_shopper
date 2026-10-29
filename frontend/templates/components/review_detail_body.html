@@ -1,0 +1,118 @@
+{% if banner %}{% include 'components/review_banner.html' %}{% endif %}
+
+{% if out_of_queue %}
+  <section class="card-stat stack review-warning" role="status" aria-labelledby="review-out-of-queue">
+    <h2 class="t-heading-sm" id="review-out-of-queue">Esta nota não está na fila de revisão</h2>
+    <p class="t-body-md">
+      O cabeçalho da nota vem da fila (<span class="t-body-sm-bold">GET /staging/receipts</span>), e
+      esta nota não aparece nela: a fila só traz notas em <span class="t-body-sm-bold">PENDING</span> ou
+      <span class="t-body-sm-bold">IN_REVIEW</span>. O detalhe continua visível para leitura, mas
+      <span class="t-body-sm-bold">nenhuma decisão é oferecida</span> — decidir aqui seria recusado pelo
+      servidor (409).
+    </p>
+    <a class="btn-secondary" href="{% url 'shell:review' %}">Voltar à fila</a>
+  </section>
+{% endif %}
+
+<section class="card-price-comparison stack review-note" aria-labelledby="review-note-title">
+  <div class="row row--between">
+    <div class="stack tw:gap-xs">
+      <h2 class="t-heading-md card__title" id="review-note-title">
+        {% if receipt %}{{ receipt.store_name }}{% else %}Nota sem cabeçalho na fila{% endif %}
+      </h2>
+      <p class="t-body-sm t-steel">
+        {% if receipt %}
+          Data declarada: {{ receipt.issued_text }} · total pago:
+          {% if receipt.amount_paid %}{{ receipt.amount_paid }}{% else %}não declarado{% endif %}
+          · soma das linhas:
+          {% if receipt.total_computed %}{{ receipt.total_computed }}{% else %}não calculada{% endif %}
+        {% else %}
+          Sem esta linha na fila, a tela não exibe loja, data nem totais: duplicar esses números
+          aqui criaria uma segunda fonte para a mesma grandeza.
+        {% endif %}
+      </p>
+    </div>
+    {% if receipt %}
+      <span class="review-state review-state--neutral">{{ receipt.status }}</span>
+    {% endif %}
+  </div>
+
+  {% if receipt %}
+    <p class="t-body-sm review-divergence">
+      <span class="t-caption-bold">Divergência declarada:</span> {{ receipt.divergence.text }}
+      · {{ receipt.lines_text }} · {{ receipt.to_review_text }}{% if receipt.skipped_text %} · {{ receipt.skipped_text }}{% endif %}
+    </p>
+  {% endif %}
+</section>
+
+<section class="stack tw:gap-xs" aria-labelledby="review-progress-title">
+  <h2 class="t-heading-sm" id="review-progress-title">Progresso da revisão (como a API devolveu)</h2>
+  <dl class="review-facts">
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Linhas na nota</dt>
+      <dd class="t-body-sm">{{ progress.total|default_if_none:"desconhecido" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Com decisão</dt>
+      <dd class="t-body-sm">{{ progress.resolved|default_if_none:"desconhecido" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Pendentes</dt>
+      <dd class="t-body-sm">{{ progress.pending|default_if_none:"desconhecido" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Adiadas (pular)</dt>
+      <dd class="t-body-sm">{{ progress.skipped|default_if_none:"desconhecido" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Devendo decisão</dt>
+      <dd class="t-body-sm">{{ progress.to_review_text|default_if_none:"desconhecido" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Descartadas</dt>
+      <dd class="t-body-sm">{{ progress.discarded|default_if_none:"desconhecido" }}</dd>
+    </div>
+    <div class="review-facts__item">
+      <dt class="t-caption-bold">Consolidadas</dt>
+      <dd class="t-body-sm">{{ progress.consolidated_text }}</dd>
+    </div>
+  </dl>
+  <p class="t-body-sm t-steel">
+    “Devendo decisão” é a soma que a API já calcula (<span class="t-body-sm-bold">pending + skipped</span>);
+    pular grava o adiamento e por isso a linha continua nessa conta. “Consolidadas” só aparece como
+    número quando a etapa de confirmação foi consultada.
+  </p>
+  {% if progress.discarded_text %}
+    <p class="t-body-sm t-steel">{{ progress.discarded_text }} — fora da revisão, distinta de pendente.</p>
+  {% endif %}
+</section>
+
+<section class="stack tw:gap-md" aria-labelledby="review-lines-title">
+  <h2 class="t-heading-sm" id="review-lines-title">1. Linhas da nota</h2>
+  <p class="t-body-sm t-steel">
+    Uma decisão por linha, sempre explícita: confirmar a seleção, “não é nenhum” com motivo, ou pular.
+    Não existe botão que decida várias linhas, nem por confiança.
+  </p>
+  {% if form_error %}
+    <p class="review-form-error t-body-sm" role="alert">{{ form_error }}</p>
+  {% endif %}
+  <ol class="review-lines">
+    {% for line in lines %}
+      <li class="review-lines__item">
+        {% include 'components/review_line_card.html' with line=line receipt_id=receipt_id %}
+      </li>
+    {% empty %}
+      <li class="t-body-md">Esta nota não tem linha nenhuma na resposta da API.</li>
+    {% endfor %}
+  </ol>
+</section>
+
+{% include 'components/review_confirmation.html' %}
+
+<section class="stack tw:gap-xs" aria-labelledby="review-legend-title">
+  <h2 class="t-heading-sm" id="review-legend-title">O que esta tela não faz</h2>
+  <p class="t-body-sm t-steel">Não cria produto, apresentação nem sinônimo no catálogo compartilhado: confirmar uma linha vincula o que já existe, e “não é nenhum” apenas abre uma solicitação.</p>
+  <p class="t-body-sm t-steel">Não descarta linha: <span class="t-body-sm-bold">discarded</span> não é estado de revisão.</p>
+  <p class="t-body-sm t-steel review-break">Não reimplementa a regra de bloqueio da consolidação: os bloqueios chegam de <span class="t-body-sm-bold">GET /staging/receipts/{id}/consolidation</span>.</p>
+  <p class="t-body-sm t-steel">Não promete nota concluída com linha pendente ou adiada: só entra o que está aprovado, e o resto fica em staging.</p>
+</section>

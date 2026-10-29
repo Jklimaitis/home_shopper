@@ -1,0 +1,277 @@
+{
+  "checks": [
+    {
+      "check": "fila renderiza 4 notas em revisão",
+      "ok": true,
+      "detail": "<!DOCTYPE html><html lang=\"pt-BR\"><head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <meta name=\"description\" content=\"home_shopper — comparação d"
+    },
+    {
+      "check": "nota sem loja aparece sem inventar loja",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nota sem linha nenhuma aparece",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "fila não traz nota fora de revisão (DONE fica de fora)",
+      "ok": true,
+      "detail": "['Supermercado Central', 'Mercado Bom Preço', 'loja não informada na nota', 'Mercearia da Esquina']"
+    },
+    {
+      "check": "ordem do servidor preservada (divergência desc primeiro)",
+      "ok": true,
+      "detail": "['Supermercado Central', 'Mercado Bom Preço', 'loja não informada na nota', 'Mercearia da Esquina']"
+    },
+    {
+      "check": "fila não mostra nota fora de revisão (DONE)",
+      "ok": true,
+      "detail": "nota DONE vazou para a fila"
+    },
+    {
+      "check": "nenhuma requisição do navegador para a API",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "nenhum <script> no documento",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nenhum style= inline no documento",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nenhuma URL da API no documento",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "fila mobile sem overflow horizontal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "axe sem violações (fila mobile)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "axe sem incompletos (fila mobile)",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "bloqueio de loja vem da API e é exibido",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "bloqueio de data vem da API e é exibido",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "CTA desabilitado por bloqueio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "consolidado desconhecido, nunca zero",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nota fora da fila avisa e não oferece decisão",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nota fora da fila não tem formulário de decisão",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nota sem linha mostra estado vazio honesto",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "detalhe lista as 5 linhas",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "linha descartada aparece distinta",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "linha adiada aparece distinta",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "detalhe: alvos de toque >= 44px",
+      "ok": true,
+      "detail": "9 visíveis, 0 pequenos: []"
+    },
+    {
+      "check": "pular devolve banner de decisão gravada",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "pular explica que a pendência continua",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "pular não reduz lines_to_review a zero",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "confirmar grava e nomeia a decisão",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "CTA habilitado depois da aprovação",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "detalhe mobile sem overflow horizontal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "axe sem violações (detalhe mobile)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "axe sem incompletos (detalhe mobile)",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "consolidação grava e não promete nota concluída com pendências",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "consolidação diz que nada foi criado no catálogo",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "divergência de total vira bloqueio exibido",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "mobile-320: fila sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "mobile-320: detalhe sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "mobile-320: axe sem violações",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "mobile-320: axe sem incompletos",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "mobile-390: fila sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "mobile-390: detalhe sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "mobile-390: axe sem violações",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "mobile-390: axe sem incompletos",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "tablet-768: fila sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "tablet-768: detalhe sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "tablet-768: axe sem violações",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "tablet-768: axe sem incompletos",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "desktop-1440: fila sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "desktop-1440: detalhe sem overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "desktop-1440: axe sem violações",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "desktop-1440: axe sem incompletos",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "primeiro Tab cai no atalho de conteúdo",
+      "ok": true,
+      "detail": "skip-link btn-primary"
+    },
+    {
+      "check": "nenhuma requisição do navegador para a API (sessão inteira)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "nenhum erro de console",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "failed": [],
+  "api_requests_from_browser": [],
+  "console_errors": []
+}

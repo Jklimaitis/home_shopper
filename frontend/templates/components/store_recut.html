@@ -1,0 +1,26 @@
+<div class="store-recut stack tw:gap-xs" role="group" aria-labelledby="store-recut-title">
+  <h3 class="t-heading-sm" id="store-recut-title">Recorte da comparação "vs média"</h3>
+  <p class="t-body-sm t-steel">Declarado pela própria resposta da API — a tela não reescreve a regra:</p>
+  <dl class="store-recut__list">
+    <div class="store-recut__item">
+      <dt class="t-caption-bold">Janela (dias)</dt>
+      <dd class="t-body-sm">{{ comparison.window_days }}</dd>
+    </div>
+    <div class="store-recut__item">
+      <dt class="t-caption-bold">Regra da janela</dt>
+      <dd class="t-body-sm store-scope">{{ comparison.window_rule }}</dd>
+    </div>
+    <div class="store-recut__item">
+      <dt class="t-caption-bold">Quem entra como comparador</dt>
+      <dd class="t-body-sm store-scope">{{ comparison.comparators_scope }}</dd>
+    </div>
+    <div class="store-recut__item">
+      <dt class="t-caption-bold">Regra da média</dt>
+      <dd class="t-body-sm store-scope">{{ comparison.mean_rule }}</dd>
+    </div>
+    <div class="store-recut__item">
+      <dt class="t-caption-bold">Rótulo de ausência de base</dt>
+      <dd class="t-body-sm">{{ comparison.no_base_label }}</dd>
+    </div>
+  </dl>
+</div>

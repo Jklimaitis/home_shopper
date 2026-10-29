@@ -9,10 +9,21 @@ from .views import SCREENS
 
 ROOT = Path(settings.BASE_DIR)
 
+# `/stores/` deixou de ser placeholder na TASK-FE-005 (lista de lojas lê a API no
+# servidor) e `/review/` deixou de ser na TASK-FE-006 (fila de revisão também é
+# BFF). Os testes dessas telas — inclusive os que dispensam a API — estão em
+# `shell/tests_store.py` e `shell/tests_review.py`; aqui ficam só as telas
+# estáticas do shell FE-001.
+INTEGRATED_SCREENS = {"stores", "review"}
+PLACEHOLDER_SCREENS = {
+    key: screen for key, screen in SCREENS.items() if key not in INTEGRATED_SCREENS
+}
+
+
 
 class ShellTests(SimpleTestCase):
     def test_all_screens_render_the_shared_shell_and_one_current_link(self):
-        for key, screen in SCREENS.items():
+        for key, screen in PLACEHOLDER_SCREENS.items():
             with self.subTest(screen=key):
                 response = self.client.get(reverse(f"shell:{key}"))
                 self.assertEqual(response.status_code, 200)
@@ -41,7 +52,7 @@ class ShellTests(SimpleTestCase):
         self.assertContains(response, "Nenhum produto ou preço foi carregado")
 
     def test_shell_is_read_only(self):
-        for key in SCREENS:
+        for key in PLACEHOLDER_SCREENS:
             with self.subTest(screen=key):
                 url = reverse(f"shell:{key}")
                 self.assertEqual(self.client.head(url).status_code, 200)
@@ -59,7 +70,13 @@ class ShellTests(SimpleTestCase):
     def test_css_uses_existing_tokens_without_visual_literals(self):
         tokens = (ROOT.parent / "design_system/tokens.css").read_text()
         defined = set(re.findall(r"(--[\w-]+)\s*:", tokens))
-        for relative in ["static/frontend/shell.css", "static/frontend/layout.css", "styles/layout.css"]:
+        for relative in [
+            "static/frontend/shell.css",
+            "static/frontend/store_detail.css",
+            "static/frontend/review.css",
+            "static/frontend/layout.css",
+            "styles/layout.css",
+        ]:
             with self.subTest(file=relative):
                 content = (ROOT / relative).read_text()
                 used = set(re.findall(r"var\((--[\w-]+)\)", content))
