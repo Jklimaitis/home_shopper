@@ -17,7 +17,7 @@
 #   * falha o gate se qualquer teste do shell falhar;
 #   * imprime a contagem executada;
 #   * "zero testes executados" e' FALHA, nao passe no vacuo: a contagem tem de
-#     bater com o numero de `def test_` de `frontend/shell/tests.py`;
+#     bater com o numero de `def test_` de `frontend/shell/test*.py`;
 #   * `STATICFILES_DIRS` tem de resolver `design_system/tokens.css` e
 #     `design_system/design-system.css` NO RUNNER -- provado no log por
 #     `django.contrib.staticfiles.finders`, nao presumido.
@@ -132,10 +132,10 @@ cat "$LOG"
 titulo "contagem"
 rodados=$(grep -oE '^Ran [0-9]+ tests' "$LOG" | grep -oE '[0-9]+' | head -1 || true)
 rodados="${rodados:-0}"
-declarados=$(grep -c 'def test_' "$FRONTEND/$APP/tests.py" || true)
+declarados=$(cat "$FRONTEND/$APP"/test*.py 2>/dev/null | grep -c 'def test_' || true)
 declarados="${declarados:-0}"
 
-[ "$declarados" -gt 0 ] || erro "nenhum 'def test_' declarado em frontend/$APP/tests.py"
+[ "$declarados" -gt 0 ] || erro "nenhum 'def test_' declarado em frontend/$APP/test*.py"
 # A trava de vazio vem ANTES do `OK`: com zero testes o Django imprime
 # `NO TESTS RAN` e nunca `OK`, mas a mensagem que interessa ao revisor e'
 # esta -- "zero testes executados" e' falha explicita do gate.
