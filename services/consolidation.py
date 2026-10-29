@@ -12,6 +12,15 @@ card t_287a2cce proves on a disposable database:
     are the final arbiter of coherence: this module never invents a link
     or a reason, it only records what the human decided.
 
+    SKIPPED (deferral, decision D1) is the third decision and the only one
+    that is NOT a decision: db/008 keeps reviewed = FALSE so the line stays
+    owed a decision and reappears in the queue. It is written here -- and
+    not only read -- because D1 says "pular grava"; a skip that lives only
+    in the browser is not a deferral, it is a lost click. The link and the
+    match_note are left untouched on purpose: whatever the matcher proposed
+    (including its candidate list in match_note) is what the screen must
+    show again when the note is reopened.
+
 Decisions that govern this slice (registered on t_11fea91d, not
 reinterpreted here):
 
@@ -33,13 +42,18 @@ from typing import Optional
 
 import psycopg2.extensions
 
+from services.cursors import tuple_cursor
+
 # ----------------------------------------------------------------------------
 # The review path (piece 1)
 # ----------------------------------------------------------------------------
 
 DECISION_CONFIRMED = "CONFIRMED"
 DECISION_NO_MATCH = "NO_MATCH"
-_VALID_DECISIONS = (DECISION_CONFIRMED, DECISION_NO_MATCH)
+# db/008: SKIPPED is a persisted state (deferral, D1) -- "pular grava". It is
+# not a decision: reviewed stays FALSE and the line keeps owing one.
+DECISION_SKIPPED = "SKIPPED"
+_VALID_DECISIONS = (DECISION_CONFIRMED, DECISION_NO_MATCH, DECISION_SKIPPED)
 # db/008 semantics: PENDING and SKIPPED carry no decision; CONFIRMED and
 # NO_MATCH are decisions and cannot be applied twice.
 _DECIDED_STATES = (DECISION_CONFIRMED, DECISION_NO_MATCH)
@@ -64,10 +78,17 @@ def apply_review_decision(
     NO_MATCH   the line is cleared (product_id / presentation_id NULL) and
                match_note carries the reason -- db/008's
                ck_staging_lines_no_match refuses the state without one.
+    SKIPPED    the line is deferred (D1). Nothing else changes: reviewed
+               stays FALSE (the line is still owed a decision and stays in
+               `lines_to_review`), and both the link and match_note are kept
+               so the candidates the matcher proposed survive the deferral.
+               Repeating a skip converges instead of failing -- a retry of a
+               request whose answer was lost must not be an error.
 
     Returns the registered decision as a dict.
 
-    Raises ValueError for an invalid decision, an unknown line, a line
+    Raises ValueError for an invalid decision, an unknown line, a
+    discarded line (out of the review by definition, db/008), a line
     that already carries a decision, or a decision that contradicts its
     own payload. A database constraint violation (IntegrityError)
     propagates: coherence is enforced by the schema, not by this module.
@@ -77,11 +98,11 @@ def apply_review_decision(
             f"unknown review decision {decision!r}; expected one of {_VALID_DECISIONS}"
         )
 
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         cur.execute(
             """
             SELECT id, review_state, product_id, presentation_id,
-                   match_source, match_note
+                   match_source, match_note, discarded
               FROM staging_lines
              WHERE id = %s
                FOR UPDATE
@@ -92,14 +113,38 @@ def apply_review_decision(
         if row is None:
             raise ValueError(f"staging line {line_id} not found")
 
-        _, state, had_product, had_presentation, match_source, old_note = row
+        (_, state, had_product, had_presentation, match_source, old_note,
+         discarded) = row
+        if discarded:
+            # `discarded` is not a review state: the line is out of the review
+            # AND out of the receipt's computed total (db/008). Deciding it
+            # would be a decision about a line the review does not own.
+            raise ValueError(
+                f"staging line {line_id} is discarded and takes no review decision"
+            )
         if state in _DECIDED_STATES:
             raise ValueError(
                 f"staging line {line_id} already carries a decision ({state})"
             )
 
         catalog_request = None
-        if decision == DECISION_CONFIRMED:
+        if decision == DECISION_SKIPPED:
+            # D1 deferral: the state is written, nothing else is. reviewed
+            # stays FALSE (ck_staging_lines_review_state_reviewed), the link
+            # and match_note are untouched, so the line keeps owing a
+            # decision and the candidates survive for the next visit.
+            cur.execute(
+                """
+                UPDATE staging_lines
+                   SET review_state = 'SKIPPED',
+                       reviewed     = FALSE
+                 WHERE id = %s
+                RETURNING review_state, reviewed, product_id, presentation_id,
+                          match_source, match_note
+                """,
+                (line_id,),
+            )
+        elif decision == DECISION_CONFIRMED:
             if product_id is None or presentation_id is None:
                 raise ValueError(
                     "CONFIRMED requires the full link: product_id and presentation_id"
@@ -210,7 +255,7 @@ def line_eligibility(
     The reason is None when eligible; otherwise it names the first failed
     check, in the order the business reads them.
     """
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         cur.execute(_ELIGIBILITY_SQL, (line_id,))
         row = cur.fetchone()
         if row is None:
@@ -274,7 +319,7 @@ def header_blockers(
 
     An identification doubt is NOT a blocker: it is a local pending item.
     """
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         cur.execute(
             """
             SELECT store_id, issued_at, total_gross, discount_total,
@@ -319,7 +364,7 @@ def get_receipt_progress(conn: psycopg2.extensions.connection, receipt_id: str) 
     a note with a consolidated batch is NEVER presented as complete while
     lines are still owed a decision (decision 1).
     """
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         cur.execute(
             """
             SELECT status, store_id, issued_at
@@ -426,7 +471,7 @@ def consolidate_receipt(
     # the first line was written must revert the whole lot (the lot is the
     # unit of consistency, not the line).
     with conn:
-        with conn.cursor() as cur:
+        with tuple_cursor(conn) as cur:
             cur.execute(
                 """
                 SELECT id FROM staging_lines

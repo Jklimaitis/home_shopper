@@ -3,19 +3,35 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from database import get_connection
 from datetime import date, datetime
-from typing import Literal, Any, cast
+from typing import Annotated, Literal, Any, Union, cast
+from uuid import UUID
 from auth import (
     verify_password, create_access_token, create_refresh_token,
     get_current_user_id, require_catalog_admin,
 )
 import json
+import sys
+from pathlib import Path
 import psycopg2
 import psycopg2.errors
 import uuid
 from decimal import Decimal
+
+# `services/` vive na raiz do repositório, mas a API roda com `api/` como
+# diretório de trabalho (unidade systemd: `uvicorn main:app`, PYTHONPATH=api).
+# A raiz entra no sys.path explicitamente para que a rota de escrita chame o
+# serviço de consolidação que já existe -- e não uma segunda cópia da regra.
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
+    apply_review_decision, consolidate_receipt, get_receipt_progress,
+    header_blockers,
+)
 
 app = FastAPI()
 
@@ -416,8 +432,9 @@ def login(data: LoginRequest):
 
 # ─── Staging: a fila de revisão do titular ───────────────────────────────────
 #
-# Duas rotas de leitura. Nenhuma escreve: decidir (confirmar, recusar, pular) e
-# consolidar são passos posteriores.
+# Duas rotas de leitura (fila e detalhe) e, adiante, as de escrita: decisão por
+# linha (confirmar / não é nenhum / pular) e consolidação da nota como etapa
+# separada (G13, decisão P09 = A).
 #
 # O escopo é do titular e vai no SQL como parâmetro -- não é filtro aplicado
 # depois de ler. Sem isso, um id de recibo alheio devolveria a fila de outra
@@ -536,12 +553,50 @@ def list_staging_receipts(user_id: str = Depends(get_current_user_id)):
         conn.close()
 
 
-@app.get("/staging/receipts/{receipt_id}/lines", response_model=StagingReceiptLines)
-def list_staging_lines(receipt_id: str, user_id: str = Depends(get_current_user_id)):
-    """Linhas de um recibo deste titular: estado de revisão e candidatos.
+def _receipt_of_owner(conn, receipt_id: str, user_id: str) -> dict | None:
+    """O recibo, se for deste titular; None em qualquer outro caso.
 
-    Confere primeiro se o recibo é deste titular e só então lê as linhas. Recibo
-    de outro titular devolve 404 -- e não 403, que confirmaria que ele existe.
+    "Qualquer outro caso" inclui id que nem UUID é e id de outro titular: a
+    consulta já é escopada pelo titular (`AND user_id = %s`), e sob RLS a
+    conexão da aplicação nem enxerga o recibo alheio. Quem decide o código
+    HTTP é a rota -- leitura responde 404, escrita responde 403 opaco.
+    """
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT id, user_id, status FROM staging_receipts WHERE id = %s AND user_id = %s",
+            (receipt_id, user_id),
+        )
+        return cast(dict[str, Any] | None, cur.fetchone())
+    except psycopg2.errors.InvalidTextRepresentation:
+        return None
+    finally:
+        cur.close()
+
+
+def _line_of_receipt(conn, receipt_id: str, line_id: str) -> dict | None:
+    """A linha, se pertencer a este recibo; None caso contrário."""
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """SELECT id, review_state, discarded FROM staging_lines
+                WHERE id = %s AND receipt_id = %s""",
+            (line_id, receipt_id),
+        )
+        return cast(dict[str, Any] | None, cur.fetchone())
+    except psycopg2.errors.InvalidTextRepresentation:
+        return None
+    finally:
+        cur.close()
+
+
+def _staging_detail(conn, receipt_id: str) -> dict:
+    """`{receipt_id, progress, lines}` de um recibo JÁ autorizado.
+
+    Uma conta só, usada pela leitura E pela resposta da escrita. Se a escrita
+    devolvesse um progresso calculado à parte, a tela teria dois números para
+    a mesma grandeza -- exatamente a divergência silenciosa que já apareceu
+    duas vezes na revisão desta rota.
 
     Cada contador do `progress` sai de UMA conta e tem no máximo um par na lista:
       `total`             = `total_lines`        (todas as linhas do recibo)
@@ -553,27 +608,13 @@ def list_staging_lines(receipt_id: str, user_id: str = Depends(get_current_user_
     Não existe aqui um "total em revisão": seria um segundo nome para
     `lines_to_review` com regra própria, e foi assim que a lista e o detalhe
     divergiram em duas revisões seguidas.
-
-    O cabeçalho do recibo (loja, totais, divergência) NÃO vem por esta rota: a tela
-    o pega na lista. Duplicar aqui seria criar uma segunda fonte para o mesmo
-    número. Se a tela precisar dele junto das linhas, isso é decisão de contrato a
-    tomar com a tela na frente, não por conta própria.
     """
-    conn = get_connection(user_id)
     cur = conn.cursor()
     try:
-        cur.execute("SELECT 1 FROM staging_receipts WHERE id = %s AND user_id = %s",
-                    (receipt_id, user_id))
-        if cur.fetchone() is None:
-            raise HTTPException(status_code=404, detail="Recibo não encontrado")
         cur.execute(STAGING_LINES_SQL, (receipt_id,))
         rows = cur.fetchall()
-    except psycopg2.errors.InvalidTextRepresentation:
-        # Id que nem UUID é: o mesmo 404, sem vazar o motivo.
-        raise HTTPException(status_code=404, detail="Recibo não encontrado")
     finally:
         cur.close()
-        conn.close()
 
     lines = [{**row, "match_note_parsed": _match_note_parsed(row.get("match_note"))} for row in rows]
     # A linha descartada sai da conta do progresso -- a MESMA regra que a view da
@@ -594,3 +635,277 @@ def list_staging_lines(receipt_id: str, user_id: str = Depends(get_current_user_
         "consolidated": None,
     }
     return {"receipt_id": receipt_id, "progress": progress, "lines": lines}
+
+
+@app.get("/staging/receipts/{receipt_id}/lines", response_model=StagingReceiptLines)
+def list_staging_lines(receipt_id: str, user_id: str = Depends(get_current_user_id)):
+    """Linhas de um recibo deste titular: estado de revisão e candidatos.
+
+    Confere primeiro se o recibo é deste titular e só então lê as linhas. Recibo
+    de outro titular devolve 404 -- e não 403, que confirmaria que ele existe.
+    (A rota de escrita usa 403 com corpo opaco: ver a nota da seção de escrita.)
+
+    O cabeçalho do recibo (loja, totais, divergência) NÃO vem por esta rota: a tela
+    o pega na lista. Duplicar aqui seria criar uma segunda fonte para o mesmo
+    número. Se a tela precisar dele junto das linhas, isso é decisão de contrato a
+    tomar com a tela na frente, não por conta própria.
+    """
+    conn = get_connection(user_id)
+    try:
+        if _receipt_of_owner(conn, receipt_id, user_id) is None:
+            raise HTTPException(status_code=404, detail="Recibo não encontrado")
+        return _staging_detail(conn, receipt_id)
+    finally:
+        conn.close()
+
+
+# ─── Staging: escrita da revisão (G13 / P09 = A) ─────────────────────────────
+#
+# Três decisões explícitas por linha -- confirmar, "não é nenhum", pular -- e a
+# consolidação da nota como ETAPA SEPARADA. Nenhuma rota aqui decide "as de
+# confiança" (não existe ação em massa), nenhuma descarta linha por conta
+# própria, e nenhuma escreve no catálogo global (D3 / §13.9): a confirmação
+# vincula a linha a um produto/apresentação que JÁ existem, e o "não é nenhum"
+# abre uma solicitação (status OPEN) que só um aprovador publica.
+#
+# ERROS, e por que são distintos
+#   401  sem token / token inválido (dependência de autenticação).
+#   403  a nota não está sob a autoridade do titular: NÃO EXISTE **ou** é de
+#        outro titular, com o MESMO corpo nos dois casos. A classe é a
+#        autorização porque a operação é escrita, e o corpo opaco é o que
+#        impede a rota de responder "esse id existe?" a quem tem token válido.
+#        (A leitura responde 404 pelo mesmo motivo: esconder a existência.)
+#   404  a linha não existe ou não pertence a esta nota. Só é alcançável com a
+#        nota já autorizada, então não revela nada de terceiro.
+#   409  conflito de estado: linha já decidida, linha descartada, nota fora da
+#        revisão, vínculo produto/apresentação incoerente, consolidação
+#        bloqueada ou sem nenhuma linha aprovada.
+#   422  payload inválido (decisão desconhecida, confirmação sem o par de ids,
+#        "não é nenhum" sem motivo).
+#
+# TRANSAÇÃO: cada escrita acontece dentro de `with conn:`. Uma falha no meio do
+# lote reverte TUDO -- nunca sobra linha decidida pela metade nem nota criada
+# sem as linhas.
+
+# As três decisões, discriminadas por `decision`: o payload diz QUAL decisão é,
+# e não há caminho em que uma decisão "padrão" seja inferida. Os ids do vínculo
+# são UUIDs validados aqui -- candidato do matcher não tem schema rico
+# garantido, mas o id escolhido pela pessoa tem de ser um id.
+class LineDecisionConfirmed(BaseModel):
+    decision: Literal["CONFIRMED"]
+    product_id: UUID
+    presentation_id: UUID
+
+
+class LineDecisionNoMatch(BaseModel):
+    decision: Literal["NO_MATCH"]
+    # db/008 (ck_staging_lines_no_match) exige motivo não vazio: sem ele o
+    # "não é nenhum" seria indistinguível de "nunca revisada".
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class LineDecisionSkipped(BaseModel):
+    decision: Literal["SKIPPED"]
+
+
+LineDecision = Annotated[
+    Union[LineDecisionConfirmed, LineDecisionNoMatch, LineDecisionSkipped],
+    Field(discriminator="decision"),
+]
+
+
+class StagingConsolidation(BaseModel):
+    receipt_id: str
+    written: bool
+    status: str
+    blockers: list[str]
+    purchase_note_id: str | None = None
+    consolidated_lines: int
+    pending_lines: int
+    complete: bool
+
+
+class StagingConsolidationPreview(BaseModel):
+    """O que a etapa de confirmação mostra ANTES do CTA (R10)."""
+
+    receipt_id: str
+    status: str
+    store_known: bool
+    declared_date: date | None = None
+    total_lines: int
+    confirmed_lines: int
+    pending_lines: int
+    no_match_lines: int
+    consolidated_line_count: int
+    purchase_note_id: str | None = None
+    # Bloqueios REAIS, os mesmos que a consolidação aplica: `header_blockers`
+    # do serviço. Reimplementá-los na tela daria duas verdades para a mesma
+    # regra -- e a tela diria "pode consolidar" quando o servidor recusa.
+    blockers: list[str]
+    complete: bool
+    incomplete: bool
+
+
+# Estados de recibo em que ainda se decide linha (consolidation_status, db/001).
+# DONE e DISCARDED estão fora da revisão: a linha não recebe decisão nova.
+_RECEIPT_STATUSES_IN_REVIEW = ("PENDING", "IN_REVIEW")
+
+_NOT_OWNER_DETAIL = "Nota não disponível para este titular"
+
+
+@app.patch("/staging/receipts/{receipt_id}/lines/{line_id}", response_model=StagingReceiptLines)
+def decide_staging_line(
+    receipt_id: str,
+    line_id: str,
+    decision: LineDecision,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Registra UMA decisão explícita numa linha e devolve o detalhe atualizado.
+
+    CONFIRMED  exige `product_id` + `presentation_id` (o par que já existe no
+               catálogo). Grava o vínculo, `reviewed=TRUE` e a procedência.
+    NO_MATCH   exige `reason`. Limpa o vínculo, grava o motivo e abre a
+               solicitação de catálogo (OPEN) -- não publica nada.
+    SKIPPED    adiamento (D1): grava o estado, `reviewed` continua FALSE e a
+               linha segue devendo decisão (`lines_to_review` não cai).
+
+    A resposta é o MESMO corpo do `GET .../lines`: a tela troca o estado que
+    tem pelo que o servidor devolve, sem recalcular contador nenhum. E o corpo
+    só é devolvido depois do commit -- resposta de sucesso significa gravação
+    persistida, não intenção.
+    """
+    conn = get_connection(user_id)
+    try:
+        receipt = _receipt_of_owner(conn, receipt_id, user_id)
+        if receipt is None:
+            raise HTTPException(status_code=403, detail=_NOT_OWNER_DETAIL)
+        if receipt["status"] not in _RECEIPT_STATUSES_IN_REVIEW:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Nota fora da revisão (status {receipt['status']}): não recebe decisão",
+            )
+
+        line = _line_of_receipt(conn, receipt_id, line_id)
+        if line is None:
+            raise HTTPException(status_code=404, detail="Linha não encontrada nesta nota")
+        # Recusas de estado são conferidas AQUI para que a mensagem seja a do
+        # domínio; o serviço continua sendo o árbitro final da coerência.
+        if line["discarded"]:
+            raise HTTPException(
+                status_code=409,
+                detail="Linha descartada não participa da revisão e não recebe decisão",
+            )
+        if line["review_state"] in ("CONFIRMED", "NO_MATCH"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Linha já decidida ({line['review_state']})",
+            )
+
+        try:
+            # Os ids chegam validados como UUID; o serviço/psycopg2 esperam
+            # texto (não há register_uuid() na conexão da API).
+            link = decision if isinstance(decision, LineDecisionConfirmed) else None
+            reason = decision.reason if isinstance(decision, LineDecisionNoMatch) else None
+            with conn:  # transação: grava tudo ou não grava nada
+                apply_review_decision(
+                    conn,
+                    line_id,
+                    decision.decision,
+                    product_id=str(link.product_id) if link else None,
+                    presentation_id=str(link.presentation_id) if link else None,
+                    match_note=reason,
+                    actor_user_id=user_id,
+                )
+        except ValueError:
+            # O pydantic já barrou payload inválido (422); o que o serviço
+            # recusa além disso é conflito com o estado da linha.
+            raise HTTPException(
+                status_code=409, detail="Decisão recusada pelo estado atual da linha"
+            )
+        except psycopg2.errors.ForeignKeyViolation:
+            raise HTTPException(
+                status_code=409,
+                detail="Vínculo inválido: produto/apresentação inexistente ou incoerentes",
+            )
+        except psycopg2.errors.IntegrityError:
+            raise HTTPException(
+                status_code=409, detail="Decisão recusada pelas regras de coerência da revisão"
+            )
+    finally:
+        conn.close()
+
+    # O commit encerra a transação e, com ela, a identidade local
+    # (`set_config('app.user_id', ..., true)`) da conexão de escrita. A
+    # releitura sai numa conexão nova, pelo mesmo contrato de api/database.py:
+    # reusar a primeira devolveria zero linhas sob RLS.
+    conn = get_connection(user_id)
+    try:
+        return _staging_detail(conn, receipt_id)
+    finally:
+        conn.close()
+
+
+@app.get("/staging/receipts/{receipt_id}/consolidation", response_model=StagingConsolidationPreview)
+def preview_staging_consolidation(receipt_id: str, user_id: str = Depends(get_current_user_id)):
+    """Resumo da etapa de confirmação: progresso, consolidado e bloqueios reais.
+
+    Leitura, e a única fonte dos bloqueios: são os mesmos que a consolidação
+    aplica (`header_blockers`). `consolidated_line_count` aqui é conhecido --
+    por isso esta rota pode dizer um número onde `GET .../lines` devolve
+    `consolidated = null` (lá o número ainda não foi consultado).
+    """
+    conn = get_connection(user_id)
+    try:
+        if _receipt_of_owner(conn, receipt_id, user_id) is None:
+            raise HTTPException(status_code=404, detail="Recibo não encontrado")
+        progress = get_receipt_progress(conn, receipt_id)
+        blockers = header_blockers(conn, receipt_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Recibo não encontrado")
+    finally:
+        conn.close()
+    return {**progress, "receipt_id": receipt_id, "blockers": blockers}
+
+
+@app.post("/staging/receipts/{receipt_id}/consolidate", response_model=StagingConsolidation)
+def consolidate_staging_receipt(receipt_id: str, user_id: str = Depends(get_current_user_id)):
+    """Consolida as linhas aprovadas desta nota na camada confiável.
+
+    Etapa separada da decisão (P09 = A): só o que está CONFIRMED entra; linha
+    PENDING ou SKIPPED fica em staging e a nota NÃO é apresentada como
+    concluída (decisão 1 de t_11fea91d). Repetir a consolidação é idempotente:
+    a nota é reaproveitada e as linhas já gravadas não duplicam (R11).
+
+    Nada é promovido ao catálogo global: `purchase_notes` e `line_items` são do
+    titular (D3 / §13.9).
+
+    409 com `blockers` quando a nota tem bloqueio de cabeçalho (loja/data
+    ausentes, divergência não explicada) ou quando não há nenhuma linha
+    aprovada -- os mesmos bloqueios que `GET .../consolidation` já mostrou.
+    """
+    conn = get_connection(user_id)
+    try:
+        if _receipt_of_owner(conn, receipt_id, user_id) is None:
+            raise HTTPException(status_code=403, detail=_NOT_OWNER_DETAIL)
+        try:
+            result = consolidate_receipt(conn, receipt_id, actor_user_id=user_id)
+        except ValueError:
+            raise HTTPException(status_code=403, detail=_NOT_OWNER_DETAIL)
+    finally:
+        conn.close()
+
+    if not result["written"]:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": (
+                    "Consolidação bloqueada" if result["blockers"]
+                    else "Nenhuma linha aprovada para consolidar"
+                ),
+                "blockers": result["blockers"],
+                "pending_lines": result["pending_lines"],
+                "status": result["status"],
+            },
+        )
+    return result
+
