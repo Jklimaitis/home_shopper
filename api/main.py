@@ -74,7 +74,8 @@ def parse_cursor(cursor: str) -> tuple[date,str]:
 
 # Model Pydantic - define a "base" do produto - Estou usando para validar e aprender
 class Product(BaseModel):
-    id: str
+    # Mesma correcao de tipo de `Store`: a coluna e UUID.
+    id: UUID
     name: str
     brand: str | None = None
     base_unit: str
@@ -247,16 +248,19 @@ def delete_product(product_id: str):
         conn.close()
 
 class Store(BaseModel):
-    id: str
+    # UUID, nao str: a coluna e UUID e o psycopg2 entrega `uuid.UUID`. Anotado
+    # como `str` o pydantic v2 RECUSA o valor (nao ha coerção UUID->str) e a
+    # rota respondia 500. No fio o formato nao muda: UUID serializa como string.
+    id: UUID
     name: str
     cnpj: str | None = None
     ibge_code: str | None = None
     trade_name: str | None = None
 
 class Category(BaseModel):
-    id: str
+    id: UUID
     name: str
-    parent_id: str | None = None
+    parent_id: UUID | None = None
 
 @app.get("/stores", response_model=list[Store])
 def list_stores():
@@ -281,10 +285,11 @@ def list_categories():
         conn.close()
 
 class PriceRef(BaseModel):
-    id: str
-    user_id: str
-    product_id: str
-    store_id: str
+    # Ids de coluna sao UUID (ver `Store`); o fio continua string.
+    id: UUID
+    user_id: UUID
+    product_id: UUID
+    store_id: UUID
     ref_date: date
     base_price: float
     base_unit: Literal["UN", "G", "ML"]
@@ -298,7 +303,7 @@ PRICE_REF_COLUMNS = """
 """
 
 class User(BaseModel):
-    id: str
+    id: UUID
 
 @app.get("/users", response_model=list[User])
 def list_users(user_id: str = Depends(get_current_user_id)):
@@ -909,3 +914,411 @@ def consolidate_staging_receipt(receipt_id: str, user_id: str = Depends(get_curr
         )
     return result
 
+
+# --- Detalhe da loja: produtos, preco e "vs media" (G10 / P04 = A, P08 = A) ---
+#
+# O que esta rota entrega e a LEITURA que a tela 3 (Store Detail) consome:
+# produtos de UMA loja com o preco praticado, a data da ultima referencia, o
+# contador de amostras -- e os INSUMOS do "vs media" de P04.
+#
+# O QUE E DECISAO DE PRODUTO AQUI (nao inventar de novo)
+#
+#   P04 = A: a media e a MEDIA ARITMETICA SIMPLES da ULTIMA referencia do MESMO
+#   produto/unidade nas OUTRAS lojas elegiveis, dentro de uma janela de 30 dias,
+#   exibindo o numero de comparadores e a data mais recente. Proibido ponderar
+#   por recencia, e proibido misturar produtos ou unidades heterogeneas.
+#
+#   P08 = A: os blocos fiscais/cobertura tem RECORTE PROPRIO e rotulado; eles
+#   NAO herdam os filtros (q, categoria, paginacao) aplicados a lista. Filtro e
+#   ferramenta de descoberta/comparacao, nao pode enviesar o painel de cobertura
+#   sem dizer que enviesou.
+#
+# COMO CADA TERMO DA P04 FOI LIDO (e por que)
+#
+#   "ultima referencia"          = uma linha por produto x loja: a observacao de
+#                                  price_refs com maior ref_date. Duas compras no
+#                                  mesmo dia ja sao uma linha (uk_..._date), e a
+#                                  media ponderada por quantidade e do BATCH
+#                                  (v_price_aggregation), nao desta rota.
+#
+#   "outras lojas elegiveis"     = lojas em que o PROPRIO titular tem observacao
+#                                  do mesmo produto e da mesma base_unit dentro
+#                                  da janela. Nao existe preco de terceiro para
+#                                  comparar: price_refs e do titular (e a policy
+#                                  price_refs_select_own garante o resto).
+#
+#   "janela de 30 dias"          = [ref_date - 29, ref_date], inclusiva nas duas
+#                                  pontas, ancorada na ultima referencia DESTA
+#                                  loja para o produto -- o mesmo intervalo que
+#                                  db/016 fixou para `price_window`. Ancorar na
+#                                  referencia que esta sendo exibida e o que
+#                                  mantem preco e media no MESMO momento; ancorar
+#                                  em current_date esvaziaria todo historico.
+#
+#   "mesma unidade"              = filtro explicito base_unit = base_unit da
+#                                  referencia exibida. Comparar G com ML nao da
+#                                  erro de tipo (os dois sao NUMERIC), da erro de
+#                                  milhar -- o mesmo motivo que levou o schema a
+#                                  nao ter KG/L.
+#
+#   "numero de comparadores"     = quantas LOJAS entraram na media, nao quantas
+#                                  linhas de price_refs. Uma loja entra uma vez
+#                                  so, com a sua referencia mais recente.
+#
+# SEM BASE COMPARAVEL -- NULL, NUNCA ZERO
+#
+#   Sem comparador, `comparators_count`, `comparators_mean`,
+#   `latest_comparator_date` e `comparator_store_ids` vem TODOS nulos, juntos, e
+#   a tela escreve o rotulo de P04 ("sem base comparavel"). Zero seria uma
+#   afirmacao diferente e falsa: "medi e deu zero" / "media de zero lojas".
+#   Mesma regra de db/016 para amostra insuficiente.
+#
+# O QUE ESTA ROTA NAO FAZ
+#
+#   * Nao elege "melhor preco" nem vencedor entre lojas (P07 e da tela de
+#     comparacao). Com UM comparador a media e o preco daquela loja; o campo
+#     `comparators_count` deixa a tela dizer "1 loja comparada" em vez de
+#     apresentar um numero solitario como media.
+#   * Nao calcula a posicao (acima/abaixo) nem percentual de desvio: entrega os
+#     insumos, e a media e calculada em UM lugar so (aqui, em SQL). Se a tela
+#     recalcular a media, passa a existir uma segunda verdade para o mesmo
+#     numero.
+#   * Nao aceita janela por parametro: mudar a janela e mudar a decisao de
+#     produto, nao um ajuste de tela.
+
+# A janela do "vs media" (P04 = A). Constante, nao parametro de consulta.
+COMPARISON_WINDOW_DAYS = 30
+
+COMPARISON_CONTRACT = {
+    "window_days": COMPARISON_WINDOW_DAYS,
+    "window_rule": (
+        "por produto: [ref_date - (window_days - 1), ref_date], inclusiva nas duas "
+        "pontas, ancorada na ultima referencia DESTA loja para o produto "
+        "(a mesma aritmetica de price_window/db-016)"
+    ),
+    "comparators_scope": (
+        "outras lojas em que o proprio titular tem observacao do MESMO produto e da "
+        "MESMA base_unit dentro da janela; uma referencia por loja (a mais recente); "
+        "a loja desta rota nunca entra como comparadora"
+    ),
+    "mean_rule": (
+        "media aritmetica simples das referencias dos comparadores; sem ponderacao "
+        "por recencia ou quantidade; nunca entre unidades diferentes"
+    ),
+    "no_base_label": "sem base comparável",
+}
+
+COVERAGE_SCOPE = (
+    "titular + esta loja; TODAS as observacoes de preco da loja. Recorte proprio: "
+    "nao herda q/category_id/limit/offset da lista"
+)
+
+FISCAL_SCOPE = (
+    "notas consolidadas do titular nesta loja (camada confiavel, purchase_notes e "
+    "line_items). Recorte proprio: independe dos filtros da lista e nao deve ser "
+    "comparado ao subconjunto filtrado"
+)
+
+
+class StoreComparisonContract(BaseModel):
+    """O recorte do "vs media" declarado na resposta, nao no README."""
+
+    window_days: int
+    window_rule: str
+    comparators_scope: str
+    mean_rule: str
+    no_base_label: str
+
+
+class StoreProductRow(BaseModel):
+    """Um produto desta loja, com o preco praticado e os insumos do "vs media"."""
+
+    product_id: UUID
+    name: str
+    brand: str | None = None
+    category: str | None = None
+    # Unidade base do preco. Preco nunca e exibido sem ela.
+    base_unit: Literal["UN", "G", "ML"]
+    # Observacao desta loja: preco na unidade base, data e amostras da janela.
+    price: Decimal
+    ref_date: date
+    samples: int
+    # Insumos do "vs media" (P04). Quando nao ha base comparavel, os QUATRO vem
+    # nulos juntos -- nunca zero, nunca lista vazia com contador 0.
+    comparators_count: int | None = None
+    comparators_mean: Decimal | None = None
+    latest_comparator_date: date | None = None
+    comparator_store_ids: list[UUID] | None = None
+
+
+class StoreProductPage(BaseModel):
+    limit: int
+    offset: int
+    # Produtos desta loja que casam com os filtros da lista (independente da pagina).
+    matched: int
+    returned: int
+    has_more: bool
+
+
+class StoreFiscalBlock(BaseModel):
+    """Cobertura fiscal da loja -- recorte proprio (P08), nao herda filtro."""
+
+    scope: str
+    notes: int
+    first_purchase_date: date | None = None
+    last_purchase_date: date | None = None
+    amount_paid_total: Decimal | None = None
+    # Nota com chave de acesso e nota identificada fiscalmente; sem chave, a nota
+    # existe mas nao e conferivel contra a SEFAZ. A contagem e a cobertura.
+    notes_with_access_key: int
+    notes_without_access_key: int
+    lines: int
+
+
+class StoreCoverageBlock(BaseModel):
+    """Cobertura de preco e fiscal da loja -- recorte proprio (P08)."""
+
+    scope: str
+    products: int
+    observations: int
+    first_ref_date: date | None = None
+    last_ref_date: date | None = None
+    fiscal: StoreFiscalBlock
+
+
+class StoreDetail(BaseModel):
+    store: Store
+    comparison: StoreComparisonContract
+    page: StoreProductPage
+    products: list[StoreProductRow]
+    coverage: StoreCoverageBlock
+
+
+STORE_HEADER_SQL = """
+    SELECT id, name, cnpj, ibge_code, trade_name
+      FROM stores
+     WHERE id = %(store_id)s::uuid
+"""
+
+# Uma consulta por pagina. As CTEs, na ordem em que a regra se le:
+#   latest       a ULTIMA referencia do titular nesta loja, por produto
+#   page         o recorte da lista (filtros de descoberta + paginacao), e o
+#                total filtrado via count(*) OVER () -- o total NAO conta so a pagina
+#   own_window   as amostras do par dentro da janela [ref_date-29, ref_date]
+#   comparators  a ultima referencia de CADA OUTRA loja dentro da mesma janela,
+#                exigindo mesma base_unit (DISTINCT ON por loja: uma por loja)
+#   comparator_agg  contador, media simples, data mais recente e o conjunto
+STORE_DETAIL_SQL = """
+    WITH latest AS (
+        SELECT DISTINCT ON (pr.product_id)
+               pr.product_id, pr.ref_date, pr.base_price, pr.base_unit
+          FROM price_refs pr
+         WHERE pr.user_id = %(user_id)s
+           AND pr.store_id = %(store_id)s::uuid
+         ORDER BY pr.product_id, pr.ref_date DESC
+    ),
+    page AS (
+        SELECT l.product_id, l.ref_date, l.base_price, l.base_unit,
+               p.name AS product_name, p.brand, c.name AS category_name,
+               count(*) OVER () AS total_matched
+          FROM latest l
+          JOIN products p ON p.id = l.product_id
+          LEFT JOIN categories c ON c.id = p.category_id
+         WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+           AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
+         ORDER BY p.name, l.product_id
+         LIMIT %(limit)s OFFSET %(offset)s
+    ),
+    own_window AS (
+        SELECT pg.product_id, count(*) AS samples
+          FROM page pg
+          JOIN price_refs w
+            ON w.user_id = %(user_id)s
+           AND w.product_id = pg.product_id
+           AND w.store_id = %(store_id)s::uuid
+           AND w.base_unit = pg.base_unit
+           AND w.ref_date BETWEEN pg.ref_date - (%(window_days)s - 1) AND pg.ref_date
+         GROUP BY pg.product_id
+    ),
+    comparators AS (
+        SELECT pg.product_id, other.store_id, other.ref_date, other.base_price
+          FROM page pg
+          JOIN LATERAL (
+              SELECT DISTINCT ON (o.store_id) o.store_id, o.ref_date, o.base_price
+                FROM price_refs o
+               WHERE o.user_id = %(user_id)s
+                 AND o.product_id = pg.product_id
+                 AND o.store_id <> %(store_id)s::uuid
+                 AND o.base_unit = pg.base_unit
+                 AND o.ref_date BETWEEN pg.ref_date - (%(window_days)s - 1) AND pg.ref_date
+               ORDER BY o.store_id, o.ref_date DESC
+          ) other ON TRUE
+    ),
+    comparator_agg AS (
+        SELECT product_id,
+               count(*)::int AS comparators_count,
+               round(avg(base_price), 8) AS comparators_mean,
+               max(ref_date) AS latest_comparator_date,
+               -- `store_id::text` de proposito: psycopg2 nao sabe ler `uuid[]`
+               -- (devolve o literal cru '{...}' como texto). O id sai do banco
+               -- como texto e o modelo valida de volta como UUID.
+               array_agg(store_id::text ORDER BY store_id) AS comparator_store_ids
+          FROM comparators
+         GROUP BY product_id
+    )
+    SELECT pg.product_id, pg.product_name, pg.brand, pg.category_name,
+           pg.base_price, pg.base_unit, pg.ref_date, pg.total_matched,
+           ow.samples,
+           ca.comparators_count, ca.comparators_mean,
+           ca.latest_comparator_date, ca.comparator_store_ids
+      FROM page pg
+      LEFT JOIN own_window ow ON ow.product_id = pg.product_id
+      LEFT JOIN comparator_agg ca ON ca.product_id = pg.product_id
+     ORDER BY pg.product_name, pg.product_id
+"""
+
+# Cobertura: recorte PROPRIO (P08). Nenhum parametro de filtro entra aqui de
+# proposito -- e o que faz o painel nao herdar o recorte da lista.
+STORE_COVERAGE_SQL = """
+    WITH obs AS (
+        SELECT count(*)::int                      AS observations,
+               count(DISTINCT pr.product_id)::int AS products,
+               min(pr.ref_date)                   AS first_ref_date,
+               max(pr.ref_date)                   AS last_ref_date
+          FROM price_refs pr
+         WHERE pr.user_id = %(user_id)s
+           AND pr.store_id = %(store_id)s::uuid
+    ),
+    notes AS (
+        SELECT count(*)::int                        AS notes,
+               min(pn.purchase_date)                AS first_purchase_date,
+               max(pn.purchase_date)                AS last_purchase_date,
+               sum(pn.amount_paid)                  AS amount_paid_total,
+               count(pn.access_key)::int            AS notes_with_access_key,
+               (count(*) - count(pn.access_key))::int AS notes_without_access_key
+          FROM purchase_notes pn
+         WHERE pn.user_id = %(user_id)s
+           AND pn.store_id = %(store_id)s::uuid
+    ),
+    lines AS (
+        SELECT count(*)::int AS lines
+          FROM line_items li
+          JOIN purchase_notes pn ON pn.id = li.note_id
+         WHERE pn.user_id = %(user_id)s
+           AND pn.store_id = %(store_id)s::uuid
+    )
+    SELECT obs.products, obs.observations, obs.first_ref_date, obs.last_ref_date,
+           notes.notes, notes.first_purchase_date, notes.last_purchase_date,
+           notes.amount_paid_total, notes.notes_with_access_key,
+           notes.notes_without_access_key, lines.lines
+      FROM obs, notes, lines
+"""
+
+
+def _escape_like(text: str) -> str:
+    """Escapa os curingais do ILIKE para que o texto digitado case literalmente."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@app.get("/stores/{store_id}/products", response_model=StoreDetail)
+def get_store_detail(
+    store_id: str,
+    q: str | None = None,
+    category_id: UUID | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Produtos de uma loja com preco e os insumos do "vs media" (P04 = A).
+
+    Leitura escopada no titular: `user_id` vai no SQL como parametro (nao como
+    filtro aplicado depois de ler) e a conexao da aplicacao (`hs_app`) tem RLS
+    por `app.user_id` como segunda barreira. Loja inexistente -- e id que nem
+    UUID e -- responde 404 sem revelar nada de terceiro.
+
+    `q` e `category_id` filtram SO a lista de produtos. Os blocos `coverage` e
+    `coverage.fiscal` tem recorte proprio e devolvem sempre o total da loja
+    (P08 = A).
+    """
+    params = {
+        "user_id": user_id,
+        "store_id": store_id,
+        "q": q,
+        "q_pattern": f"%{_escape_like(q)}%" if q is not None else None,
+        "category_id": category_id,
+        "limit": limit,
+        "offset": offset,
+        "window_days": COMPARISON_WINDOW_DAYS,
+    }
+
+    conn = get_connection(user_id)
+    try:
+        cur = conn.cursor()
+        try:
+            cur.execute(STORE_HEADER_SQL, params)
+            store = cast(dict[str, Any] | None, cur.fetchone())
+            if store is None:
+                raise HTTPException(status_code=404, detail="Loja não encontrada")
+            cur.execute(STORE_DETAIL_SQL, params)
+            rows = cur.fetchall()
+            cur.execute(STORE_COVERAGE_SQL, params)
+            coverage = cast(dict[str, Any], cur.fetchone())
+        except psycopg2.errors.InvalidTextRepresentation:
+            # id que nao e UUID: mesma resposta de "nao existe".
+            raise HTTPException(status_code=404, detail="Loja não encontrada")
+        finally:
+            cur.close()
+    finally:
+        conn.close()
+
+    # `count(*) OVER ()` conta o conjunto filtrado ANTES do LIMIT; com a pagina
+    # vazia nao ha linha para carregar esse total, e o total e zero por definicao.
+    matched = rows[0]["total_matched"] if rows else 0
+
+    products = [
+        {
+            "product_id": row["product_id"],
+            "name": row["product_name"],
+            "brand": row["brand"],
+            "category": row["category_name"],
+            "base_unit": row["base_unit"],
+            "price": row["base_price"],
+            "ref_date": row["ref_date"],
+            "samples": row["samples"],
+            "comparators_count": row["comparators_count"],
+            "comparators_mean": row["comparators_mean"],
+            "latest_comparator_date": row["latest_comparator_date"],
+            "comparator_store_ids": row["comparator_store_ids"],
+        }
+        for row in rows
+    ]
+
+    return {
+        "store": store,
+        "comparison": COMPARISON_CONTRACT,
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "matched": matched,
+            "returned": len(products),
+            "has_more": offset + len(products) < matched,
+        },
+        "products": products,
+        "coverage": {
+            "scope": COVERAGE_SCOPE,
+            "products": coverage["products"],
+            "observations": coverage["observations"],
+            "first_ref_date": coverage["first_ref_date"],
+            "last_ref_date": coverage["last_ref_date"],
+            "fiscal": {
+                "scope": FISCAL_SCOPE,
+                "notes": coverage["notes"],
+                "first_purchase_date": coverage["first_purchase_date"],
+                "last_purchase_date": coverage["last_purchase_date"],
+                "amount_paid_total": coverage["amount_paid_total"],
+                "notes_with_access_key": coverage["notes_with_access_key"],
+                "notes_without_access_key": coverage["notes_without_access_key"],
+                "lines": coverage["lines"],
+            },
+        },
+    }
