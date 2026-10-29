@@ -72,6 +72,16 @@ def parse_cursor(cursor: str) -> tuple[date,str]:
     except ValueError:
         raise HTTPException(status_code=422, detail="Cursor Inválido")
 
+def _escape_like(text: str) -> str:
+    """Escapa os curingas do ILIKE para que o texto digitado case literalmente.
+
+    `%`, `_` e `\` sao texto do usuario, nao padrao de busca: sem isto um `%`
+    digitado devolveria o catalogo inteiro. Uma definicao so, usada pelas rotas
+    de leitura que filtram por texto.
+    """
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 # Model Pydantic - define a "base" do produto - Estou usando para validar e aprender
 class Product(BaseModel):
     # Mesma correcao de tipo de `Store`: a coluna e UUID.
@@ -79,6 +89,42 @@ class Product(BaseModel):
     name: str
     brand: str | None = None
     base_unit: str
+
+
+class CatalogProduct(Product):
+    """Produto do catalogo com a categoria resolvida (G06).
+
+    `Product` continua sendo o modelo da escrita e do detalhe do produto -- que
+    nao expoe categoria. A DESCOBERTA precisa dela: sem `category_id`/`category`
+    na resposta, o filtro de categoria nao e verificavel na tela (G06 aberto
+    desde 2026-10-18). Os dois campos sao aditivos: quem ja le `list[Product]`
+    continua lendo os mesmos quatro campos e mais dois.
+    """
+
+    category_id: UUID | None = None
+    category: str | None = None
+
+
+class CatalogPage(BaseModel):
+    """Bloco de pagina com o MESMO vocabulario de `StoreProductPage`.
+
+    `matched` e o total FILTRADO (nao o tamanho da pagina); `has_more` diz se ha
+    linha depois desta pagina.
+    """
+
+    limit: int
+    offset: int
+    matched: int
+    returned: int
+    has_more: bool
+
+
+class CatalogProducts(BaseModel):
+    """Resposta da descoberta de catalogo: a pagina + o total filtrado."""
+
+    page: CatalogPage
+    products: list[CatalogProduct]
+
 
 class ProductCreate(BaseModel):
     name: str
@@ -96,8 +142,127 @@ def db_operational_error_handler(request, exc):
 def home():
     return {"message": "API do home_shopper funcionando!"}
 
-@app.get("/products", response_model=list[Product])
-def list_products():
+# Descoberta de catalogo (G06). O filtro de categoria e a lacuna que este card
+# fecha: `GET /products` era um `SELECT ... ORDER BY name` sem parametro algum,
+# enquanto `GET /stores/{store_id}/products` ja filtrava por `q`/`category_id`.
+# P08 = A: filtro e coisa de DESCOBERTA/COMPARACAO -- e exatamente esta rota;
+# nenhum bloco de cobertura herda estes parametros (nao ha bloco aqui).
+#
+# ORDENACAO POR WHITELIST. `sort` e texto do cliente: em vez de interpolar na
+# query, ele escolhe uma chave deste dicionario. `id` fecha o desempate para a
+# pagina ser estavel entre chamadas (sem ele, dois produtos de mesmo nome podem
+# trocar de lugar e a paginacao pular linha).
+CATALOG_SORT = {
+    "name": "p.name, p.id",
+    "category": "c.name NULLS LAST, p.name, p.id",
+}
+
+# Uma consulta por pagina, igual a `STORE_DETAIL_SQL`: `count(*) OVER ()` conta o
+# conjunto FILTRADO inteiro (a janela roda antes do LIMIT), entao `matched` nao e
+# o tamanho da pagina. `category_id` vai como TEXTO porque o cast `::uuid` espera
+# texto e o psycopg2 nao adapta `uuid.UUID` (o 500 de `/stores/{id}/products`).
+CATALOG_SQL = """
+    SELECT p.id, p.name, p.brand, p.base_unit,
+           p.category_id, c.name AS category_name,
+           count(*) OVER () AS total_matched
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+       AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
+     ORDER BY {order_by}
+     LIMIT %(limit)s OFFSET %(offset)s
+"""
+
+# Fallback do `matched` quando a pagina pedida esta ALEM do fim: nao ha linha
+# para carregar o `count(*) OVER ()` e devolver zero afirmaria que o filtro nao
+# casou nada. Aqui o total e o do filtro, medido.
+CATALOG_MATCHED_SQL = """
+    SELECT count(*)::int AS matched
+      FROM products p
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+       AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
+"""
+
+
+def _catalog_params(q: str | None, category_id: UUID | None,
+                    limit: int, offset: int) -> dict[str, Any]:
+    return {
+        "q": q,
+        "q_pattern": f"%{_escape_like(q)}%" if q is not None else None,
+        "category_id": str(category_id) if category_id is not None else None,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@app.get("/products", response_model=CatalogProducts)
+def list_products(
+    q: str | None = None,
+    category_id: UUID | None = None,
+    sort: Literal["name", "category"] = "name",
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    """Descoberta do catalogo canonico: texto, categoria e paginacao.
+
+    Leitura PUBLICA (sem JWT): o catalogo e compartilhado e nao tem recorte por
+    titular (ADR-0004), entao a conexao e a da aplicacao sem `app.user_id`.
+    `q` casa em `products.name` com os curingas escapados; `category_id` filtra
+    pela categoria; produto SEM categoria continua na resposta enquanto nao
+    houver filtro de categoria.
+
+    Mudanca de forma registrada em `docs/api/2026-10-29-product-catalog-contract.md`:
+    a resposta deixou de ser o array cru de `Product` e passou a ser
+    `{page, products}` (com `category_id`/`category` por produto). O array cru
+    continua em `GET /products/list` -- a superficie v1 congelada.
+    """
+    params = _catalog_params(q, category_id, limit, offset)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(CATALOG_SQL.format(order_by=CATALOG_SORT[sort]), params)
+        rows = cast(list[dict[str, Any]], cur.fetchall())
+        if rows:
+            matched = rows[0]["total_matched"]
+        else:
+            cur.execute(CATALOG_MATCHED_SQL, params)
+            counted = cast(dict[str, Any] | None, cur.fetchone())
+            matched = counted["matched"] if counted is not None else 0
+    finally:
+        cur.close()
+        conn.close()
+
+    products = [
+        {
+            "id": row["id"],
+            "name": row["name"],
+            "brand": row["brand"],
+            "base_unit": row["base_unit"],
+            "category_id": row["category_id"],
+            "category": row["category_name"],
+        }
+        for row in rows
+    ]
+
+    return {
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "matched": matched,
+            "returned": len(products),
+            "has_more": offset + len(products) < matched,
+        },
+        "products": products,
+    }
+
+
+# Superficie v1 congelada: o array cru de `Product` que `GET /products` devolvia
+# antes do G06. Existe para nao quebrar quem itera a lista; NAO aceita filtro nem
+# pagina (para isso, a rota acima). Declarada ANTES de `/products/{product_id}`
+# para "list" nao ser lido como id de produto.
+@app.get("/products/list", response_model=list[Product])
+def list_products_v1():
     conn = get_connection()
     cur = conn.cursor()
     try:
@@ -110,7 +275,7 @@ def list_products():
 @app.get("/products/search", response_model=list[Product])
 def search_products(q: str):
     # Escapa os curingas do ILIKE para que o texto digitado seja buscado literalmente
-    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    escaped = _escape_like(q)
     conn = get_connection()
     cur = conn.cursor()
     try:
@@ -1503,11 +1668,6 @@ STORE_COVERAGE_SQL = """
            notes.notes_without_access_key, lines.lines
       FROM obs, notes, lines
 """
-
-
-def _escape_like(text: str) -> str:
-    """Escapa os curingais do ILIKE para que o texto digitado case literalmente."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 @app.get("/stores/{store_id}/products", response_model=StoreDetail)
