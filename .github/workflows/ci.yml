@@ -206,14 +206,25 @@ jobs:
           set -euo pipefail
           psql -h 127.0.0.1 -U home_shopper -d hs_ingest_test_ci -v ON_ERROR_STOP=1 -f tests/orphan_visibility_test.sql 2>&1 | tee /tmp/orphan_visibility.log
 
-      - name: Fail on any RLS FAIL
+      - name: Session store proof (as hs_session)
+        env:
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          # `db/025` cria `hs_session` SEM senha, pelo mesmo motivo de `db/020`
+          # com `hs_app`: o arquivo versionado nao guarda segredo. Aqui o banco e
+          # descartavel e o papel recebe a senha do CI so para a prova autenticar.
+          psql -h 127.0.0.1 -U home_shopper -d home_shopper -v ON_ERROR_STOP=1 -c "ALTER ROLE hs_session PASSWORD 'ci';"
+          psql -h 127.0.0.1 -U hs_session -d home_shopper -v ON_ERROR_STOP=1 -f tests/test_session_store.sql 2>&1 | tee /tmp/session_store.log
+
+      - name: Fail on any RLS/session FAIL
         run: |
           set -euo pipefail
           status=0
           # Cada log TEM de conter assercao de verdade. Sem isto, um passo que falha
           # ANTES de imprimir (conexao recusada, papel sem senha) passa como verde --
           # foi o que acontecia aqui: as provas de RLS rodavam no vacuo.
-          declare -A minimo=( [/tmp/rls_hardening.log]=6 [/tmp/rls_isolation.log]=45 [/tmp/rls_mutation.log]=9 )
+          declare -A minimo=( [/tmp/rls_hardening.log]=6 [/tmp/rls_isolation.log]=45 [/tmp/rls_mutation.log]=9 [/tmp/session_store.log]=39 )
           for log in "${!minimo[@]}"; do
             n=$(grep -cE "\|[[:space:]]*(PASS|FAIL)" "$log" || true)
             echo "$log: $n assercao(oes), minimo ${minimo[$log]}"
@@ -223,7 +234,7 @@ jobs:
               status=1
             fi
           done
-          for log in /tmp/rls_setup.log /tmp/rls_hardening.log /tmp/rls_isolation.log /tmp/rls_mutation.log /tmp/orphan_visibility.log; do
+          for log in /tmp/rls_setup.log /tmp/rls_hardening.log /tmp/rls_isolation.log /tmp/rls_mutation.log /tmp/orphan_visibility.log /tmp/session_store.log; do
             if grep -qE "\|[[:space:]]*FAIL" "$log"; then
               echo "::error::FAIL found in $log"
               grep -nE "\|[[:space:]]*FAIL" "$log"
