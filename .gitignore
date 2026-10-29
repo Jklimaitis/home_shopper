@@ -104,3 +104,9 @@ _*.sql
 # Nunca versionar: o repositorio e remoto, e chave privada em Git e vazamento.
 certs/
 .certs/
+
+# Front-end (FE-001): ambiente local e artefatos de build
+frontend/.venv/
+frontend/__pycache__/
+frontend/**/__pycache__/
+frontend/node_modules/

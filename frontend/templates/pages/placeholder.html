@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block content %}
+  <div class="stack tw:gap-xs">
+    <p class="t-body-sm t-steel">{{ page.label }} · Prévia do shell</p>
+    <h1 class="t-heading-lg t-ink-deep">{{ page.title }}</h1>
+    <p class="t-subtitle-md t-steel">{{ page.description }}</p>
+  </div>
+  <p class="t-body-sm t-steel" id="search-help">A busca ainda não está conectada à API. Este formulário apenas abre a prévia de comparação.</p>
+  {% if query %}
+    <section class="card-stat stack tw:gap-xs" aria-labelledby="query-title">
+      <h2 class="t-subtitle-lg" id="query-title">Busca solicitada: {{ query }}</h2>
+      <p class="t-body-sm t-steel">Nenhuma consulta foi enviada ao catálogo. Resultados estarão disponíveis após a integração.</p>
+    </section>
+  {% endif %}
+  {% if current_screen == 'dashboard' %}
+    <section class="grid grid--3" aria-label="Indicadores previstos, ainda não conectados">
+      <article class="card-stat stack tw:gap-xs">
+        <h2 class="t-body-sm t-steel">Total gasto</h2>
+        <p class="t-body-md">Não disponível</p>
+        <p class="t-body-sm t-steel">Aguardando integração das notas</p>
+      </article>
+      <article class="card-stat stack tw:gap-xs">
+        <h2 class="t-body-sm t-steel">Economia média</h2>
+        <p class="t-body-md">Não disponível</p>
+        <p class="t-body-sm t-steel">Aguardando contrato de cálculo</p>
+      </article>
+      <article class="card-stat stack tw:gap-xs">
+        <h2 class="t-body-sm t-steel">Alertas de preço</h2>
+        <p class="t-body-md">Não disponível</p>
+        <p class="t-body-sm t-steel">Aguardando histórico de preços</p>
+      </article>
+    </section>
+  {% endif %}
+  {% include 'components/placeholder.html' %}
+{% endblock %}

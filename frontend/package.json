@@ -1,0 +1,10 @@
+{
+  "name": "home-shopper-shell",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i styles/layout.css -o static/frontend/layout.css --minify",
+    "watch:css": "tailwindcss -i styles/layout.css -o static/frontend/layout.css --watch"
+  },
+  "devDependencies": {"tailwindcss": "4.3.0", "@tailwindcss/cli": "4.3.0", "@axe-core/playwright": "4.11.1"}
+}

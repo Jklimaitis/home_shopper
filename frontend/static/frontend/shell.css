@@ -1,0 +1,44 @@
+/* Shell composition only. Components and visual tokens belong to design_system/. */
+.app-header { height: auto; padding: 0; }
+.app-header__inner {
+  width: 100%;
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-md);
+}
+.app-brand { color: var(--color-ink-deep); }
+.app-brand:hover { text-decoration: none; }
+.app-search { flex-basis: 100%; }
+.app-search input {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--font-family-base);
+  color: var(--color-ink);
+}
+.app-search input::placeholder { color: var(--color-steel); opacity: 1; }
+.app-search .search-pill { flex: 1; min-width: 0; }
+.app-search .btn-primary { flex-shrink: 0; }
+.app-nav .pill-tab { min-height: var(--space-xxxl); }
+.app-nav .pill-tab:hover { text-decoration: none; }
+.app-placeholder { padding: var(--space-xl); }
+.app-placeholder h2 { color: var(--color-ink-deep); }
+.app-placeholder .btn-primary { justify-content: center; white-space: normal; }
+.app-status { flex-shrink: 0; }
+.app-footer { padding-top: 0; }
+#main-content { scroll-margin-top: calc(var(--space-section) + var(--space-section)); }
+.app-brand:focus-visible, .search-pill:focus-visible, .skip-link:focus-visible {
+  outline: var(--radius-xs) solid var(--color-fb-blue);
+  outline-offset: var(--radius-xs);
+}
+.skip-link {
+  position: fixed;
+  top: var(--space-xs);
+  left: var(--space-base);
+  transform: translateY(calc(-100% - var(--space-xl)));
+}
+.skip-link:focus { transform: none; }
+/* DESIGN.md tablet threshold; no new colour, font, spacing or radius values. */
+@media (min-width: 768px) {
+  .app-header__inner { min-height: var(--space-section); }
+  .app-search { flex: 1; }
+  .app-placeholder { padding: var(--space-section); }
+}
