@@ -39,7 +39,16 @@ def _configured_catalog_admins() -> frozenset[str]:
 CATALOG_ADMIN_IDS = _configured_catalog_admins()
 
 # Durações
-ACCESS_TOKEN_EXPIRE_MINUTES = 60        # 1 hora
+#
+# O access token vale 30 minutos por decisão de produto P10(b)
+# (DEC-HS-FRONTEND-20261029-01 r1): o logout do BFF é local e não revoga JWT
+# copiado, então esta janela é a mitigação aceita e o teto de vida da sessão no
+# shell. Não aumentar sem nova decisão registrada e sem revisar
+# `services/session_expiry.py`, que repete este teto de propósito -- o teste
+# `test_session_ceiling_matches_api_access_token_ttl` quebra se os dois
+# divergirem.
+ACCESS_TOKEN_EXPIRE_MINUTES = 30        # 30 minutos
+ACCESS_TOKEN_TTL = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 REFRESH_TOKEN_EXPIRE_DAYS = 30          # 30 dias
 
 # ─── Hash de senha (bcrypt + salt automático + pepper) ──────────────────────
@@ -72,8 +81,8 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 def create_access_token(user_id: str) -> str:
-    #Gera um JWT de acesso (1 hora).
-    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    #Gera um JWT de acesso de 30 minutos (P10(b)).
+    expire = datetime.now(timezone.utc) + ACCESS_TOKEN_TTL
     payload = {
         "sub": user_id,
         "exp": expire,
