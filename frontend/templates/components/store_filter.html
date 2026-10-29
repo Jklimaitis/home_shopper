@@ -1,0 +1,23 @@
+<form class="card-stat stack" method="get" action="{{ form_action }}" aria-labelledby="filter-title">
+  <h2 class="t-heading-sm" id="filter-title">Recorte de lojas</h2>
+  <p class="t-body-sm t-steel">Marque as lojas que entram na comparação. Loja marcada sem observação nesta janela continua na lista, com ausência explícita: ela não desaparece.</p>
+  <input type="hidden" name="window_days" value="{{ window_days }}">
+  {% if as_of_value %}<input type="hidden" name="as_of" value="{{ as_of_value }}">{% endif %}
+  {% if store_options %}
+    <fieldset class="stack tw:gap-xs compare-fieldset">
+      <legend class="t-body-sm-bold">Lojas do catálogo</legend>
+      {% for store in store_options %}
+        <label class="row tw:gap-xs compare-option">
+          <input type="checkbox" name="store_ids" value="{{ store.id }}"{% if store.checked %} checked{% endif %}>
+          <span class="t-body-sm">{{ store.name }}</span>
+        </label>
+      {% endfor %}
+    </fieldset>
+  {% else %}
+    <p class="t-body-sm t-steel">A lista de lojas do catálogo não pôde ser lida agora; o recorte atual continua valendo.</p>
+  {% endif %}
+  <div class="row">
+    <button class="btn-secondary" type="submit">Aplicar recorte</button>
+    <a class="btn-ghost" href="{{ all_stores_url }}">Todas as lojas com observação</a>
+  </div>
+</form>
