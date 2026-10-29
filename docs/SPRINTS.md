@@ -23,7 +23,7 @@
 | ADRs | 0001 aceita; 0002 proposta; 0003–0006 rascunho |
 | Dados de teste | 15 notas fiscais reais (573 linhas de item, 7 cadastros de loja) |
 | API | **Código HTTP existente** — FE-002 distingue main, branch de comunicação e rotas faltantes; implantação/disponibilidade não comprovadas neste plano |
-| Frontend | **Em curso** — design system existente; shell Django Templates em FE-001; quatro telas ainda sem aceite. Ver §6.1 |
+| Frontend | **Shell entregue, telas não implementadas** — `frontend/` no git (`e67cfff`, 8/8 testes do shell); onda 1 (FE-004→FE-005→FE-006) com range validado pelo owner; Dashboard sem contrato de leitura. Ver §6.1 |
 | Worker assíncrono | **Inexistente** |
 | Matcher de produtos | **Inexistente** |
 
@@ -186,213 +186,228 @@ Mostrar ao usuário a comparação de preços entre lojas, com alertas de queda 
 
 ### 6.1 Sprint operacional do front-end — TASK-FE-SPRINT
 
-- **Status:** em curso; planejamento ainda não aprovado para compromisso de datas.
+- **Revisão:** `2026-10-29T15:28-03:00`, por <@U0C4RPA3LFL> (Sonic), contra a main `66634ae`.
+  Substitui o rascunho de 2026-10-18, que ainda dizia "Frontend: Inexistente".
+- **Escopo:** as quatro telas de `TASK-FE-001` a `TASK-FE-006` no board `home_shopper`.
+  Nenhum card novo de tela; sem duplicatas.
+- **Duas ondas, não uma sprint única.** Os gates **de produto** caíram em 2026-10-29
+  (`DEC-HS-FRONTEND-20261029-01 r1`); os gates **de rota** não caíram todos.
+  - **Onda 1:** FE-004 → FE-005 → FE-006 (as três têm contrato de leitura/escrita na main).
+  - **Onda 2:** FE-003 Dashboard, sem nenhuma rota de leitura publicada.
 - **Coordenação:** <@U0C4RPA3LFL> (Sonic); escalação: <@U0C4TQYNPPT> (Robotinik).
-- **Fonte dos tickets:** board `home_shopper`, FE-001 a FE-006; não criar duplicatas.
-- **Fontes funcionais:** `PRD.md` §10; `WIREFRAMES.md`; spec do painel de 2026-10-04 §8;
-  consolidação TASK-FE-PRD (`t_daaaa518`, owner <@U0C5MAMKZ5E>).
-- **Fonte técnica:** handoff e artefato `TASK-FE-002-api-contract.md` de `t_e7cdd0e7`.
-  Contrato entregue não equivale a endpoint implementado, integrado ou disponível.
-- **Timebox:** uma semana, conforme §8; início/fim e compromisso por ticket só serão
-  fixados após validação de capacidade, ranges, dependências e escopo. Não há ETA global validado.
-- **Deadline de checkpoint:** `2026-10-18T18:00:00-03:00`, para validar e replanejar.
-  Os campos `deadline` pendentes abaixo são esse checkpoint administrativo, NÃO prazos
-  técnicos impostos ao time. FE-002 registra o marco já cumprido; demais datas técnicas
-  continuam pendentes de validação.
+- **Unidade e fonte da estimativa:** minutos de esforço ativo, um worker, **WIP=1**.
+  Validação nominal do owner real (Shadow) em `2026-10-29T15:24:11-03:00`, card `t_2882d968`,
+  handoff `validation-handoff-2026-10-29.json`. Nenhum número abaixo foi inventado por Sonic.
+- **Fontes:** `PRD.md` §10; `WIREFRAMES.md`; `DEC-HS-FRONTEND-20261029-01 r1` (P01–P10);
+  `docs/api/2026-10-29-product-prices-contract.md`, `docs/api/2026-10-29-store-detail-contract.md`,
+  `docs/api/2026-10-29-review-write-contract.md`; contrato FE-002 (`t_e7cdd0e7`).
+- **Timebox:** a onda 1 soma **195–390 min** de esforço serializado. As datas ISO de cada ticket são
+  **hipótese de calendário** derivada do range a partir da âncora `2026-10-29T18:00:00-03:00`;
+  não há horas/dia reservadas e não é compromisso de entrega.
+- **Correção de registro:** o texto "slot ocupado por FE-001; zero slot adicional" está **obsoleto
+  desde `2026-10-18T03:07:56-03:00`**, quando FE-001 foi concluído. O slot de implementação está livre.
 
 #### Tickets — ordem de prioridade P0 → P2
 
+Ordem vigente: **FE-001 → FE-002 (ambos feitos) → FE-004 → FE-005 → FE-006 → FE-003**.
+Base: P01 (a primeira experiência é buscar e comparar lojas) e contrato real disponível;
+FE-003 é o último porque é a única tela sem rota de leitura.
+
 - **[TASK-FE-001] Esqueleto do front-end** — `t_84ea9ad0`
   - owner: <@U0C4VJHMY4C>
-  - deadline: `2026-10-18T03:45:00-03:00` (técnico condicional, validado por Shadow)
+  - deadline: `2026-10-18T03:45:00-03:00` — **cumprido** em `2026-10-18T03:07:56-03:00`
   - prioridade: P0
   - depende_de: nenhuma
-  - bloqueia: [TASK-FE-003, TASK-FE-004, TASK-FE-005, TASK-FE-006]
-  - status: em curso; sem aceite final na leitura inicial do plano.
-  - estimativa: total previsto 30–60 minutos; restante 15–30 minutos, validado por Shadow
-    em `2026-10-18T03:03:20-03:00`. Sem gate de FE-002 para concluir somente o shell;
-    prazo condicionado à triagem axe, ajustes, reverificação e handoff, sem regressão/interrupção.
+  - bloqueia: [TASK-FE-004, TASK-FE-005, TASK-FE-006, TASK-FE-003]
+  - status: feito | estimativa validada: total 30–60 min, restante **0–0 min**, execução registrada 743 s
+  - fato novo de 2026-10-29: `frontend/` está no git (`e67cfff`, merge `0625e42`) e os 8 testes do
+    shell passam (Django 5.2.18, verificação de Shadow). O achado anterior de "pacote ausente neste
+    host" está resolvido.
   - critério_aceite:
-    - Estrutura documentada; shell renderiza `nav-top`, busca e navegação entre quatro telas.
+    - Estrutura documentada; shell renderiza `nav-top`, busca e navegação entre as quatro telas.
     - Tokens e componentes do design system consumidos, sem tokens hardcoded fora dele.
     - Screenshots mobile/desktop e README de execução disponíveis.
-    - `api/` e `design_system/` preservados sem regressão; placeholders identificados como tais.
+    - `api/` e `design_system/` sem regressão; placeholders identificados como tais.
 
 - **[TASK-FE-002] Contrato de API das quatro telas** — `t_e7cdd0e7`
   - owner: <@U0C4R1FGC4W>
-  - deadline: `2026-10-18T03:01:13-03:00` (marco realizado; contrato concluído)
+  - deadline: `2026-10-18T03:01:13-03:00` — **cumprido**
   - prioridade: P0
   - depende_de: nenhuma
-  - bloqueia: [TASK-FE-003, TASK-FE-004, TASK-FE-005, TASK-FE-006]
-  - status: feito — contrato documental; sem implementação dos gaps ou prova de disponibilidade.
-  - estimativa_restante: 0–0 minutos de esforço e 0–0 minutos de espera do contrato;
-    validação nominal de Knuckles em `2026-10-18T03:02:54-03:00`, `t_d854371a`.
+  - bloqueia: [TASK-FE-004, TASK-FE-005, TASK-FE-006, TASK-FE-003]
+  - status: feito | estimativa restante do contrato: **0–0 min**
   - critério_aceite:
-    - Matriz das quatro telas com endpoint/view, estado existe/falta e payload.
-    - Gaps nomeados; payloads, status e erros de Dashboard e Comparação documentados.
-    - Distinguir main, entrega em branch e disponibilidade no ambiente.
-    - Somente mapeamento/contrato; nenhuma implementação implícita dos gaps.
+    - Matriz das quatro telas com endpoint/view, estado existe/falta e payload; gaps nomeados.
+    - Distinguir main, entrega em branch e disponibilidade no ambiente servido.
+    - Somente mapeamento/contrato, nenhuma implementação implícita dos gaps.
+    - Contrato entregue ≠ rota implementada: em 2026-10-29 os contratos executáveis são os de `docs/api/`.
 
 - **[TASK-FE-004] Comparação de produto** — `t_3109d3e8`
   - owner: <@U0C4VJHMY4C>
-  - deadline: `2026-10-18T18:00:00-03:00` (checkpoint; conclusão técnica a validar)
-  - prioridade: P1
-  - depende_de: [TASK-FE-001, TASK-FE-002, TASK-FE-SPRINT]
-  - bloqueia: [TASK-FE-003] (capacidade/WIP, não dependência funcional)
-  - status: bloqueio de entrada por dependências; não implementada.
+  - deadline: `2026-10-29T21:00:00-03:00` (hipótese de calendário; não é promessa de entrega)
+  - prioridade: P0 — **primeira tela da onda 1** (P01); execução autorizada por Jonas em 2026-10-29
+  - depende_de: nenhuma além da promoção deste plano; FE-001 e FE-002 já estão `done`
+  - bloqueia: [TASK-FE-005] (capacidade/WIP)
+  - gates_de_inicio:
+    - rota de leitura: `GET /products/{product_id}/prices` ✓ (`api/main.py:531`) e
+      `GET /products/search` ✓ (`api/main.py:110`)
+    - sessão/origem (G12): P10A (sessão BFF server-side) e P10B (token 30 min, logout local) ✓ na main;
+      T11 (invalidação entre abas/BFCache) **sem mecanismo** e fora do escopo desta tela
+    - lacuna nomeada, **não** bloqueante: G06 — `GET /products` não aceita filtro; descoberta só por texto
+  - estimativa: **90–180 min** de esforço, incluindo a espinha BFF **30–60 min**; espera externa 0
   - critério_aceite:
-    - Card de comparação e `badge-best-price` na condição de melhor preço prevista no contrato.
-    - Nome de loja nunca truncado; preços com unidade; cobalto restrito ao destaque de melhor preço.
-    - Histórico com seta e rótulo textual, conforme exigência do card; divergência de MVP
-      e similares devem ser resolvidos por Tails, não omitidos silenciosamente para declarar aceite.
-    - Estados vazio/carregando/erro e screenshots mobile/desktop demonstrados.
-    - Caso de empate explicitamente validado contra PRD F16 e contrato FE-002 antes do aceite.
-
-- **[TASK-FE-003] Dashboard** — `t_03452835`
-  - owner: <@U0C4VJHMY4C>
-  - deadline: `2026-10-18T18:00:00-03:00` (checkpoint; conclusão técnica a validar)
-  - prioridade: P1
-  - depende_de: [TASK-FE-001, TASK-FE-002, TASK-FE-SPRINT, TASK-FE-004 (capacidade/WIP)]
-  - bloqueia: [TASK-FE-006] (capacidade/WIP, não dependência funcional)
-  - status: bloqueio de entrada por dependências; não implementada.
-  - critério_aceite:
-    - Layout conforme wireframe desktop/mobile, incluindo os blocos pedidos no card;
-      métricas sem contrato/decisão não podem ser inventadas nem contadas como concluídas.
-    - Preço como maior elemento de preço, sempre com unidade; variação com seta e rótulo.
-    - Verde só para queda, vermelho só para alta, componentes/tokens reutilizados sem hardcode.
-    - Estados vazio/carregando (`skeleton`)/erro cobertos; screenshots mobile/desktop anexados.
-
-- **[TASK-FE-006] Fila de revisão** — `t_ac8518ec`
-  - owner: <@U0C4VJHMY4C>
-  - deadline: `2026-10-18T18:00:00-03:00` (checkpoint; conclusão técnica a validar)
-  - prioridade: P1
-  - depende_de: [TASK-FE-001, TASK-FE-002, TASK-FE-SPRINT, TASK-FE-003 (capacidade/WIP)]
-  - bloqueia: [TASK-FE-005] (capacidade/WIP, não dependência funcional)
-  - status: bloqueio de entrada por dependências; não implementada.
-  - critério_aceite:
-    - Fila por nota ordenada por divergência; dois níveis (revisão e confirmação) conforme §6.3.
-    - Decisões somente no nível permitido; nenhuma promoção ao catálogo global sem autorização.
-    - Estados vazio/carregando/erro e screenshots mobile/desktop demonstrados.
-    - Aceite de gravação exige contrato/rota real e resolução da divergência sobre pular;
-      leitura disponível não prova decisão/consolidação persistida.
+    - Consumo no servidor (BFF), bearer fora do navegador, sem `<script>` novo.
+    - Render por `comparison.status`: COMPARISON (todos os empates destacados),
+      SINGLE_STORE_OBSERVATION (rótulo "observação", nunca "melhor preço" — P07), NO_FRESH_STORE,
+      MIXED_UNITS (sem preço calculado, unidade heterogênea explicada).
+    - Preço sempre com `base_unit`; loja sem observação aparece explícita (`coverage = NO_OBSERVATIONS`).
+    - `vs_comparator_mean_pct` só com `comparator_store_count` visível e data do comparador (P04).
+    - Faixa de estabilidade ±10% inclusiva; seta **e** rótulo textual; ±2% não é herdado (P06).
+    - Sem similares, sem "Comprar", sem CSV (P05); nome de loja nunca truncado.
+    - Estados vazio/carregando/503/401 distintos; testes novos + 8 existentes verdes; screenshots.
 
 - **[TASK-FE-005] Detalhe da loja** — `t_f0213786`
   - owner: <@U0C4VJHMY4C>
-  - deadline: `2026-10-18T18:00:00-03:00` (checkpoint; conclusão técnica a validar)
-  - prioridade: P2
-  - depende_de: [TASK-FE-001, TASK-FE-002, TASK-FE-SPRINT, TASK-FE-006 (capacidade/WIP)]
-  - bloqueia: nenhuma (dependência funcional entre telas não demonstrada)
-  - status: bloqueio de entrada por dependências; não implementada.
+  - deadline: `2026-10-29T22:30:00-03:00` (hipótese de calendário)
+  - prioridade: P1 — segunda da onda 1 (drill-down da comparação, reusa "vs média")
+  - depende_de: [TASK-FE-004]
+  - bloqueia: [TASK-FE-006] (capacidade/WIP)
+  - gates_de_inicio:
+    - `GET /stores/{store_id}/products` ✓ (`api/main.py:1513`) e `GET /stores` ✓ (`api/main.py:265`)
+    - **G06 não alcança esta tela**: a rota de loja já aceita `q` e `category_id`
+    - pendência de grafo: hoje `t_f0213786` tem pai `t_ac8518ec` (FE-006), que inverte a ordem
+      aprovada — ver "Dependências e paralelismo" e o card de religação de arestas
+  - estimativa: **45–90 min** de esforço; espera externa 0
   - critério_aceite:
-    - Lista de produtos da loja com posição acima/abaixo da média, conforme card.
-    - Benchmark da média com decisão de produto e fonte contratada; não fabricar cálculo.
-    - Preços sempre com unidade; cor semântica de variação, sem decoração.
-    - Estados vazio/carregando/erro e screenshots mobile/desktop demonstrados.
+    - Lista de produtos com preço **e** `base_unit` juntos; `ref_date` visível.
+    - "vs média" com os quatro insumos (`comparators_count`, `comparators_mean`,
+      `latest_comparator_date`, `comparator_store_ids`); quatro nulos → rótulo `no_base_label`,
+      **nunca** zero.
+    - Rótulo do bloco declara `comparators_scope`/`window_rule`/`mean_rule` da própria resposta.
+    - Bloco fiscal/cobertura com recorte próprio (P08), sem herdar `q`/`category_id`;
+      `notes_with_access_key` vs `notes_without_access_key` distinguidos.
+    - Paginação por `page.matched/returned/has_more`, nunca total inferido pelo tamanho da página.
+    - Estados vazio/carregando/503/401; testes de ausência de base e de recorte fiscal; screenshots.
+
+- **[TASK-FE-006] Fila de revisão** — `t_ac8518ec`
+  - owner: <@U0C4VJHMY4C>
+  - deadline: `2026-10-30T00:30:00-03:00` (hipótese de calendário)
+  - prioridade: P1 — terceira da onda 1 (fluxo independente, contrato fechado ponta a ponta)
+  - depende_de: [TASK-FE-005]
+  - bloqueia: [TASK-FE-003] (capacidade/WIP)
+  - gates_de_inicio:
+    - `GET /staging/receipts` ✓ (`:834`), `GET .../lines` ✓ (`:935`),
+      `PATCH .../lines/{line_id}` ✓ (`:1051`), `GET .../consolidation` ✓ (`:1143`),
+      `POST .../consolidate` ✓ (`:1165`) — **G13 completo**
+    - T11 sem mecanismo, explicitamente **fora** desta tela (fluxo SSR com formulário)
+  - estimativa: **60–120 min** de esforço; espera externa 0
+  - critério_aceite:
+    - Decisão e consolidação por formulário SSR com CSRF, sem `fetch` e sem JS novo.
+    - Fila na ordem que o servidor entrega (não reordenar no template); cabeçalho/totais vêm da fila.
+    - Confirmação como etapa do detalhe, com resumo e CTA "Consolidar itens aprovados" (P09).
+    - Bloqueios lidos de `GET .../consolidation`; CTA só com `complete` e `blockers` vazio; recusa
+      do servidor exibida como veio.
+    - Sem ação em massa por confiança; `discarded` distinto de pendente.
+    - "Pular" grava `SKIPPED` e a linha continua em `lines_to_review` (D1).
+    - `progress.consolidated = null` renderizado como desconhecido, nunca zero.
+    - Sem promoção ao catálogo global (D3); 401/403/409 distintos; testes + screenshots.
+
+- **[TASK-FE-003] Dashboard (Homepage)** — `t_03452835`
+  - owner: <@U0C4VJHMY4C>
+  - deadline: **não aprovado** — célula vazia por ausência de contrato de leitura
+  - prioridade: P2 — onda 2, última da fila
+  - depende_de: [TASK-FE-006, `t_465e0ffd` (G11), `t_a4627aae` (G02), `t_954e23c0` (G03),
+    `t_a2d0220e` (MOV), `t_cd38b075` (MKT)] — as cinco rotas estão abertas no board
+  - bloqueia: nenhuma
+  - estimativa: **não estimável** (célula vazia). Motivo nomeado: não existem `GET /coverage`,
+    `GET /price-alerts` (nem `read`), gasto por período, `GET /price-movements` nem
+    `GET /market-summary` na main `66634ae`; "recentes" (P03) só existe produto a produto.
+    Donos: Knuckles (rotas) e gate de autorização de Jonas (`t_80f18d48`). Range ausente ≠ esforço zero.
+  - critério_aceite (válidos quando desbloqueado):
+    - Gasto por período com mês inicial = última compra e seletor (P08).
+    - Diferença de preço por produto/unidade com datas, **sem** economia média (P02).
+    - Variação com faixa ±10% inclusiva, seta e rótulo textual (P06).
+    - Alertas com loja, preço, unidade e data (G02); recentes = preços registrados com data (P03).
+    - Cobertura como texto de limite em bloco de recorte próprio (P08).
+    - Estados vazio/skeleton/erro/401; testes de borda do limiar; screenshots mobile/desktop.
 
 #### Dependências e paralelismo
 
-- Arestas técnicas no board: FE-001 → cada uma das quatro telas; FE-002 → cada tela.
-- Gate de planejamento: FE-PRD (`t_daaaa518`) + EST-SHADOW (`t_2882d968`) +
-  EST-KNUCKLES (`t_d854371a`) → FE-SPRINT (`t_48ad56e0`) → cada tela.
-  Os três pré-requisitos do plano NÃO dependem do plano: nenhum ciclo de validação.
-- Paralelismo seguro: Shadow no esqueleto; Knuckles no contrato; Tails na spec;
-  Sonic no sequenciamento. Não compartilhar checkout, templates ou arquivo de spec.
-- Ordem e WIP aprovados por Shadow em `2026-10-18T03:03:20-03:00`:
-  FE-001 → FE-004 → FE-003 → FE-006 → FE-005; uma implementação por vez.
-  Slot ocupado por FE-001; zero slot adicional enquanto ela roda. Não há horas/dia futuras
-  reservadas nem garantia de execução contínua, portanto esforço não foi convertido em datas.
-- WIP operacionalizado no grafo: FE-004 → FE-003 → FE-006 → FE-005, com três arestas
-  explicitamente de **capacidade**, não dependência funcional. Com os gates comuns satisfeitos,
-  somente a primeira tela da fila pode ser liberada; um card em revisão/bloqueio mantém o slot.
-  Knuckles/Tails podem atuar em paralelo em seus domínios. Reordenação exige decisão do
-  coordenador e atualização das arestas, nunca quatro runs de implementação simultâneos.
-- Stack relatada por Shadow em FE-001: Django Templates sem ORM/banco, Tailwind para layout
-  e CSS/componentes existentes. A referência histórica a SPA não autoriza reescrever o shell.
-- Cada tela consome o handoff verificável de FE-001 no worktree próprio. Sonic não executa
-  commit, push, merge nem deploy para distribuir o esqueleto.
+- **Gates de produto (fechados):** P01–P09 ratificados, P10(a) autorizado e P10(b) implementado.
+  Nenhuma tela depende mais de decisão de produto; Sonic não redefine escopo.
+- **Gates técnicos por tela**, nomeados como condição de início (não herdados de FE-001):
+  - FE-004: G07 ✓ · G12/P10A/P10B ✓ · G06 parcial (só catálogo) · T11 fora de escopo
+  - FE-005: G10 ✓ · P04 (média simples entre as outras lojas) entregue no payload ✓ · G06 não alcança
+  - FE-006: G13 ✓ (leitura, decisão, consolidação) · T11 fora de escopo
+  - FE-003: G11 ✗ · G02 ✗ · G03 ✗ · MOV ✗ · MKT ✗ · recorte de recentes (P03) ✗
+- **WIP=1 e arestas de capacidade (não funcionais):** FE-004 → FE-005 → FE-006 → FE-003.
+  Um card em execução por vez; card em revisão/bloqueio mantém o slot.
+- **Conflito de grafo aberto (bloqueante de fluxo):** as arestas gravadas no board ainda codificam a
+  ordem de 2026-10-18 — `t_3109d3e8` (FE-004) → `t_03452835` (FE-003) → `t_ac8518ec` (FE-006) →
+  `t_f0213786` (FE-005). Com elas, FE-005 só seria promovido depois de FE-003, cujas cinco rotas não
+  existem: a onda 1 pararia em FE-004. As arestas novas não podem ser criadas por `kanban_link`
+  (ciclo rejeitado) e a remoção não é exposta às ferramentas de worker.
+  Ação: card de religação de arestas, dono <@U0C4TQYNPPT>. Até lá, a ordem válida é a deste documento,
+  não a do grafo.
+- **Paralelismo permitido:** Knuckles nas cinco rotas de FE-003 (onda 2); Tails na documentação;
+  Sonic na cadência. Proibido: dois workers de tela ao mesmo tempo ou checkout compartilhado.
+- Cada tela consome o shell de FE-001 no próprio worktree (`<repo>/.worktrees/<task-id>`,
+  branch `home_shopper/<task-id>-<slug>`). Sonic não executa commit, push, merge nem deploy.
 
 #### Ranges, datas e condição de compromisso
 
-- **FE-001 validado condicionalmente:** total 30–60 minutos; restante 15–30 minutos;
-  deadline `2026-10-18T03:45:00-03:00`. Owner real <@U0C4VJHMY4C>, parecer
-  `2026-10-18T03:03:20-03:00` em `t_2882d968` e comentário nominal em FE-SPRINT.
-  É previsão atual do owner, não baseline anterior, duração realizada ou entrega pronta.
-- **FE-002 validado por Knuckles em `2026-10-18T03:02:54-03:00`:** restante do contrato
-  0–0 minutos de esforço e 0–0 minutos de espera; marco cumprido em
-  `2026-10-18T03:01:13-03:00`. Fonte: comentário nominal em FE-SPRINT e `t_d854371a`.
-  Premissa: somente critérios originais de mapeamento/payload/erros. Não cobre gaps,
-  integração, produto ou laboratório. “ETA: 40 min” é ponto histórico, não range retrospectivo.
-  Execução decorrida registrada pelo board: 364 segundos; não é medição de esforço ativo.
-- **Parecer nominal parcial de Shadow recebido:** não aprova range total/deadline das
-  quatro telas enquanto faltarem recorte de produto e contratos executáveis. FE-003 depende
-  de G04/G05 e precedência de alertas/histórico; FE-004 de G06/G07/G09; FE-005 de G10;
-  FE-006 de G13; G12 é comum. Para as quatro telas, unidade planejada = minutos de esforço,
-  range total/restante = **não estimável**, deadline técnico = **não aprovado**; espera externa
-  sem limite aprovado, separada do esforço de Shadow. Estimar somente layout reduziria o
-  escopo sem autorização. Ausência de range não equivale a esforço zero.
-  Entrada por tela: shell + plano, produto ratificado, contrato executável disponível para
-  teste e slot WIP livre; a conclusão documental de FE-002 não substitui esses gates.
-- Os pareceres devem trazer mínimo–máximo, unidade, esforço versus espera, premissas,
-  capacidade, deadline ISO com timezone e instante da validação. Para trabalho já iniciado,
-  separar esforço total, realizado e restante. Incerteza de escopo deve ser nomeada, não zerada.
-- Fechamento deste planejamento exige incorporar esses pareceres, a spec consolidada e datas
-  técnicas por ticket. Até lá, o critério 4 de TASK-FE-SPRINT permanece **não atendido**;
-  não declarar sprint comprometida nem somar ETAs como se fossem duração validada.
+- Ranges validados pelo owner real em `2026-10-29T15:24:11-03:00` (`t_2882d968`):
+  FE-004 **90–180 min**, FE-005 **45–90 min**, FE-006 **60–120 min**; onda 1 **195–390 min**.
+- FE-001: total previsto 30–60 min, restante 0–0, execução registrada 743 s, deadline cumprido.
+- FE-002: 0–0 min (contrato).
+- FE-003: **sem range e sem deadline técnico**; a célula fica vazia por ausência de contrato de leitura.
+- As datas ISO por ticket são hipótese aritmética a partir de `2026-10-29T18:00:00-03:00`;
+  não houve reserva de horas/dia nem compromisso de prazo. A espera externa está separada do esforço
+  e é 0 na onda 1, porque as rotas já estão na main.
+- Consequência para o critério de aceite 4 do card de planejamento: **3 de 4 células preenchidas**
+  com validação nominal; FE-003 vazia. O critério **não** é declarado atendido integralmente e o plano
+  não promete entrega do Dashboard.
 
 #### Riscos e responsáveis
 
-- **R1 — gargalo único do shell:** quatro telas dependem de FE-001. Dono: <@U0C4VJHMY4C>.
-  Mitigação: shell testado + handoff antes de telas; sem reconstruções paralelas do shell.
-- **R2 — contrato não é implementação:** FE-002 registra G00–G14; comparação HTTP falta,
-  comunicação está em branch não integrada e revisão HTTP é de leitura. Dono técnico:
-  <@U0C4R1FGC4W>; integração/autorização: <@U0C4TQYNPPT>. Gaps não viram tarefas de
-  implementação automaticamente; exigir ordem, aceite e dependência real antes de abrir trabalho.
-- **R3 — laboratório offline:** relato do briefing, **não revalidado neste plano**; sem prova de
-  disponibilidade atual. Dono de obter evidência: <@U0C4RPA3LFL>; <@U0C4TQYNPPT>
-  coordena executor de infraestrutura e autorizações. Knuckles confirmou em `t_d854371a`
-  que a evidência de 17/10 é histórica, não checagem atual. Exigir alvo/horário, reachability,
-  versão/rotas e leitura autenticada autorizada com schema compatível, sem expor tokens/PII.
-  Não confundir existência de código com serviço acessível; não declarar falta de integração
-  como causa confirmada nem prometer demo integrada enquanto a disponibilidade não for medida.
-- **R4 — conflitos de produto:** alertas/histórico/similares, economia, recentes, benchmark
-  “vs média” e política de pular. Empates já incluem todas as vencedoras em F16; não é
-  decisão nova. Tails informou D1/SKIPPED existente e D3/catálogo com aprovação; o gap é
-  contrato HTTP/documentação, não ausência de enum nem permissão de promoção automática.
-  Dono: <@U0C5MAMKZ5E> em FE-PRD; decisões
-  pendentes escalam para <@U0C4TQYNPPT>. Sonic preserva escopo e não escolhe a regra.
-- **R5 — unidades e dados parciais:** G/ML/UN do contrato não são KG/L no enum; movimentos
-  sem unidade e percentuais sem denominador não podem ser exibidos como fatos válidos.
-  Donos: Knuckles fecha fonte/contrato; Shadow prova formatação. Sem dados não significa zero.
-- **R6 — capacidade e colisões:** quatro telas com o mesmo owner, shell/rotas/base compartilhados.
-  Dono de fluxo: <@U0C4RPA3LFL>; implementação: <@U0C4VJHMY4C>. Worktrees separados,
-  WIP validado antes da liberação; alterações em base comum exigem comentário `hotspot:`.
-- **R7 — documentação histórica:** contagens 15/573/7 são da base `precos` na revisão de 05/10,
-  não medição do laboratório atual. Dono de evidência técnica: <@U0C4R1FGC4W>.
-  Não usar fixtures ou diagnósticos antigos como prova de dados/serviço disponíveis.
-- **R8 — sessão/origem (G12):** FE-001 não inclui login, sessão ou cliente de API.
-  <@U0C4TQYNPPT> coordena a decisão de origem/proxy e tratamento seguro do bearer com
-  Shadow/backend antes de integrar Django Templates. Sem token em URL/log, refresh
-  fictício ou backend de domínio transferido ao shell. Prazo backend dos gaps não autorizado.
-- **R9 — identificação de telas:** a validação nominal de Knuckles trocou os rótulos FE-005/006
-  em dois tópicos. Preservar o texto de origem como evidência; referências operacionais seguem
-  os cards reais: FE-005 = Detalhe (`t_f0213786`), FE-006 = Revisão (`t_ac8518ec`).
-  Knuckles confirmou a errata em comentário de FE-SPRINT; somente o vínculo numérico foi
-  corrigido na errata, sem novo escopo, estimativa de implementação ou renomeação de card.
+- **R1 — grafo não corresponde à ordem aprovada (fluxo).** FE-005 preso atrás de FE-003, que não tem
+  rota: a onda 1 entrega uma tela e para. Dono: <@U0C4TQYNPPT>. Mitigação: religar as arestas antes do
+  fim de FE-004.
+- **R2 — instância servida desatualizada.** A API em container é de 2026-10-27, com 12 paths e nenhuma
+  rota nova; evidência de dado real exige rebuild/redeploy **não autorizado**. Dono: <@U0C4TQYNPPT>.
+  Mitigação: evidência por execução local do build de `66634ae`, declarada como tal.
+- **R3 — duas asserções do shell incompatíveis com tela integrada:** `assertNotContains("R$")` e
+  `test_no_database_apps_or_api_coupling` (DATABASES dummy; proíbe `requests`/`httpx`/`psycopg2`).
+  Implementação: <@U0C4VJHMY4C>; coordenação da mudança no shell: Sonic/Robotinik.
+  Mitigação: ajustar as asserções no worktree da tela, com justificativa, mantendo os 8 testes verdes.
+- **R4 — espinha BFF embutida em FE-004 (30–60 de 90–180 min).** Decisão de fluxo: manter embutida na
+  onda 1 — separar agora adicionaria um gate à frente. Se estourar 60 min, vira card próprio.
+- **R5 — G12/T11.** Sessão BFF (P10A) e token/logout (P10B) existem; T11 (limpar apresentação entre
+  abas/BFCache/offline) segue **sem mecanismo** e fora dos ranges das três telas. Risco residual aceito
+  explicitamente; não declarar T11 resolvido nem bloquear tela por ele.
+- **R6 — FE-003 sem contrato de leitura.** Cinco rotas + recorte de recentes. Risco de o plano ser lido
+  como "4 telas prontas": 3 têm range, 1 tem célula vazia. Donos: Knuckles (rotas), Jonas (gate).
+- **R7 — G06 parcial.** `GET /products` não filtra; em FE-004 a descoberta é só por texto. Proibido
+  simular filtro em template sobre lista truncada.
+- **R8 — produto aplicado (não reabrir):** sem economia média (P02); sem similares/Comprar/CSV (P05);
+  ±10% inclusivo (P06); "melhor preço" só com >1 loja fresca e todos os empates destacados (P07);
+  média simples entre as outras lojas, 30 dias, com nº de comparadores e data (P04); cobertura como
+  limite em bloco de recorte próprio (P08); consolidação com bloqueios reais (P09).
+  Se a implementação exigir mudar isso, para e escala — Sonic não redefine regra de negócio.
+- **R9 — colisão de base comum.** Quatro telas, um owner, mesmo shell/base. Worktree por card;
+  arquivo compartilhado tocado por duas frentes exige comentário `hotspot:` no card antes de empilhar.
 
 #### Cadência mínima e aceite de entrega
 
-- Uma atualização assíncrona por dia útil no card: `feito | em curso | bloqueio | risco`,
-  evidência, próximo passo e owner do bloqueio. Sonic consolida na thread de `#operacao`
-  onde já participa ou quando mencionado; nenhuma mensagem genérica automática de agente.
-- Primeiro checkpoint de planejamento: `2026-10-18T18:00:00-03:00`; depois, checkpoint
-  de fluxo às 18h de cada dia útil (`America/Sao_Paulo`). É cadência acordável, não job criado.
-- Bloqueio com impacto no caminho de entrega é registrado no momento, com responsável,
-  dependência e próxima checagem; escalar a <@U0C4TQYNPPT> se estiver sem dono/decisão.
-- Um review assíncrono no fim do timebox: teste demonstrável + screenshots mobile/desktop
-  + diferença entre mock/placeholder e integração real + critérios conferidos um a um.
-  Retrospectiva no mesmo fio: manter, corrigir, ação com dono; sem reuniões diárias novas.
-- Não marcar tela concluída por compilar: testar fluxo, estados, contrato, unidade e screenshots;
-  requisito não resolvido permanece aberto. Revisão de código antes de merge, sem deploy por Sonic.
+- **Uma linha por dia útil por card em execução:** `feito | em curso | bloqueio | risco` + evidência +
+  próximo passo + owner do bloqueio. Sonic consolida em `#operacao`, na thread onde já participa.
+- **Checkpoints:** ao fim de cada tela e consolidado diário às 18h `America/Sao_Paulo`.
+  Se o deadline-hipótese estourar, o card é comentado no mesmo dia com o motivo — não há reajuste silencioso.
+- **Bloqueio sem dono** escala a <@U0C4TQYNPPT> no mesmo dia; bloqueio com dono fica registrado no card.
+- **Review por tela:** teste demonstrável + screenshots mobile/desktop + distinção explícita entre dado
+  real, placeholder e mock + critérios conferidos um a um. Sem deploy por Sonic.
+- **Retrospectiva ao fim da onda 1** no mesmo fio: manter, corrigir, ação com dono.
+- **Mínimo de cerimônia:** este documento + comentários de card + um consolidado diário. Sem daily.
 
 ---
 
