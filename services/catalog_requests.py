@@ -28,6 +28,8 @@ from typing import Optional
 
 import psycopg2.extensions
 
+from services.cursors import tuple_cursor
+
 # The payload key that carries the provenance of a request opened from a
 # review line -- and the column db/022's unique partial index is on.
 SOURCE_LINE_KEY = "staging_line_id"
@@ -60,7 +62,7 @@ def open_no_match_request(
     a requester that no longer exists (the receipt's owner is FK-guaranteed,
     but the caller may pass an actor that was erased).
     """
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         cur.execute(
             """
             SELECT sl.receipt_id, sl.line_no, sl.description_raw, sl.sale_unit,
