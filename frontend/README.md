@@ -45,7 +45,9 @@ frontend/
 - `/review/`: espaço da revisão de notas.
 - `/products/?q=leite`: comprova o formulário GET, preservação e escape do termo.
 
-As quatro telas são placeholders, não telas de produto prontas. A busca só
+As quatro telas do shell são placeholders. A comparação de produto da
+`TASK-FE-004` é a primeira tela funcional e mora em `/compare/` — ver a seção
+"Tela 2 — comparação de produto" abaixo. A busca só
 navega para a prévia e informa que não consultou o catálogo. Não mostramos
 preços, lojas, notas, resultados vazios de API ou métricas fictícias. A conexão
 com dados/autenticação depende do contrato da TASK-FE-002 (Knuckles).
@@ -114,3 +116,72 @@ Também verifica 320px e 768px, navegação real, foco, busca por teclado, escap
 funcionamento sem JS, ausência de overflow e auditoria WCAG A/AA (axe-core).
 Achados automáticos `incomplete` exigem inspeção; zero violações automatizadas
 não equivale a certificação completa de acessibilidade.
+
+## Tela 2 — comparação de produto (TASK-FE-004)
+
+A comparação consome a API **no servidor**: o navegador recebe HTML pronto, não
+há chamada de API a partir do navegador, não há `<script>` na página e a URL da
+API e o token Bearer nunca aparecem no documento.
+
+| Rota | O que faz |
+|---|---|
+| `/compare/` | busca por texto (`GET /products/search?q=`) — o caminho de entrada |
+| `/compare/<product_id>/` | comparação (`GET /products/{id}/prices`) com janela e recorte |
+
+A prévia estática de `/products/` continua sendo o esqueleto da TASK-FE-001; ela
+ganhou um link para `/compare/`. A navegação de quatro pills não mudou.
+
+### Como rodar com dado real
+
+```sh
+# 1. API apontando para o banco (o token é emitido pelo próprio api.auth)
+export HOME_SHOPPER_API_BASE_URL=http://127.0.0.1:8000
+export HOME_SHOPPER_API_TOKEN="$(cat /caminho/seguro/api_token.txt)"   # nunca versionar
+frontend/.venv/bin/python frontend/manage.py runserver 127.0.0.1:8765
+```
+
+| Variável (servidor) | Padrão | Para quê |
+|---|---|---|
+| `HOME_SHOPPER_API_BASE_URL` | `http://127.0.0.1:8000` | base da API lida no servidor |
+| `HOME_SHOPPER_API_TOKEN` | vazio | bearer da sessão; só no processo do servidor |
+| `HOME_SHOPPER_API_TIMEOUT_SECONDS` | `5` | tempo máximo de cada leitura |
+| `HOME_SHOPPER_PROGRESSIVE_LOADING` | `1` | `0` desliga a renderização em duas partes e devolve o status HTTP exato do erro |
+
+### Estados da tela
+
+- **vazio** — sem termo de busca; **resultado vazio** — a API respondeu zero
+  produtos (texto diferente do vazio);
+- **carregando** — a comparação é servida em duas partes: o esqueleto sai antes
+  da leitura da API e desaparece quando o resultado chega, sem JavaScript
+  (`.compare-body:has(.compare-result)`); navegador sem `:has()` mantém o
+  esqueleto visível acima do resultado;
+- **API indisponível (503)**, **credencial recusada (401) → entrar novamente**,
+  **produto inexistente (404)** e **parâmetro inválido (422)** — cada um com
+  texto próprio e sem nenhum preço inventado.
+
+### Regras de produto aplicadas na exibição
+
+- todo preço sai com a unidade-base (`R$ 4,49/UN`); valor sem unidade não é
+  renderizado nem quando a resposta traz preço sem `base_unit`;
+- `comparison.status` decide o estado: `COMPARISON` destaca **todas** as lojas de
+  `best_store_ids`; `SINGLE_STORE_OBSERVATION` é "observação", nunca "melhor
+  preço"; `NO_FRESH_STORE` diz ausência; `MIXED_UNITS` explica a unidade
+  heterogênea e não mostra menor preço nem média;
+- loja do recorte sem observação aparece com ausência explícita;
+- `vs_comparator_mean_pct` só com nº de comparadores e data mais recente;
+- faixa de estabilidade de ±10% inclusiva sobre `price_change_pct`, com seta,
+  rótulo textual (queda/alta/estável) e o percentual exato ao lado;
+- loja sem observação e nome de loja nunca são truncados.
+
+### Verificar
+
+```sh
+frontend/.venv/bin/python frontend/manage.py test shell -v 2     # 8 testes do shell + 28 da Tela 2
+PLAYWRIGHT_BROWSERS_PATH="$PWD/frontend/.venv/browsers" \
+  frontend/.venv/bin/python frontend/tests/comparison_smoke.py  --url http://127.0.0.1:8765
+```
+
+O script de navegador grava `frontend/evidence/comparison-report.json` e as
+capturas de 390px e 1440px. Ele falha se o navegador fizer qualquer requisição
+para a API ou para fora de loopback.
+

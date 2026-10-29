@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+  {% include 'components/compare_intro.html' %}
+  {% include 'components/compare_body_open.html' %}
+  {% if state == 'error' %}
+    {% include 'components/compare_error.html' %}
+  {% else %}
+    {% include 'components/compare_result.html' %}
+  {% endif %}
+  {% include 'components/compare_body_close.html' %}
+{% endblock %}

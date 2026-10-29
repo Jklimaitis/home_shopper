@@ -1,4 +1,5 @@
 """Local shell preview only. Production hosting/auth belong to later cards."""
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,3 +29,16 @@ LANGUAGE_CODE = "pt-br"
 TIME_ZONE = "America/Sao_Paulo"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# ── Fronteira do BFF (Tela 2) ────────────────────────────────────────────────
+# O navegador nunca chama a API: estas configurações só existem no processo do
+# servidor. O token Bearer é lido do ambiente do servidor e não é assinado,
+# ecoado em template, gravado em cookie nem devolvido em resposta.
+API_BASE_URL = os.environ.get("HOME_SHOPPER_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+API_TOKEN = os.environ.get("HOME_SHOPPER_API_TOKEN", "")
+API_TIMEOUT_SECONDS = float(os.environ.get("HOME_SHOPPER_API_TIMEOUT_SECONDS", "5"))
+# Presets de janela da decisão D10 — a API recusa qualquer outro valor (422).
+COMPARISON_WINDOW_PRESETS = (7, 30, 90, 180, 365)
+# Renderização progressiva: o esqueleto de carregamento sai antes da leitura da
+# API. Desligar (=0) devolve a resposta em bloco, com o status HTTP exato do erro.
+PROGRESSIVE_LOADING = os.environ.get("HOME_SHOPPER_PROGRESSIVE_LOADING", "1") != "0"
