@@ -87,10 +87,16 @@ validador de tokens dos testes.
 
 ## Verificar
 
+Os oito testes do shell são gate de merge: `./scripts/run_frontend_tests.sh` na
+raiz (passo 0 de `./scripts/run_tests.sh` e job `frontend-shell` da CI). Ele não
+precisa de banco nem de Docker. O navegador/axe (`tests/browser_smoke.py`) fica
+fora do gate — decisão em `../docs/decisions/2026-10-29-gate-frontend-shell.md`.
+
 ```sh
 # Da raiz do repositório, sem servidor ou banco:
 frontend/.venv/bin/python frontend/manage.py check
 frontend/.venv/bin/python frontend/manage.py test shell -v 2
+./scripts/run_frontend_tests.sh        # o mesmo passo, com contagem e trava de vazio
 
 # Para navegador/axe, primeiro instalar dependências e Chromium:
 frontend/.venv/bin/python -m pip install -r frontend/requirements-dev.txt
