@@ -1,7 +1,6 @@
 from django.urls import path
 
-from . import compare_views
-from . import compare_views, store_views
+from . import compare_views, review_views, store_views
 from .views import page
 
 app_name = "shell"
@@ -11,7 +10,21 @@ urlpatterns = [
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.
     path("stores/", store_views.index, name="stores"),
     path("stores/<str:store_id>/", store_views.detail, name="store_detail"),
-    path("review/", page, {"screen": "review"}, name="review"),
+    # Tela 4 — revisão (staging): fila por nota, revisão e confirmação no detalhe.
+    path("review/", review_views.queue, name="review"),
+    path("review/<str:receipt_id>/", review_views.detail, name="review_detail"),
+    # Escrita por formulário SSR (CSRF): uma decisão por linha e a consolidação
+    # da nota como etapa separada. Nada aqui decide em massa.
+    path(
+        "review/<str:receipt_id>/lines/<str:line_id>/decide/",
+        review_views.decide,
+        name="review_decide",
+    ),
+    path(
+        "review/<str:receipt_id>/consolidate/",
+        review_views.consolidate,
+        name="review_consolidate",
+    ),
     # Tela 2 — comparação de produto lendo a API no servidor (BFF).
     path("compare/", compare_views.search, name="compare_search"),
     path("compare/<uuid:product_id>/", compare_views.compare, name="compare_product"),

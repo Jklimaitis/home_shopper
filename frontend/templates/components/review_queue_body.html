@@ -1,0 +1,76 @@
+{% if state == 'error' %}
+  {% include 'components/review_error.html' %}
+{% elif state == 'empty' %}
+  <section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="review-empty-title">
+    <h2 class="t-heading-sm" id="review-empty-title">Nenhuma nota em revisão</h2>
+    <p class="t-body-md">
+      A fila do seu titular está vazia: nenhuma nota em <span class="t-body-sm-bold">PENDING</span> ou
+      <span class="t-body-sm-bold">IN_REVIEW</span>. Notas já consolidadas e notas descartadas não
+      entram nesta fila.
+    </p>
+    <p class="t-body-sm t-steel">
+      A tela não preenche a fila com exemplo nem com nota de outro titular.
+    </p>
+    <a class="btn-secondary" href="{% url 'shell:dashboard' %}">Voltar à visão geral</a>
+  </section>
+{% else %}
+  <section class="stack tw:gap-md" aria-labelledby="review-queue-title">
+    <div class="row row--between">
+      <h2 class="t-heading-sm" id="review-queue-title">Notas na fila</h2>
+      <span class="badge badge--store">{{ receipt_count }} nota{{ receipt_count|pluralize }} em revisão</span>
+    </div>
+    <p class="t-body-sm t-steel">
+      Ordem do servidor: <span class="t-body-sm-bold">|divergência| desc</span>, depois linhas sem
+      produto, depois data da nota (mais recente primeiro). A tela não reordena.
+    </p>
+
+    <ol class="review-queue">
+      {% for row in rows %}
+        <li class="review-queue__item">
+          <article class="card-stat stack tw:gap-xs review-note" aria-labelledby="review-note-{{ forloop.counter }}">
+            <div class="row row--between">
+              <h3 class="t-heading-sm card__title" id="review-note-{{ forloop.counter }}">
+                {{ row.store_name }}
+              </h3>
+              <span class="review-state {{ row.divergence.badge_class }}">{{ row.status }}</span>
+            </div>
+
+            <dl class="review-facts">
+              <div class="review-facts__item">
+                <dt class="t-caption-bold">Data declarada</dt>
+                <dd class="t-body-sm">{{ row.issued_text }}</dd>
+              </div>
+              <div class="review-facts__item">
+                <dt class="t-caption-bold">Total pago</dt>
+                <dd class="t-body-sm">{% if row.amount_paid %}{{ row.amount_paid }}{% else %}não declarado{% endif %}</dd>
+              </div>
+              <div class="review-facts__item">
+                <dt class="t-caption-bold">Soma das linhas</dt>
+                <dd class="t-body-sm">{% if row.total_computed %}{{ row.total_computed }}{% else %}não calculada{% endif %}</dd>
+              </div>
+              <div class="review-facts__item">
+                <dt class="t-caption-bold">Divergência</dt>
+                <dd class="t-body-sm">{{ row.divergence.text }}</dd>
+              </div>
+              <div class="review-facts__item">
+                <dt class="t-caption-bold">Linhas</dt>
+                <dd class="t-body-sm">
+                  {{ row.lines_text }} · {{ row.to_review_text }}{% if row.skipped_text %} · {{ row.skipped_text }}{% endif %}{% if row.unmatched_text %} · {{ row.unmatched_text }}{% endif %}
+                </dd>
+              </div>
+            </dl>
+
+            <div class="row">
+              <a class="btn-primary review-open" href="{% url 'shell:review_detail' row.id %}">
+                Revisar {{ row.lines_to_review }} linha{{ row.lines_to_review|pluralize }}
+              </a>
+              {% if not row.has_pending %}
+                <span class="t-body-sm t-steel">Nenhuma linha devendo decisão nesta nota; a confirmação segue no detalhe.</span>
+              {% endif %}
+            </div>
+          </article>
+        </li>
+      {% endfor %}
+    </ol>
+  </section>
+{% endif %}

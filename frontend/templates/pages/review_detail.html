@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+  {% include 'components/review_detail_intro.html' %}
+  {% include 'components/review_body_open.html' %}
+  {% if state == 'error' %}
+    {% include 'components/review_error.html' %}
+  {% else %}
+    {% include 'components/review_detail_body.html' %}
+  {% endif %}
+  {% include 'components/review_body_close.html' %}
+{% endblock %}

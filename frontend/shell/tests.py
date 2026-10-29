@@ -9,10 +9,16 @@ from .views import SCREENS
 
 ROOT = Path(settings.BASE_DIR)
 
-# `/stores/` deixou de ser placeholder na TASK-FE-005: a lista de lojas lê a API
-# no servidor (BFF). Os testes dela — inclusive os que dispensam a API — estão em
-# `shell/tests_store.py`; aqui ficam só as quatro telas estáticas do shell FE-001.
-PLACEHOLDER_SCREENS = {key: screen for key, screen in SCREENS.items() if key != "stores"}
+# `/stores/` deixou de ser placeholder na TASK-FE-005 (lista de lojas lê a API no
+# servidor) e `/review/` deixou de ser na TASK-FE-006 (fila de revisão também é
+# BFF). Os testes dessas telas — inclusive os que dispensam a API — estão em
+# `shell/tests_store.py` e `shell/tests_review.py`; aqui ficam só as telas
+# estáticas do shell FE-001.
+INTEGRATED_SCREENS = {"stores", "review"}
+PLACEHOLDER_SCREENS = {
+    key: screen for key, screen in SCREENS.items() if key not in INTEGRATED_SCREENS
+}
+
 
 
 class ShellTests(SimpleTestCase):
@@ -67,6 +73,7 @@ class ShellTests(SimpleTestCase):
         for relative in [
             "static/frontend/shell.css",
             "static/frontend/store_detail.css",
+            "static/frontend/review.css",
             "static/frontend/layout.css",
             "styles/layout.css",
         ]:

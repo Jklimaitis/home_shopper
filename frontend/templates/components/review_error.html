@@ -1,0 +1,12 @@
+<section class="card-stat stack review-error" role="alert" aria-labelledby="review-error-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="review-error-title">{{ error.title }}</h2>
+    <span class="review-state {{ error.badge_class }}">{{ error.badge }}</span>
+  </div>
+  <p class="t-body-md">{{ error.message }}</p>
+  <p class="t-body-sm t-steel">{{ error.hint }}</p>
+  <div class="row">
+    <a class="btn-primary" href="{{ error.retry_url }}">{{ error.retry_label }}</a>
+    <a class="btn-ghost" href="{% url 'shell:review' %}">Fila de revisão</a>
+  </div>
+</section>

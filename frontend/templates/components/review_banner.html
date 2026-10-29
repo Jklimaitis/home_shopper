@@ -1,0 +1,43 @@
+<section class="card-stat stack review-banner review-banner--{{ banner.kind }}" role="status" aria-labelledby="review-banner-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="review-banner-title">{{ banner.title }}</h2>
+    <span class="review-state review-state--{{ banner.state_class }}">{{ banner.state_label }}</span>
+  </div>
+  <p class="t-body-md">{{ banner.message }}</p>
+
+  {% if banner.blockers %}
+    <div class="review-blockers">
+      <h3 class="t-body-sm-bold">Bloqueios recusados pelo servidor (como vieram)</h3>
+      <ul class="review-blockers__list">
+        {% for blocker in banner.blockers %}
+          <li class="t-body-sm">{{ blocker }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if banner.result %}
+    <dl class="review-facts">
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Gravado</dt>
+        <dd class="t-body-sm">{% if banner.result.written %}sim{% else %}não{% endif %}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Linhas na camada confiável</dt>
+        <dd class="t-body-sm">{{ banner.result.consolidated_lines|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Linhas devendo decisão</dt>
+        <dd class="t-body-sm">{{ banner.result.pending_lines|default_if_none:"desconhecido" }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Status da nota</dt>
+        <dd class="t-body-sm">{{ banner.result.status }}</dd>
+      </div>
+      <div class="review-facts__item">
+        <dt class="t-caption-bold">Nota completa</dt>
+        <dd class="t-body-sm">{% if banner.result.complete %}sim{% else %}não{% endif %}</dd>
+      </div>
+    </dl>
+  {% endif %}
+</section>

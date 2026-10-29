@@ -13,6 +13,10 @@ INSTALLED_APPS = ["django.contrib.staticfiles", "shell"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # A revisão decide por formulário SSR: sem CSRF, um POST forjado de outro
+    # site poderia gravar decisão no nome do titular. O token é o do Django
+    # (cookie + campo oculto), não um JS novo.
+    "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 TEMPLATES = [{
