@@ -1,0 +1,5 @@
+<nav class="app-nav row" aria-label="Navegação principal">
+  {% for key, screen in screens.items %}
+    <a class="pill-tab" href="{% url 'shell:'|add:key %}"{% if current_screen == key %} aria-current="page"{% endif %}>{{ screen.label }}</a>
+  {% endfor %}
+</nav>

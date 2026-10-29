@@ -1,0 +1,12 @@
+/* No default theme or preflight: the existing DS owns every visual value. */
+@import "tailwindcss/utilities.css" prefix(tw) source(none);
+@source "../templates";
+
+@theme inline prefix(tw) {
+  --*: initial;
+  --spacing-xs: var(--space-xs);
+  --spacing-xxl: var(--space-xxl);
+  /* Responsive threshold from DESIGN.md, not a spacing token. */
+  --breakpoint-md: 768px;
+}
+

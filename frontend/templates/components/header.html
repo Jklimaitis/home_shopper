@@ -1,0 +1,9 @@
+<div class="container app-header__inner row row--between">
+  <a class="nav-top__brand app-brand" href="{% url 'shell:dashboard' %}" aria-label="home_shopper — visão geral">home_shopper</a>
+  <span class="badge badge--store app-status tw:order-none tw:md:order-last">Estrutura inicial</span>
+  <form class="app-search tw:flex tw:flex-wrap tw:items-center tw:gap-xs" role="search" action="{% url 'shell:products' %}" method="get">
+    <label class="tw:w-full t-body-sm" for="product-search">Buscar produto</label>
+    <input class="search-pill" id="product-search" name="q" type="search" value="{{ query }}" placeholder="Nome do produto" aria-describedby="search-help">
+    <button class="btn-primary" type="submit">Buscar</button>
+  </form>
+</div>

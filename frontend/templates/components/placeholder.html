@@ -1,0 +1,5 @@
+<section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="placeholder-title">
+  <h2 class="t-heading-sm" id="placeholder-title">{{ page.empty_title }}</h2>
+  <p>{{ page.empty_description }}</p>
+  <a class="btn-primary" href="{% url 'shell:'|add:page.next_screen %}">{{ page.next_label }} <svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</section>
