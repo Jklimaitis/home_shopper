@@ -21,10 +21,14 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_safe
 
-from . import api_client, comparison
+from . import api_client, comparison, store_detail
+from . import brand as brand_mod
 from .views import SCREENS
 
 HOURS = 3600
+
+SEARCH_PAGE_SIZE = 20
+"""Resultados por página da busca da Tela 2. A API aceita até 200 (contrato G06)."""
 
 
 class InvalidParameters(Exception):
@@ -173,40 +177,114 @@ def _store_mode_label(scope: dict) -> str:
 
 @require_safe
 def search(request):
-    """Descoberta por texto. Não há filtro de categoria no servidor (lacuna G06)."""
+    """Descoberta por texto e por marca: `GET /products` + `GET /brands`.
+
+    Trocou `GET /products/search` pela descoberta do catálogo porque só ela
+    aceita `brand` no servidor: filtrar no template a lista já truncada seria
+    mentir sobre o catálogo. O filtro é opcional e a opção "todas as marcas"
+    manda o parâmetro vazio, que a API lê como ausência de filtro.
+    """
     query = request.GET.get("q", "")
+    brand_requested = (request.GET.get("brand") or "").strip()
     context = _base_context(request, "Comparar produtos", query)
     context["empty_title"] = "Busque um produto para comparar"
     context["empty_description"] = (
         "Digite o nome do produto e veja o preço de cada loja, na unidade-base, dentro de uma janela declarada. "
-        "A busca é por texto porque a API ainda não aceita filtro de categoria no servidor (lacuna G06)."
+        "A marca é opcional: o filtro roda no servidor, sobre o catálogo inteiro, e não sobre a lista já devolvida."
     )
+    brands = _brands()
+    # Sem a lista de marcas a API não confirma o contrato de marca: mandar
+    # `brand` para um servidor que ignora o parâmetro devolveria o catálogo
+    # inteiro com cara de filtrado. Então a busca roda sem filtro e a tela diz.
+    brand_value = brand_requested if brands is not None else ""
+    context["brand_filter"] = brand_mod.filter_options(brands, brand_requested)
+    context["brand_value"] = brand_value
+
+    try:
+        offset = _search_offset(request)
+    except InvalidParameters as exc:
+        error = _error_state("invalid", request.path)
+        error["message"] = f"{error['message']} ({exc})"
+        context.update(state="error", error=error)
+        return render(request, "pages/compare_search.html", context, status=422)
+
     if not query.strip():
         context["state"] = "empty"
         return render(request, "pages/compare_search.html", context)
 
     try:
-        results = api_client.search_products(query)
+        payload = api_client.list_catalog(
+            q=query, brand=brand_value or None, limit=SEARCH_PAGE_SIZE, offset=offset
+        )
     except api_client.ApiError as exc:
         kind = _kind_for(exc)
         context.update(state="error", error=_error_state(kind, request.get_full_path()))
         return render(request, "pages/compare_search.html", context, status=_status_for(kind))
 
+    results = [_search_row(item) for item in (payload.get("products") or [])]
+    page_in = payload.get("page") or {}
+    returned = int(page_in.get("returned") or len(results) or 0)
+    prev_url = None
+    if offset > 0 and returned:
+        prev_url = _search_url(request.path, query=query, brand_value=brand_value, offset=max(0, offset - returned))
+    next_url = None
+    if page_in.get("has_more") and returned:
+        next_url = _search_url(request.path, query=query, brand_value=brand_value, offset=offset + returned)
     context.update(
         state="results" if results else "no_results",
-        results=[
-            {
-                "id": str(item.get("id")),
-                "name": item.get("name") or "Produto sem nome",
-                "brand": item.get("brand") or "",
-                "base_unit": (item.get("base_unit") or "").upper(),
-                "unit_long": comparison.UNIT_LABELS.get((item.get("base_unit") or "").upper(), ("", "unidade não declarada"))[1],
-            }
-            for item in results
-        ],
+        results=results,
         result_count=len(results),
+        page=store_detail.page_block(page_in, prev_url=prev_url, next_url=next_url),
     )
     return render(request, "pages/compare_search.html", context)
+
+
+def _search_url(path: str, *, query: str, brand_value: str, offset: int) -> str:
+    """URL de página da busca: preserva texto e marca (o filtro nunca se perde)."""
+    pairs: list[tuple[str, str]] = []
+    if query:
+        pairs.append(("q", query))
+    if brand_value:
+        pairs.append(("brand", brand_value))
+    if offset > 0:
+        pairs.append(("offset", str(offset)))
+    return f"{path}?{urlencode(pairs)}" if pairs else path
+
+
+def _search_offset(request) -> int:
+    raw = (request.GET.get("offset") or "").strip()
+    if not raw:
+        return 0
+    try:
+        offset = int(raw)
+    except ValueError:
+        raise InvalidParameters("offset precisa ser um número inteiro.") from None
+    if offset < 0:
+        raise InvalidParameters("offset não pode ser negativo.")
+    return offset
+
+
+def _brands() -> list[dict] | None:
+    """Marcas para o `<select>`. Falha → `None`: a busca por texto continua."""
+    try:
+        return api_client.list_brands()
+    except api_client.ApiError:
+        return None
+
+
+def _search_row(item: dict) -> dict:
+    """Linha de resultado: marca ao lado do nome, com o estado do fio."""
+    unit = (item.get("base_unit") or "").strip().upper()
+    return {
+        "id": str(item.get("id")),
+        "name": (item.get("name") or "").strip() or "Produto sem nome no catálogo",
+        "brand": brand_mod.label(
+            item.get("brand"), item.get("brand_status"), origem=item.get("brand_origem")
+        ),
+        "base_unit": unit,
+        "unit_long": comparison.UNIT_LABELS.get(unit, ("", "unidade não declarada"))[1],
+        "category": (item.get("category") or "").strip(),
+    }
 
 
 @require_safe
@@ -239,6 +317,22 @@ def compare(request, product_id):
     return render(request, "pages/compare_page.html", context)
 
 
+def _product_status(product: dict) -> str | None:
+    """`brand_status` do produto da Tela 2, quando o fio não o publica.
+
+    `GET /products/{id}/prices` continua devolvendo só `brand` (contrato
+    `Product`), então o status é cruzado no servidor com a descoberta do
+    catálogo. Produto COM marca não precisa do cruzamento: `com_marca` já é o
+    que o rótulo mostra.
+    """
+    if (product.get("brand") or "").strip():
+        return None
+    product_id = str(product.get("id") or "").strip()
+    if not product_id:
+        return None
+    return brand_mod.status_by_product_id().get(product_id)
+
+
 def _load_with_urls(product_id, params, preset_urls, path):
     """`_load` com as URLs dos presets já resolvidas (dependem do caminho)."""
     try:
@@ -258,6 +352,7 @@ def _load_with_urls(product_id, params, preset_urls, path):
         preset_urls=preset_urls,
         store_mode_label=_store_mode_label(payload.get("scope") or {}),
         selected_store_ids=params.store_ids,
+        product_status=_product_status(payload.get("product") or {}),
     )
     context["store_options"] = None
     if stores is not None:

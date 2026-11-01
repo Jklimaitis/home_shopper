@@ -165,7 +165,7 @@ def detail_url(store_id=STORE_A) -> str:
 class StoreRenderingTests(SimpleTestCase):
     """Renderização por estado, com a API substituída por `unittest.mock`."""
 
-    def _render(self, data, *, query=None, progressive=True, path=None, categories=None, stores=None):
+    def _render(self, data, *, query=None, progressive=True, path=None, categories=None, stores=None, catalog=None):
         settings_override = override_settings(PROGRESSIVE_LOADING=progressive)
         settings_override.enable()
         self.addCleanup(settings_override.disable)
@@ -174,6 +174,13 @@ class StoreRenderingTests(SimpleTestCase):
             api_client, "list_stores", return_value=stores if stores is not None else STORES
         ), mock.patch.object(
             api_client, "list_categories", return_value=categories if categories is not None else CATEGORIES
+        ), mock.patch.object(
+            # O status de marca da Tela 3 é cruzado com a descoberta do catálogo.
+            # Sem este dublê a tela tentaria ler a API de verdade; o padrão é
+            # "nenhum produto decidido", que é o caso de uma leitura vazia.
+            api_client,
+            "list_catalog",
+            return_value=catalog or {"page": {"limit": 200, "offset": 0, "matched": 0, "returned": 0, "has_more": False}, "products": []},
         ):
             response = self.client.get(target, query or {})
             self.fetched = fetched

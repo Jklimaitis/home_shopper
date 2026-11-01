@@ -3,7 +3,7 @@
   <div class="stack tw:gap-xs compare-intro">
     <p class="t-body-sm t-steel">Comparar produtos · preço lido da API no servidor</p>
     <h1 class="t-heading-lg t-ink-deep">Buscar produto e comparar lojas</h1>
-    <p class="t-subtitle-md t-steel">A busca é por nome no catálogo. Cada produto abre a comparação com a última observação de preço de cada loja, na unidade-base, dentro de uma janela declarada.</p>
+    <p class="t-subtitle-md t-steel">A busca é por nome no catálogo, com filtro opcional por marca. Cada produto abre a comparação com a última observação de preço de cada loja, na unidade-base, dentro de uma janela declarada.</p>
   </div>
 
   <form class="card-stat stack tw:gap-xs" role="search" action="{% url 'shell:compare_search' %}" method="get" aria-label="Buscar produto no catálogo para comparar">
@@ -12,7 +12,24 @@
       <input class="search-pill app-search__input" id="compare-search" name="q" type="search" value="{{ query }}" placeholder="Nome do produto">
       <button class="btn-primary" type="submit">Buscar</button>
     </div>
-    <p class="t-caption t-steel">Sem filtro de categoria: a API ainda não aceita esse parâmetro no servidor (lacuna G06). Filtrar a lista já truncada no template seria mentir sobre o catálogo.</p>
+
+    <div class="stack tw:gap-xs">
+      <label class="t-body-sm" for="compare-brand">Marca</label>
+      {% if brand_filter.available %}
+        <select class="text-input" id="compare-brand" name="brand">
+          {% for option in brand_filter.options %}
+            <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}{% if option.count_text %} ({{ option.count_text }}){% endif %}</option>
+          {% endfor %}
+        </select>
+        <p class="t-caption t-steel">{% if brand_filter.count_text %}{{ brand_filter.count_text }}. {% endif %}O filtro é por marca exata, sem diferenciar maiúsculas: “Nestlé” não traz “Nestlé Ninho”. “Todas as marcas” não envia filtro.</p>
+      {% else %}
+        {# Sem a lista de marcas o filtro ativo não pode ser oferecido de novo: ele viaja oculto para não sumir da busca. #}
+        {% if brand_filter.selected %}<input type="hidden" name="brand" value="{{ brand_filter.selected }}">{% endif %}
+        <p class="t-caption t-steel">{{ brand_filter.note }}</p>
+      {% endif %}
+    </div>
+
+    <p class="t-caption t-steel">A lista de marcas e o filtro são lidos no servidor. A categoria ainda não está nesta busca; a descoberta do catálogo já aceita categoria, então isso cabe numa próxima entrega em vez de filtrar a lista no template.</p>
   </form>
 
   {% if state == 'empty' %}
@@ -22,21 +39,29 @@
     </section>
   {% elif state == 'no_results' %}
     <section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="no-results-title">
-      <h2 class="t-heading-sm" id="no-results-title">Nenhum produto encontrado para “{{ query }}”</h2>
-      <p>A API respondeu com zero produtos para este texto. Nada é exibido em vez de um resultado aproximado.</p>
+      <h2 class="t-heading-sm" id="no-results-title">Nenhum produto encontrado para “{{ query }}”{% if brand_value %} com a marca “{{ brand_value }}”{% endif %}</h2>
+      {% if brand_value %}
+        <p>A API respondeu zero produtos para este texto e esta marca. Os dois filtros valem juntos, então o resultado vazio pode ser só da marca.</p>
+        <a class="btn-secondary" href="{% url 'shell:compare_search' %}?q={{ query|urlencode }}">Buscar “{{ query }}” em todas as marcas</a>
+      {% else %}
+        <p>A API respondeu com zero produtos para este texto. Nada é exibido em vez de um resultado aproximado.</p>
+      {% endif %}
     </section>
   {% elif state == 'error' %}
     {% include 'components/compare_error.html' %}
   {% else %}
     <section class="stack tw:gap-xs" aria-labelledby="results-title">
-      <h2 class="t-heading-sm" id="results-title">{{ result_count }} produto{{ result_count|pluralize }} para “{{ query }}”</h2>
+      <h2 class="t-heading-sm" id="results-title">{{ result_count }} produto{{ result_count|pluralize }} para “{{ query }}”{% if brand_value %} · marca “{{ brand_value }}”{% endif %}</h2>
       <p class="t-body-sm t-steel">Escolha um produto para ver o preço de cada loja.</p>
       <div class="compare-lines">
         {% for product in results %}
           <a class="store-row" href="{% url 'shell:compare_product' product.id %}">
             <div class="stack tw:gap-xs compare-row-meta">
-              <div class="store-row__name">{{ product.name }}</div>
-              <p class="t-body-sm t-steel">{% if product.brand %}{{ product.brand }} · {% endif %}unidade-base {{ product.base_unit }} ({{ product.unit_long }})</p>
+              <div class="row tw:gap-xs">
+                <div class="store-row__name">{{ product.name }}</div>
+                {% include 'components/product_brand.html' with brand=product.brand %}
+              </div>
+              <p class="t-body-sm t-steel">unidade-base {{ product.base_unit }} ({{ product.unit_long }}){% if product.category %} · {{ product.category }}{% endif %}</p>
             </div>
             <div class="store-row__side">
               <span class="t-body-sm-bold">Comparar preços</span>
@@ -45,6 +70,16 @@
           </a>
         {% endfor %}
       </div>
+
+      {% include 'components/compare_pagination.html' %}
+
+      <section class="stack tw:gap-xs" aria-labelledby="brand-legend-title">
+        <h2 class="t-heading-sm" id="brand-legend-title">O que cada rótulo de marca significa</h2>
+        <p class="t-body-sm t-steel">A marca de cada produto aparece em pill neutra, ao lado do nome.</p>
+        <p class="t-body-sm t-steel">“sem marca” é uma <span class="t-body-sm-bold">decisão registrada</span> no catálogo: o produto foi avaliado e não tem fabricante (hortifrúti, corte, granel). Não é lacuna e não é erro.</p>
+        <p class="t-body-sm t-steel">“marca a avaliar” é produto ainda não avaliado pela carga de marca. “marca não registrada” é produto em que o catálogo não registrou nem marca nem decisão — a tela não adivinha qual dos dois casos é.</p>
+        <p class="t-body-sm t-steel">A procedência da marca (dicionário ou decisão por produto) não muda o que a tela mostra: quem decide a marca é o catálogo, não a interface.</p>
+      </section>
     </section>
   {% endif %}
 {% endblock %}

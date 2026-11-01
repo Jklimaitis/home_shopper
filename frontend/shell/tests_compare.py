@@ -103,10 +103,48 @@ def body_of(response) -> str:
     return response.content.decode("utf-8")
 
 
+def catalog_item(
+    product_id,
+    name,
+    *,
+    brand=None,
+    status=None,
+    origem=None,
+    unit="UN",
+    category=None,
+):
+    """Item de `GET /products` com os campos de marca da descoberta (db/026)."""
+    return {
+        "id": product_id,
+        "name": name,
+        "brand": brand,
+        "brand_origem": origem,
+        "brand_status": status,
+        "base_unit": unit,
+        "category_id": None,
+        "category": category,
+    }
+
+
+def catalog_page(products=None, *, limit=20, offset=0, matched=None, has_more=False):
+    """Envelope `{page, products}` da descoberta do catálogo."""
+    products = products or []
+    return {
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "matched": len(products) if matched is None else matched,
+            "returned": len(products),
+            "has_more": has_more,
+        },
+        "products": products,
+    }
+
+
 class CompareRenderingTests(SimpleTestCase):
     """Renderização por estado, com a API substituída por `unittest.mock`."""
 
-    def _render(self, data, *, query=None, progressive=False, stores=None):
+    def _render(self, data, *, query=None, progressive=False, stores=None, catalog=None):
         settings_override = override_settings(PROGRESSIVE_LOADING=progressive)
         settings_override.enable()
         self.addCleanup(settings_override.disable)
@@ -119,6 +157,8 @@ class CompareRenderingTests(SimpleTestCase):
                 {"id": STORE_C, "name": "Atacadão do Bairro"},
                 {"id": STORE_D, "name": "Mercearia da Esquina"},
             ]
+        ), mock.patch.object(
+            api_client, "list_catalog", return_value=catalog or catalog_page()
         ):
             response = self.client.get(reverse("shell:compare_product", args=[PRODUCT_ID]), params)
             return response, body_of(response)
@@ -298,15 +338,19 @@ class CompareRenderingTests(SimpleTestCase):
 class CompareStateTests(SimpleTestCase):
     """Estados distintos: vazio, resultado vazio, 503, 401, 404, 422."""
 
-    def test_empty_query_renders_the_empty_state_without_calling_the_api(self):
-        with mock.patch.object(api_client, "search_products") as search:
+    def test_empty_query_renders_the_empty_state_without_reading_the_catalog(self):
+        with mock.patch.object(api_client, "list_catalog") as catalog, mock.patch.object(
+            api_client, "list_brands", return_value=[{"brand": "Italac", "product_count": 2}]
+        ):
             response = self.client.get(reverse("shell:compare_search"))
-        search.assert_not_called()
+        catalog.assert_not_called()
         self.assertEqual(response.status_code, 200)
         self.assertIn("Busque um produto para comparar", response.content.decode())
 
     def test_query_without_results_is_distinct_from_the_empty_state(self):
-        with mock.patch.object(api_client, "search_products", return_value=[]):
+        with mock.patch.object(
+            api_client, "list_catalog", return_value=catalog_page()
+        ), mock.patch.object(api_client, "list_brands", return_value=[]):
             response = self.client.get(reverse("shell:compare_search"), {"q": "produto inexistente"})
         body = response.content.decode()
         self.assertEqual(response.status_code, 200)
@@ -316,9 +360,11 @@ class CompareStateTests(SimpleTestCase):
     def test_search_results_link_to_the_comparison_screen(self):
         with mock.patch.object(
             api_client,
-            "search_products",
-            return_value=[{"id": PRODUCT_ID, "name": "Leite Integral 1L", "brand": "Italac", "base_unit": "UN"}],
-        ):
+            "list_catalog",
+            return_value=catalog_page(
+                [catalog_item(PRODUCT_ID, "Leite Integral 1L", brand="Italac", status="com_marca")]
+            ),
+        ), mock.patch.object(api_client, "list_brands", return_value=[]):
             response = self.client.get(reverse("shell:compare_search"), {"q": "leite"})
         body = response.content.decode()
         self.assertIn(f'href="/compare/{PRODUCT_ID}/"', body)

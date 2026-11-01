@@ -125,7 +125,7 @@ API e o token Bearer nunca aparecem no documento.
 
 | Rota | O que faz |
 |---|---|
-| `/compare/` | busca por texto (`GET /products/search?q=`) — o caminho de entrada |
+| `/compare/` | busca por texto e **por marca** (`GET /products?q=&brand=` + `GET /brands`) — o caminho de entrada |
 | `/compare/<product_id>/` | comparação (`GET /products/{id}/prices`) com janela e recorte |
 
 A prévia estática de `/products/` continua sendo o esqueleto da TASK-FE-001; ela
@@ -176,7 +176,7 @@ frontend/.venv/bin/python frontend/manage.py runserver 127.0.0.1:8765
 ### Verificar
 
 ```sh
-frontend/.venv/bin/python frontend/manage.py test shell -v 2     # 8 testes do shell + 28 da Tela 2
+frontend/.venv/bin/python frontend/manage.py test shell -v 2     # suíte do shell inteira: 133 testes
 PLAYWRIGHT_BROWSERS_PATH="$PWD/frontend/.venv/browsers" \
   frontend/.venv/bin/python frontend/tests/comparison_smoke.py  --url http://127.0.0.1:8765
 ```
@@ -262,4 +262,99 @@ requisição para a API.
   can't adapt type 'UUID'`) — card `t_1ba11a95`. O chip de categoria, portanto,
   cai no estado "API indisponível"; nada é inventado no lugar.
 - `GET /stores` e `GET /categories` não exigem Bearer hoje — card `t_31ed8cc4`.
+
+## Marca com procedência (TASK-FE-BRAND)
+
+A marca do produto aparece **ao lado do nome** nas telas 2 (busca e comparação)
+e 3 (detalhe da loja), e a busca da Tela 2 ganhou filtro por marca. O navegador
+continua sem chamar a API: `GET /products`, `GET /brands` e o cruzamento de
+status são lidos no servidor.
+
+### Os cinco rótulos (nunca célula vazia, nunca "—")
+
+| `brand` | `brand_origem` | `brand_status` | O que a tela mostra | Classe |
+|---|---|---|---|---|
+| valor | `derivado` / `informado` | `com_marca` | a própria marca | `badge badge--store` (pill neutra) |
+| valor | nulo | nulo | a própria marca (legado, sem procedência) | `badge badge--store` |
+| nulo | nulo | `sem_marca` | **sem marca** — decisão registrada | `t-caption t-steel` (texto discreto) |
+| nulo | nulo | `pendente` | **marca a avaliar** — não avaliado | `badge badge--warning` |
+| nulo | nulo | nulo | **marca não registrada** — nem marca nem decisão | `t-caption t-steel` |
+
+- `sem_marca` é **decisão**, não lacuna: o produto foi avaliado e não tem
+  fabricante (hortifrúti, corte, granel). O texto aparece no lugar da marca e a
+  legenda de cada tela explica a diferença.
+- `brand_origem = 'informado'` **não** ganha selo visual (regra 4 do card): a
+  procedência não muda o que a pessoa precisa ler. Quando o fio traz marca sem
+  `brand_status` (legado), a marca é exibida e nenhuma procedência é inventada.
+- A lógica inteira mora em `shell/brand.py` (`label`, `filter_options`,
+  `status_by_product_id`); o template `components/product_brand.html` só
+  imprime `{{ brand.cls }}` e `{{ brand.text }}`.
+- O nome do produto nunca é truncado: nome e marca ficam no mesmo `row` que
+  quebra linha (`.row` do DS tem `flex-wrap`), sem `text-overflow`.
+
+### Filtro por marca (Tela 2)
+
+| Peça | Fonte | Regra |
+|---|---|---|
+| opções do `<select name="brand">` | `GET /brands` | ordem e grafia do servidor; a contagem ao lado é o `product_count` |
+| "todas as marcas" | opção de valor vazio | `brand` vazio **não** é enviado: o filtro é ausência de parâmetro |
+| filtragem | `GET /products?q=&brand=&limit=&offset=` | igualdade exata sem diferenciar caixa, no servidor |
+| paginação | `page.matched` / `page.returned` / `page.has_more` | próxima página é `offset + returned`; `q` e `brand` viajam na URL |
+
+- O caminho de entrada da Tela 2 passou de `GET /products/search?q=` para a
+  **descoberta do catálogo** (`GET /products`): só ela aceita `brand` no
+  servidor, e filtrar no template a lista já truncada seria mentir sobre o
+  catálogo. `GET /products/search` continua existindo na API, sem uso aqui.
+- Se `GET /brands` falhar, o `<select>` não aparece, a busca roda **sem** filtro
+  de marca e a tela diz isso — mandar `brand` para um servidor que ignora o
+  parâmetro devolveria o catálogo inteiro com cara de filtrado. A marca
+  escolhida viaja num campo oculto para a próxima tentativa.
+
+### Status onde a rota não publica `brand_status`
+
+`GET /stores/{id}/products` e o produto de `GET /products/{id}/prices` publicam
+só `brand`. Para não reduzir "sem marca decidido" a "sem marca desconhecido", o
+servidor cruza os identificadores com a descoberta do catálogo
+(`GET /products?brand_status=sem_marca` e `=pendente`, `limit=200`, até 5
+páginas) e só faz essa leitura quando alguma linha chegou **sem** marca. Se a
+leitura falhar, a linha cai em "marca não registrada" — a tela nunca afirma uma
+decisão que não leu.
+
+### Lacunas de design system registradas (nada foi alterado em `design_system/`)
+
+- `badge--attention` (branco sobre `--color-attention` `#f2a918`) mede **2,01:1**
+  e reprova WCAG AA a 4,5:1 no tamanho de caption. Não foi usado: "marca a
+  avaliar" usa `badge--warning` (tinta `ink-deep` sobre `--color-warning`,
+  **10,66:1**), que o DS já usa para "revisar". O defeito do token segue aberto
+  no DS — corrigir `--color-attention` é card de design system, fora do escopo
+  desta entrega.
+- O DS não tem classe de `<select>`: reaproveitamos `.text-input` (mesmo
+  controle de formulário dos campos de texto da Tela 4).
+- O DS não tem pill de "marca": reaproveitamos `badge--store`, o mesmo tag
+  neutro usado para contagem de lojas.
+
+### Verificar
+
+```sh
+frontend/.venv/bin/python frontend/manage.py test shell -v 2   # 133 testes (8 shell + 28 Tela 2 + 27 Tela 3 + 39 revisão + 31 marca)
+
+# Evidência de navegador (banco descartável + API com as rotas de marca):
+CONTAINER=hs-febrand-demo ENVFILE=/tmp/hs-febrand-demo.env frontend/tests/demo_env.sh
+psql -h 127.0.0.1 -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -f frontend/tests/demo_brand.sql
+# ... suba a API e a prévia apontando para ela, e então:
+PLAYWRIGHT_BROWSERS_PATH="$PWD/frontend/.venv/browsers" \
+  frontend/.venv/bin/python frontend/tests/brand_smoke.py --url http://127.0.0.1:8767 --api http://127.0.0.1:8099
+```
+
+`frontend/tests/demo_brand.sql` é o fixture sintético dos cinco estados (só roda
+no banco do `demo_env.sh`). O script grava `frontend/evidence/brand-report.json`
+e as capturas de 390px e 1440px; falha se o navegador fizer qualquer requisição
+para a API, se houver overflow, `<script>` ou violação do axe-core.
+
+### Dependência de API
+
+O filtro e os rótulos de decisão dependem de `GET /brands` e de
+`/products?brand=&brand_status=` (card `TASK-API-BRAND`). Contra uma API sem
+essas rotas, a tela degrada como descrito acima: busca por texto funcionando,
+filtro de marca ausente e a explicação na própria tela.
 

@@ -1,8 +1,11 @@
 <section class="card-price-comparison stack compare-result" aria-labelledby="compare-title">
   <div class="row row--between">
     <div class="stack tw:gap-xs">
-      <h2 class="t-heading-md card__title" id="compare-title">{{ product.name }}</h2>
-      <p class="t-body-sm t-steel">{% if product.brand %}{{ product.brand }} · {% endif %}unidade-base {{ product.base_unit }} ({{ product.unit_long }})</p>
+      <div class="row tw:gap-xs">
+        <h2 class="t-heading-md card__title" id="compare-title">{{ product.name }}</h2>
+        {% include 'components/product_brand.html' with brand=product.brand %}
+      </div>
+      <p class="t-body-sm t-steel">unidade-base {{ product.base_unit }} ({{ product.unit_long }})</p>
     </div>
     <span class="badge badge--store">{{ scope.store_count }} lojas no recorte</span>
   </div>
@@ -41,4 +44,5 @@
   <p class="t-body-sm t-steel">"melhor preço" só aparece quando há duas ou mais lojas com observação na janela, e sai em todas as lojas empatadas. Com uma única loja o rótulo é "observação".</p>
   <p class="t-body-sm t-steel">A comparação "vs média" é a média simples das outras lojas com observação na mesma janela, e vem sempre com o número de lojas e a data mais recente do comparador.</p>
   <p class="t-body-sm t-steel">A janela termina na última observação do produto, nunca em "hoje": o servidor declara a âncora usada no topo deste bloco.</p>
+  <p class="t-body-sm t-steel">A marca sai em pill neutra ao lado do nome. "sem marca" é decisão registrada no catálogo (produto avaliado sem fabricante), não lacuna; "marca não registrada" diz que o catálogo não registrou nem marca nem decisão.</p>
 </section>

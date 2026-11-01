@@ -17,6 +17,8 @@ from __future__ import annotations
 import datetime as dt
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
+from . import brand as brand_mod
+
 STABILITY_BAND_PCT = Decimal("10")
 """Faixa de estabilidade da P06. 10,00% é estável; 10,01% não é."""
 
@@ -207,8 +209,15 @@ def build(
     preset_urls: dict[int, str],
     store_mode_label: str,
     selected_store_ids: list[str],
+    product_status: str | None = None,
 ) -> dict:
-    """Transforma o payload em contexto de template. Sem número inventado."""
+    """Transforma o payload em contexto de template. Sem número inventado.
+
+    `product_status` é o `brand_status` do produto quando a rota de preços não o
+    publica e o servidor o cruzou com a descoberta do catálogo (ver `brand`).
+    Sem esse cruzamento, produto sem marca sai como "marca não registrada" — a
+    tela não adivinha que a ausência foi decidida.
+    """
     product = payload.get("product") or {}
     scope_in = payload.get("scope") or {}
     comparison = payload.get("comparison") or {}
@@ -302,7 +311,7 @@ def build(
         "product": {
             "id": product.get("id") or "",
             "name": product.get("name") or "Produto sem nome no catálogo",
-            "brand": product.get("brand") or "",
+            "brand": brand_mod.label(product.get("brand"), product_status),
             "base_unit": base_unit,
             "unit_suffix": unit_suffix,
             "unit_long": unit_long,
