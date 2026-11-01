@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
+from . import brand as brand_mod
 from .comparison import UNIT_LABELS, br_date, money, percent
 
 DEFAULT_PAGE_SIZE = 10
@@ -160,8 +161,20 @@ def _vs_mean(row: dict, recut: dict, store_names: dict[str, str]) -> dict:
     }
 
 
-def product_rows(products: list[dict], recut: dict, store_names: dict[str, str]) -> list[dict]:
-    """Linhas da lista: preço e `base_unit` sempre juntos, `ref_date` visível."""
+def product_rows(
+    products: list[dict],
+    recut: dict,
+    store_names: dict[str, str],
+    brand_status_by_id: dict[str, str] | None = None,
+) -> list[dict]:
+    """Linhas da lista: preço e `base_unit` sempre juntos, `ref_date` visível.
+
+    A rota de detalhe da loja não publica `brand_status`; `brand_status_by_id`
+    é o cruzamento feito no servidor com a descoberta do catálogo. Sem ele, um
+    produto sem marca sai como "marca não registrada" — a tela nunca afirma que
+    a ausência de marca foi decidida sem ter lido a decisão.
+    """
+    statuses = brand_status_by_id or {}
     rows: list[dict] = []
     for row in products:
         unit = (row.get("base_unit") or "").strip().upper()
@@ -169,11 +182,12 @@ def product_rows(products: list[dict], recut: dict, store_names: dict[str, str])
         samples = _int(row.get("samples"))
         ref_date = br_date(row.get("ref_date"))
         vs_mean = _vs_mean(row, recut, store_names)
+        product_id = str(row.get("product_id") or "")
         rows.append(
             {
-                "product_id": str(row.get("product_id") or ""),
+                "product_id": product_id,
                 "name": (row.get("name") or "").strip() or "Produto sem nome no catálogo",
-                "brand": (row.get("brand") or "").strip(),
+                "brand": brand_mod.label(row.get("brand"), statuses.get(product_id)),
                 "category": (row.get("category") or "").strip(),
                 "base_unit": unit,
                 "unit_long": UNIT_LABELS.get(unit, ("", "unidade não declarada"))[1],
@@ -270,11 +284,14 @@ def build(
     store_names: dict[str, str],
     prev_url: str | None = None,
     next_url: str | None = None,
+    brand_status_by_id: dict[str, str] | None = None,
 ) -> dict:
     """Contexto de template da Tela 3. Nenhum número inventado."""
     store = store_header(payload.get("store") or {})
     recut = comparison_recut(payload.get("comparison") or {})
-    rows = product_rows(payload.get("products") or [], recut, store_names)
+    rows = product_rows(
+        payload.get("products") or [], recut, store_names, brand_status_by_id
+    )
     page = page_block(payload.get("page") or {}, prev_url=prev_url, next_url=next_url)
     coverage = coverage_block(payload.get("coverage"))
     with_base = sum(1 for row in rows if row["vs_mean"]["has_base"])

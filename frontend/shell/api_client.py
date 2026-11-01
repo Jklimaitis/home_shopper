@@ -34,10 +34,11 @@ __all__ = [
     "fetch_product_prices",
     "fetch_receipt_lines",
     "fetch_store_detail",
+    "list_brands",
+    "list_catalog",
     "list_categories",
     "list_staging_receipts",
     "list_stores",
-    "search_products",
 ]
 
 
@@ -153,9 +154,42 @@ def _get(path: str, params: dict | None = None) -> object:
     return _request("GET", path, params=params)
 
 
-def search_products(query: str) -> list[dict]:
-    """`GET /products/search?q=` — descoberta por texto (sem filtro de categoria)."""
-    payload = _get("/products/search", {"q": query})
+def list_catalog(
+    *,
+    q: str | None = None,
+    brand: str | None = None,
+    brand_status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> dict:
+    """`GET /products` — descoberta do catálogo: `{page, products}`.
+
+    Substitui `GET /products/search` na busca da Tela 2 porque só a descoberta
+    aceita `brand` e `brand_status` no servidor: filtrar a lista já devolvida no
+    template seria mentir sobre o catálogo. `brand` é igualdade exata sem
+    diferenciar caixa (contrato `docs/api/2026-11-01-product-brand-contract.md`);
+    `brand` vazio ou só com espaços é ausência de filtro — é assim que a opção
+    "todas as marcas" chega —, então nada é enviado à API nesse caso.
+    """
+    params: dict[str, object] = {"limit": limit, "offset": offset}
+    for key, value in (("q", q), ("brand", brand), ("brand_status", brand_status)):
+        text = (value or "").strip()
+        if text:
+            params[key] = text
+    payload = _get("/products", params)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /products")
+    return payload
+
+
+def list_brands() -> list[dict]:
+    """`GET /brands` — marcas distintas do catálogo com contagem de produtos.
+
+    Lista crua (`{brand, product_count}`), já agrupada por grafia e ordenada pelo
+    servidor: a tela não reordena nem reagrupa. Produto `sem_marca`/`pendente`
+    não vira opção de filtro, porque não tem marca para filtrar.
+    """
+    payload = _get("/brands")
     return payload if isinstance(payload, list) else []
 
 

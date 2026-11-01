@@ -1,8 +1,10 @@
 <div class="store-row store-product">
   <div class="stack tw:gap-xs compare-row-meta">
-    <div class="store-row__name store-product__name">{{ row.name }}</div>
+    <div class="row tw:gap-xs">
+      <div class="store-row__name store-product__name">{{ row.name }}</div>
+      {% include 'components/product_brand.html' with brand=row.brand %}
+    </div>
     <p class="t-body-sm t-steel">
-      {% if row.brand %}{{ row.brand }} · {% endif %}
       {% if row.category %}{{ row.category }} · {% endif %}
       {% if row.base_unit %}unidade-base {{ row.base_unit }} ({{ row.unit_long }}){% else %}unidade-base não declarada{% endif %}
     </p>

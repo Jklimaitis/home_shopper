@@ -1,0 +1,12 @@
+{% comment %}
+Rótulo único de marca de um produto. Nunca célula vazia, nunca "—".
+
+  * marca existente   → pill neutra do DS (`badge badge--store`) com a marca;
+  * `sem_marca`       → texto discreto "sem marca" (decisão registrada);
+  * `pendente`        → pill "marca a avaliar" (`badge--attention`, o mesmo
+                        vocabulário que o DS usa para "pendente");
+  * sem registro      → texto discreto "marca não registrada".
+
+A classe vem pronta de `shell/brand.py`: o template não decide tom nem texto.
+{% endcomment %}
+<span class="{{ brand.cls }}">{{ brand.text }}</span>

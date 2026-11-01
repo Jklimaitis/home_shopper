@@ -23,7 +23,7 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_safe
 
-from . import api_client, store_detail
+from . import api_client, brand as brand_mod, store_detail
 from .store_detail import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from .views import SCREENS
 
@@ -252,6 +252,19 @@ def _filter_context(params: StoreParams, path: str) -> dict:
     }
 
 
+def _brand_status_map(payload: dict) -> dict[str, str]:
+    """`{product_id: brand_status}` para as linhas da loja, quando falta marca.
+
+    Só é lido quando alguma linha chegou SEM marca: produto com marca exibe a
+    marca e não precisa de procedência para ser lido. A leitura é uma segunda
+    consulta ao catálogo (descoberta), feita no servidor — nunca no navegador.
+    """
+    rows = payload.get("products") or []
+    if not brand_mod.needs_status_lookup([(row or {}).get("brand") for row in rows]):
+        return {}
+    return brand_mod.status_by_product_id()
+
+
 def _load(store_id: str, params: StoreParams, path: str):
     """Leitura da API + montagem do contexto. Devolve `(contexto, erro)`."""
     try:
@@ -267,7 +280,13 @@ def _load(store_id: str, params: StoreParams, path: str):
 
     names = _store_names()
     prev_url, next_url = _page_urls(path, params, payload.get("page") or {})
-    context = store_detail.build(payload, store_names=names, prev_url=prev_url, next_url=next_url)
+    context = store_detail.build(
+        payload,
+        store_names=names,
+        prev_url=prev_url,
+        next_url=next_url,
+        brand_status_by_id=_brand_status_map(payload),
+    )
     context["filters"] = _filter_context(params, path)
     context["state"] = "result" if context["rows"] else "no_rows"
     return context, None
