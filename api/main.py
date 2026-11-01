@@ -2386,3 +2386,386 @@ def mark_price_alert_read(alert_id: str, user_id: str = Depends(get_current_user
     item = _price_alert_item(row)
     item["read"] = True
     return {"alert": item, "changed": not was_read, "read_rule": ALERT_READ_RULE}
+
+
+# ─── Movimentação de preço por produto/loja na janela (P06 = A, P08 = A) ─────
+#
+# O QUE ESTA ROTA É
+#
+#   O bloco de variação do Dashboard: para cada par (produto, loja, unidade) do
+#   titular, a ÚLTIMA observação dentro da janela e a variação exata contra a
+#   observação anterior do MESMO par e da MESMA unidade.
+#
+#   O SQL já existia: `v_price_movements` (db/023) dá, por observação, a anterior
+#   do mesmo par, `gap_days`, `var_pct` e `samples_30d`, sem CURRENT_DATE.
+#   Faltava a rota. Ela NÃO reescreve a variação em SQL próprio: lê a view (uma
+#   verdade sobre o par) e compõe a resposta -- duas contas da mesma variação é
+#   o defeito que a D10 eliminou no G10.
+#
+# P06 = A -- o limiar em UM lugar só
+#
+#   A faixa de estabilidade é ±10% INCLUSIVO e é da TELA. A rota não publica
+#   queda/alta/estável (a view tem `movement_class`, e ela NÃO sai daqui):
+#   entrega `var_pct` exato (2 casas, Decimal no fio -- -10.00 continua -10.00,
+#   nunca -9.999999) e `samples`, e declara o limiar em
+#   `scope.threshold_pct`/`scope.threshold_rule`. Duas superfícies decidindo a
+#   classe do movimento divergem em silêncio na primeira mudança de limiar.
+#
+# P01/P02 -- variação é comparação, não "oportunidade"
+#
+#   Nenhum campo aqui diz economia, desconto ou oportunidade: preço, unidade,
+#   as duas datas e a variação numérica exata.
+#
+# UNIDADES (ADR-0003 §1, a mesma regra de MIXED_UNITS do G07)
+#
+#   A linha é por (produto, loja, base_unit): G e ML NUNCA entram no mesmo item.
+#   Um par observado em duas unidades na janela aparece em DUAS linhas, cada uma
+#   com o seu preço e a sua variação; `pair_unit_count` > 1 avisa que aquele par
+#   tem mais de uma unidade na janela, para a tela não somar nem tirar média.
+#
+# JANELA ANCORADA NO DADO
+#
+#   janela = [as_of - (window_days - 1), as_of], inclusiva nas duas pontas (a
+#   mesma aritmética de `price_window`/db/016). `as_of` ausente = a última
+#   observação do titular, nunca CURRENT_DATE: ancorar em hoje esvaziaria o
+#   histórico inteiro. A janela seleciona o par pela ÚLTIMA observação dentro
+#   dela, e `samples` conta as observações do par/unidade DENTRO dessa janela --
+#   não o `samples_30d` fixo da view, que não aceita janela parametrizada.
+#
+#   `var_pct` é a variação contra a observação ANTERIOR do par, em qualquer
+#   data: `gap_days` e `previous_observed_at` dizem a distância, e a tela decide
+#   se aquilo é variação "da janela". Sem par anterior, `var_pct`,
+#   `previous_price` e `gap_days` vêm nulos -- nunca 0, que afirmaria que o
+#   preço não mudou.
+#
+# O QUE ESTA ROTA NÃO FAZ
+#
+#   * Não classifica o movimento nem publica o limiar aplicado (P06 é da tela).
+#   * Não agrega unidades, lojas ou produtos: uma linha por par/unidade.
+#   * Não herda filtro de outra tela: não aceita q/category_id/page (P08).
+#   * Não lê preço de outro titular: `user_id` é parâmetro do SQL e a conexão
+#     `hs_app` tem RLS por `app.user_id` como segunda barreira.
+
+MOVEMENTS_DEFAULT_LIMIT = 50
+MOVEMENTS_MAX_LIMIT = 200
+MOVEMENTS_THRESHOLD_PCT = Decimal("10")
+
+MOVEMENTS_THRESHOLD_RULE = (
+    "P06 = A: a faixa de estabilidade e +-10% INCLUSIVO e ela e da TELA -- esta "
+    "rota nao classifica o movimento nem publica queda/alta/estavel; entrega "
+    "`var_pct` exato (2 casas decimais, Decimal no fio, sem float) e `samples`"
+)
+
+MOVEMENTS_RECUT_RULE = (
+    "P08 = A: bloco com recorte proprio e rotulado -- apenas as observacoes do "
+    "titular autenticado, sem herdar filtro de produto, loja, categoria ou "
+    "janela de outra tela"
+)
+
+MOVEMENTS_WINDOW_RULE = (
+    "janela = [as_of - (window_days - 1), as_of], inclusiva nas duas pontas; a "
+    "janela seleciona o par pela ULTIMA observacao dentro dela; as_of ausente = "
+    "a ultima observacao do titular, nunca CURRENT_DATE"
+)
+
+MOVEMENTS_COMPARISON_RULE = (
+    "var_pct e a variacao exata da ultima observacao do par (produto, loja, "
+    "base_unit) contra a observacao ANTERIOR do MESMO par e da MESMA unidade, "
+    "em qualquer data; gap_days e a distancia entre as duas e "
+    "previous_observed_at e a data da anterior. Sem observacao anterior, "
+    "var_pct/previous_price/gap_days sao nulos (nunca 0) e `state` diz por que"
+)
+
+MOVEMENTS_MIXED_UNITS_RULE = (
+    "unidade heterogenea nunca e agregada no mesmo item (mesma regra de "
+    "MIXED_UNITS do G07): a linha e por (produto, loja, base_unit), e um par com "
+    "G e ML na janela aparece em DUAS linhas, cada uma com seu preco e sua "
+    "variacao; `pair_unit_count` > 1 avisa que o par tem mais de uma unidade na "
+    "janela -- nenhuma media, soma ou comparacao entre unidades e publicada"
+)
+
+MOVEMENTS_ORDERING = (
+    "observed_at DESC, product_name ASC, store_name ASC, base_unit ASC, "
+    "product_id ASC, store_id ASC"
+)
+
+MOVEMENTS_ORDERING_RULE = (
+    "observacao mais recente primeiro; o desempate vai do rotulo ao id "
+    "(product_name, store_name, base_unit, product_id, store_id) -- chave total, "
+    "porque (produto, loja, base_unit) e unico nesta resposta; duas chamadas "
+    "devolvem a mesma ordem"
+)
+
+MOVEMENTS_NO_PAIR_LABEL = (
+    "primeira observacao deste par na base: nao existe preco anterior para "
+    "comparar (var_pct nulo, nunca 0)"
+)
+
+MOVEMENTS_NO_BASE_LABEL = "sem observacao de preco na janela"
+
+MOVEMENTS_NO_VARIATION_BASE_LABEL = (
+    "o par tem observacao anterior, mas ela nao permite calcular variacao "
+    "(preco anterior igual a zero): var_pct nulo, nunca 0"
+)
+
+
+class PriceMovementItem(BaseModel):
+    """Uma linha por par (produto, loja, base_unit), com a variação exata."""
+
+    product_id: UUID
+    product_name: str
+    store_id: UUID
+    store_name: str
+    base_unit: Literal["UN", "G", "ML"]     # a unidade do preço desta linha
+    price: Decimal                          # base_price da última observação
+    observed_at: date                       # data da última observação na janela
+    previous_price: Decimal | None = None   # a observação anterior do mesmo par
+    previous_observed_at: date | None = None
+    # Exato, Decimal no fio: -10.00 é -10.00 (P06). Nulo quando não há par.
+    var_pct: Decimal | None = None
+    samples: int                            # observações do par/unidade na janela
+    gap_days: int | None = None             # dias entre as duas observações
+    # > 1 = este par tem mais de uma unidade na janela (nada é agregado).
+    pair_unit_count: int
+    # COMPARED = há var_pct; NO_PREVIOUS = primeira observação do par;
+    # NO_VARIATION_BASE = há anterior, mas ela não permite calcular (preço 0).
+    state: Literal["COMPARED", "NO_PREVIOUS", "NO_VARIATION_BASE"]
+
+
+class PriceMovementScope(BaseModel):
+    """O recorte desta resposta, declarado no corpo -- nunca implícito (P08)."""
+
+    label: str
+    recut_rule: str
+    window_days: int
+    as_of: date | None = None               # âncora da janela (nunca CURRENT_DATE)
+    window_start: date | None = None        # primeira data da janela (inclusive)
+    window_end: date | None = None          # última data da janela (inclusive)
+    window_rule: str
+    comparison_rule: str
+    ordering: Literal[
+        "observed_at DESC, product_name ASC, store_name ASC, base_unit ASC, "
+        "product_id ASC, store_id ASC"
+    ]
+    ordering_rule: str
+    limit: int
+    returned: int
+    total: int                              # pares no recorte (todas as páginas)
+    has_more: bool
+    threshold_pct: Decimal                  # P06: ±10 inclusivo
+    threshold_rule: str
+    mixed_units_rule: str
+    mixed_unit_pairs: int                   # pares (produto, loja) com > 1 unidade
+    no_pair_label: str
+    no_variation_base_label: str
+    no_base_label: str
+
+
+class PriceMovements(BaseModel):
+    scope: PriceMovementScope
+    movements: list[PriceMovementItem]
+
+
+# As CTEs, na ordem em que a regra se lê:
+#   anchor    a âncora: `as_of` pedido ou a última observação do titular
+#   windowed  as observações do titular DENTRO da janela (todas, de todos os
+#             pares) -- é daqui que saem tanto as amostras quanto as unidades
+#   counted   `samples` = nº de observações do par/unidade na janela. Vem de
+#             window function porque `count(DISTINCT ...) OVER (...)` não existe
+#             no PostgreSQL: a contagem de unidades precisa da CTE `units`
+#   units     `pair_unit_count` = unidades distintas do par (produto, loja) na
+#             janela -- o aviso de unidade heterogênea, sem agregar nada
+#   latest    a ÚLTIMA observação de cada par/unidade dentro da janela
+#
+# A definição do recorte fica em UM lugar (`MOVEMENTS_CTES`), consumida pelas
+# duas consultas: a página (`MOVEMENTS_SQL`) e os totais do recorte inteiro
+# (`MOVEMENTS_TOTALS_SQL`). Um segundo SELECT escrito à mão divergiria na
+# primeira alteração -- o precedente é `ALERT_COLUMNS`.
+MOVEMENTS_CTES = """
+    WITH anchor AS (
+        SELECT coalesce(%(as_of)s::date, max(ref_date)) AS as_of
+          FROM price_refs
+         WHERE user_id = %(user_id)s
+    ),
+    windowed AS (
+        SELECT m.product_id, m.store_id, m.base_unit, m.price_ref_id,
+               m.ref_date, m.base_price, m.prev_date, m.prev_price,
+               m.gap_days, m.var_pct
+          FROM v_price_movements m
+         CROSS JOIN anchor a
+         WHERE m.user_id = %(user_id)s
+           AND a.as_of IS NOT NULL
+           AND m.ref_date BETWEEN a.as_of - (%(window_days)s::integer - 1)
+                              AND a.as_of
+    ),
+    counted AS (
+        SELECT w.*,
+               count(*) OVER (PARTITION BY w.product_id, w.store_id, w.base_unit)
+                                                            AS samples
+          FROM windowed w
+    ),
+    units AS (
+        SELECT product_id, store_id, count(DISTINCT base_unit)::int
+                                                    AS pair_unit_count
+          FROM windowed
+         GROUP BY product_id, store_id
+    ),
+    latest AS (
+        SELECT DISTINCT ON (c.product_id, c.store_id, c.base_unit) c.*
+          FROM counted c
+         ORDER BY c.product_id, c.store_id, c.base_unit,
+                  c.ref_date DESC, c.price_ref_id DESC
+    )
+"""
+
+MOVEMENTS_SQL = MOVEMENTS_CTES + """
+    SELECT l.product_id, p.name AS product_name,
+           l.store_id, s.name AS store_name,
+           l.base_unit, l.base_price AS price, l.ref_date AS observed_at,
+           l.prev_date AS previous_observed_at, l.prev_price AS previous_price,
+           l.var_pct, l.samples, l.gap_days, u.pair_unit_count
+      FROM latest l
+      JOIN products p ON p.id = l.product_id
+      JOIN stores   s ON s.id = l.store_id
+      JOIN units    u ON u.product_id = l.product_id
+                     AND u.store_id   = l.store_id
+     ORDER BY l.ref_date DESC, p.name ASC, s.name ASC, l.base_unit ASC,
+              l.product_id ASC, l.store_id ASC
+     LIMIT %(limit)s
+"""
+
+MOVEMENTS_TOTALS_SQL = MOVEMENTS_CTES + """
+    SELECT (SELECT count(*)::int FROM latest)                   AS total,
+           (SELECT count(*)::int FROM units
+             WHERE pair_unit_count > 1)                         AS mixed_unit_pairs,
+           (SELECT as_of FROM anchor)                           AS as_of
+"""
+
+
+def _price_movement_item(row: dict[str, Any]) -> dict[str, Any]:
+    """Linha do banco -> movimento no fio. Nada é recalculado aqui.
+
+    A variação é a da view (db/023), não uma segunda conta: se `var_pct` é nulo
+    a linha continua sendo devolvida -- o par existe, o que não existe é base de
+    comparação, e `state` diz qual dos dois casos é.
+    """
+    if row["var_pct"] is not None:
+        state = "COMPARED"
+    elif row["previous_observed_at"] is not None:
+        state = "NO_VARIATION_BASE"
+    else:
+        state = "NO_PREVIOUS"
+    return {
+        "product_id": row["product_id"],
+        "product_name": row["product_name"],
+        "store_id": row["store_id"],
+        "store_name": row["store_name"],
+        "base_unit": row["base_unit"],
+        "price": row["price"],
+        "observed_at": row["observed_at"],
+        "previous_price": row["previous_price"],
+        "previous_observed_at": row["previous_observed_at"],
+        "var_pct": row["var_pct"],
+        "samples": int(row["samples"]),
+        "gap_days": row["gap_days"],
+        "pair_unit_count": int(row["pair_unit_count"]),
+        "state": state,
+    }
+
+
+def _price_movement_label(returned: int, total: int, limit: int, window_days: int,
+                          as_of: date | None, mixed_unit_pairs: int) -> str:
+    """Rótulo do recorte (P08): o que está sendo listado, com que janela e âncora."""
+    if as_of is None:
+        return (f"movimentação de preço — recorte próprio do titular: sem "
+                f"observação na janela de {window_days} dias")
+    page = f"{returned} de {total} par(es) produto/loja/unidade"
+    page += ", há mais" if returned < total else ", fim da lista"
+    mixed = (f"{mixed_unit_pairs} par(es) com mais de uma unidade"
+             if mixed_unit_pairs else "nenhum par com unidade mista")
+    return (f"movimentação de preço — recorte próprio do titular: janela de "
+            f"{window_days} dias encerrada em {as_of}; {page} (limite {limit}); "
+            f"{mixed}; observação mais recente primeiro")
+
+
+@app.get("/price-movements", response_model=PriceMovements)
+def list_price_movements(
+    user_id: str = Depends(get_current_user_id),
+    window_days: int = Query(PRICE_WINDOW_DEFAULT_DAYS, ge=1, le=PRICE_WINDOW_MAX_DAYS),
+    as_of: date | None = Query(None),
+    limit: int = Query(MOVEMENTS_DEFAULT_LIMIT, ge=1, le=MOVEMENTS_MAX_LIMIT),
+):
+    """Movimentação de preço por par (produto, loja, unidade) na janela.
+
+    Uma linha por par/unidade: a última observação dentro da janela
+    (`price`, `base_unit`, `observed_at`, `samples`) e a variação exata contra a
+    observação anterior do mesmo par (`previous_price`, `previous_observed_at`,
+    `var_pct`, `gap_days`). Unidades heterogêneas nunca entram no mesmo item:
+    um par com G e ML vem em duas linhas e `pair_unit_count` avisa (G07).
+
+    `window_days` é a janela que TERMINA em `as_of`, inclusive nas duas pontas;
+    `as_of` ausente = a última observação do titular, nunca `CURRENT_DATE`.
+
+    Ordem determinística `observed_at DESC, product_name, store_name, base_unit,
+    product_id, store_id` com `limit` (1..200, padrão 50). `scope` declara o
+    recorte (P08), o limiar ±10% inclusive (P06) e os totais do recorte inteiro.
+    """
+    params: dict[str, Any] = {
+        "user_id": user_id,
+        "window_days": window_days,
+        "as_of": as_of,
+        "limit": limit,
+    }
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        # Totais do RECORTE antes da página: `has_more` e o rótulo não podem
+        # depender de quantas linhas couberam no limite.
+        cur.execute(MOVEMENTS_TOTALS_SQL, params)
+        totals = cast(dict[str, Any] | None, cur.fetchone())
+        cur.execute(MOVEMENTS_SQL, params)
+        rows = cast(list[dict[str, Any]], cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+    if totals is None:
+        # A consulta de totais tem agregados sem GROUP BY: uma linha, sempre.
+        # Um resultado vazio aqui é banco fora do contrato, não "sem movimento".
+        raise HTTPException(status_code=503, detail="Movimentação indisponível")
+
+    anchor = totals["as_of"]
+    total = int(totals["total"])
+    mixed_unit_pairs = int(totals["mixed_unit_pairs"])
+    movements = [_price_movement_item(row) for row in rows]
+
+    return {
+        "scope": {
+            "label": _price_movement_label(len(movements), total, limit,
+                                           window_days, anchor, mixed_unit_pairs),
+            "recut_rule": MOVEMENTS_RECUT_RULE,
+            "window_days": window_days,
+            "as_of": anchor,
+            "window_start": (
+                anchor - timedelta(days=window_days - 1) if anchor is not None else None
+            ),
+            "window_end": anchor,
+            "window_rule": MOVEMENTS_WINDOW_RULE,
+            "comparison_rule": MOVEMENTS_COMPARISON_RULE,
+            "ordering": MOVEMENTS_ORDERING,
+            "ordering_rule": MOVEMENTS_ORDERING_RULE,
+            "limit": limit,
+            "returned": len(movements),
+            "total": total,
+            "has_more": len(movements) < total,
+            "threshold_pct": MOVEMENTS_THRESHOLD_PCT,
+            "threshold_rule": MOVEMENTS_THRESHOLD_RULE,
+            "mixed_units_rule": MOVEMENTS_MIXED_UNITS_RULE,
+            "mixed_unit_pairs": mixed_unit_pairs,
+            "no_pair_label": MOVEMENTS_NO_PAIR_LABEL,
+            "no_variation_base_label": MOVEMENTS_NO_VARIATION_BASE_LABEL,
+            "no_base_label": MOVEMENTS_NO_BASE_LABEL,
+        },
+        "movements": movements,
+    }
