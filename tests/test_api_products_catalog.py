@@ -192,10 +192,12 @@ class CatalogAsgiTests(unittest.TestCase):
         rows = [
             {"id": uuid.UUID(PROD_A), "name": "ARROZ BRANCO 5KG", "brand": None,
              "base_unit": "G", "category_id": uuid.UUID(CAT_A),
-             "category_name": "Synthetic Food", "total_matched": 2},
+             "category_name": "Synthetic Food", "total_matched": 2,
+             "brand_origem": None, "brand_status": "sem_marca"},
             {"id": uuid.UUID(PROD_B), "name": "LEITE UHT 1L", "brand": "Synthetic",
              "base_unit": "ML", "category_id": None,
-             "category_name": None, "total_matched": 2},
+             "category_name": None, "total_matched": 2,
+             "brand_origem": "derivado", "brand_status": "com_marca"},
         ]
         recorder = Recorder(rows=rows, matched=2)
         app = load_app(recorder)

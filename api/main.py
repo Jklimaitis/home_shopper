@@ -93,17 +93,33 @@ class Product(BaseModel):
 
 
 class CatalogProduct(Product):
-    """Produto do catalogo com a categoria resolvida (G06).
+    """Produto do catalogo com a categoria resolvida (G06) e a procedencia da marca.
 
     `Product` continua sendo o modelo da escrita e do detalhe do produto -- que
     nao expoe categoria. A DESCOBERTA precisa dela: sem `category_id`/`category`
     na resposta, o filtro de categoria nao e verificavel na tela (G06 aberto
     desde 2026-10-18). Os dois campos sao aditivos: quem ja le `list[Product]`
     continua lendo os mesmos quatro campos e mais dois.
+
+    `brand_origem`/`brand_status` (db/026) sao a PROCEDENCIA da marca, tambem
+    aditivos e nulos quando nao ha registro: `brand_status = 'sem_marca'` e
+    decisao (produto sem fabricante: hortifruti, corte, granel), enquanto
+    `brand_status IS NULL` e lacuna (ninguem avaliou). Sem eles na resposta o
+    consumidor nao distingue as duas -- e trataria 103 produtos decididos como
+    catalogo por revisar.
     """
 
     category_id: UUID | None = None
     category: str | None = None
+    brand_origem: str | None = None
+    brand_status: str | None = None
+
+
+class BrandSummary(BaseModel):
+    """Uma marca do catalogo com quantos produtos a tem (para `GET /brands`)."""
+
+    brand: str
+    product_count: int
 
 
 class CatalogPage(BaseModel):
@@ -162,35 +178,91 @@ CATALOG_SORT = {
 # conjunto FILTRADO inteiro (a janela roda antes do LIMIT), entao `matched` nao e
 # o tamanho da pagina. `category_id` vai como TEXTO porque o cast `::uuid` espera
 # texto e o psycopg2 nao adapta `uuid.UUID` (o 500 de `/stores/{id}/products`).
+#
+# MARCA (db/026). `brand` e filtro de igualdade EXATA no valor canonico, sem
+# diferenciar caixa: `lower()` nos dois lados faz "nestle" achar "Nestle" e
+# "NESTLE" sem transformar o filtro em busca por pedaco (`LIKE '%...%'` casaria
+# "Nestle Ninho" com "Nestle" e inflaria a comparacao). Efeito colateral
+# declarado: a expressao `lower(p.brand)` nao usa `idx_products_brand` (o indice
+# e sobre `brand`); com 384 linhas o plano e irrelevante -- um indice funcional
+# seria migration nova, e este card nao cria `db/027`.
+#
+# `brand_status` filtra o ESTADO, nao o valor: e o unico jeito de pedir os 103
+# produtos decididos `sem_marca` (que tem `brand IS NULL` por decisao, nao por
+# lacuna). Os dois filtros combinam por AND com `q`/`category_id`, como todo
+# filtro desta rota.
 CATALOG_SQL = """
     SELECT p.id, p.name, p.brand, p.base_unit,
+           p.brand_origem, p.brand_status,
            p.category_id, c.name AS category_name,
            count(*) OVER () AS total_matched
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
      WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
+       AND (%(brand)s::text IS NULL OR lower(p.brand) = lower(%(brand)s::text))
+       AND (%(brand_status)s::text IS NULL OR p.brand_status = %(brand_status)s::text)
      ORDER BY {order_by}
      LIMIT %(limit)s OFFSET %(offset)s
 """
 
 # Fallback do `matched` quando a pagina pedida esta ALEM do fim: nao ha linha
 # para carregar o `count(*) OVER ()` e devolver zero afirmaria que o filtro nao
-# casou nada. Aqui o total e o do filtro, medido.
+# casou nada. Aqui o total e o do filtro, medido. O WHERE e o MESMO do
+# `CATALOG_SQL` -- dois WHERE que divergem fariam `matched` mentir em silencio.
 CATALOG_MATCHED_SQL = """
     SELECT count(*)::int AS matched
       FROM products p
      WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
+       AND (%(brand)s::text IS NULL OR lower(p.brand) = lower(%(brand)s::text))
+       AND (%(brand_status)s::text IS NULL OR p.brand_status = %(brand_status)s::text)
+"""
+
+# `GET /brands`: as marcas que EXISTEM no catalogo, com a contagem de produtos.
+#
+# Duas decisoes que a query carrega:
+#
+#   1. `brand IS NOT NULL` + `btrim(brand) <> ''`: produto `sem_marca` nao tem
+#      marca (e o `sem_marca` e decisao registrada, nao um nome de marca) e
+#      marca em branco nao e marca. Nenhum dos dois vira opcao de filtro.
+#   2. Agrupamento por `lower(brand)`: o filtro de `GET /products` nao diferencia
+#      caixa, entao "Nestle" e "NESTLE" sao A MESMA marca na busca. Listar as
+#      duas grafias daria duas opcoes que devolvem o mesmo conjunto, e a
+#      contagem de cada uma seria meia verdade. Agrupa, soma e escolhe a grafia
+#      mais frequente (empate: ordem alfabetica) -- determinístico, nao "a
+#      primeira que o banco devolver".
+BRANDS_SQL = """
+    WITH por_grafia AS (
+        SELECT brand, count(*)::int AS cnt
+          FROM products
+         WHERE brand IS NOT NULL AND btrim(brand) <> ''
+         GROUP BY brand
+    ), por_marca AS (
+        SELECT lower(brand) AS chave,
+               (array_agg(brand ORDER BY cnt DESC, brand))[1] AS brand,
+               sum(cnt)::int AS product_count
+          FROM por_grafia
+         GROUP BY lower(brand)
+    )
+    SELECT brand, product_count
+      FROM por_marca
+     ORDER BY chave, brand
 """
 
 
-def _catalog_params(q: str | None, category_id: UUID | None,
-                    limit: int, offset: int) -> dict[str, Any]:
+def _catalog_params(q: str | None, category_id: UUID | None, brand: str | None,
+                    brand_status: str | None, limit: int, offset: int) -> dict[str, Any]:
+    # `?brand=` (vazio) e como o "todas" de um formulario HTML chega aqui: nao e
+    # o pedido de uma marca chamada "". Vira ausencia de filtro, e nao um filtro
+    # que nunca casa. Espacos nas pontas sao digitacao, nao parte do nome.
+    brand_value = brand.strip() if brand is not None else None
     return {
         "q": q,
         "q_pattern": f"%{_escape_like(q)}%" if q is not None else None,
         "category_id": str(category_id) if category_id is not None else None,
+        "brand": brand_value or None,
+        "brand_status": brand_status,
         "limit": limit,
         "offset": offset,
     }
@@ -200,11 +272,13 @@ def _catalog_params(q: str | None, category_id: UUID | None,
 def list_products(
     q: str | None = None,
     category_id: UUID | None = None,
+    brand: str | None = None,
+    brand_status: Literal["com_marca", "sem_marca", "pendente"] | None = None,
     sort: Literal["name", "category"] = "name",
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
-    """Descoberta do catalogo canonico: texto, categoria e paginacao.
+    """Descoberta do catalogo canonico: texto, categoria, marca e paginacao.
 
     Leitura PUBLICA (sem JWT): o catalogo e compartilhado e nao tem recorte por
     titular (ADR-0004), entao a conexao e a da aplicacao sem `app.user_id`.
@@ -212,12 +286,19 @@ def list_products(
     pela categoria; produto SEM categoria continua na resposta enquanto nao
     houver filtro de categoria.
 
-    Mudanca de forma registrada em `docs/api/2026-10-29-product-catalog-contract.md`:
-    a resposta deixou de ser o array cru de `Product` e passou a ser
-    `{page, products}` (com `category_id`/`category` por produto). O array cru
-    continua em `GET /products/list` -- a superficie v1 congelada.
+    `brand` e igualdade exata sem diferenciar caixa; `brand_status` aceita
+    `com_marca`/`sem_marca`/`pendente` e e validado ANTES da leitura (valor fora
+    da lista e 422, nao uma lista vazia silenciosa). Cada produto carrega
+    `brand_origem`/`brand_status` -- nulos para o produto legado, que tem marca
+    sem procedencia registrada.
+
+    Mudanca de forma registrada em `docs/api/2026-10-29-product-catalog-contract.md`
+    (G06) e em `docs/api/2026-11-01-product-brand-contract.md` (marca): a
+    resposta deixou de ser o array cru de `Product` e passou a ser
+    `{page, products}`. O array cru continua em `GET /products/list` -- a
+    superficie v1 congelada, que NAO ganhou os campos de marca.
     """
-    params = _catalog_params(q, category_id, limit, offset)
+    params = _catalog_params(q, category_id, brand, brand_status, limit, offset)
 
     conn = get_connection()
     cur = conn.cursor()
@@ -242,6 +323,8 @@ def list_products(
             "base_unit": row["base_unit"],
             "category_id": row["category_id"],
             "category": row["category_name"],
+            "brand_origem": row["brand_origem"],
+            "brand_status": row["brand_status"],
         }
         for row in rows
     ]
@@ -256,6 +339,27 @@ def list_products(
         },
         "products": products,
     }
+
+
+@app.get("/brands", response_model=list[BrandSummary])
+def list_brands():
+    """As marcas do catalogo, para alimentar o filtro por marca.
+
+    Publica como o resto do catalogo (ADR-0004): `products` e compartilhado e a
+    conexao e a da aplicacao sem `app.user_id`. Devolve uma linha por marca,
+    ordenada por nome, com `product_count` contando SO os produtos que tem
+    aquela marca. Produto `sem_marca`/`pendente` (marca nula, por decisao ou por
+    falta de avaliacao) nao aparece: nao ha marca para listar.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(BRANDS_SQL)
+        return cur.fetchall()
+    finally:
+        cur.close()
+        conn.close()
+
 
 
 # Superficie v1 congelada: o array cru de `Product` que `GET /products` devolvia
