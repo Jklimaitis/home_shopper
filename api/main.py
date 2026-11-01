@@ -13,6 +13,7 @@ from auth import (
     get_current_user_id, require_catalog_admin,
 )
 import json
+import re
 import sys
 from pathlib import Path
 import psycopg2
@@ -2386,3 +2387,297 @@ def mark_price_alert_read(alert_id: str, user_id: str = Depends(get_current_user
     item = _price_alert_item(row)
     item["read"] = True
     return {"alert": item, "changed": not was_read, "read_rule": ALERT_READ_RULE}
+
+
+# ─── Gasto por mês: série do titular ancorada na última compra (G03, P08 = A) ─
+#
+# `v_monthly_spend` existe desde db/004 (gasto por mês e por loja) mas nunca foi
+# exposta por HTTP -- e ela NÃO serve a esta tela: agrupa por (user, loja, mês),
+# então um mês com duas lojas aparece duas vezes e um mês sem compra não aparece
+# nenhuma. O Dashboard precisa de uma série contígua por mês, com zero explícito.
+#
+# FONTE -- `purchase_notes` (camada confiável): `amount_paid` (NUMERIC(12,2)),
+# `purchase_date` e `user_id`. Nenhuma linha de `staging_*`, nenhum `line_items`:
+# gasto é o que foi pago na nota, não o preço por unidade das linhas (essa rota
+# não converte unidade -- ADR-0003 §1 vale para preço, não para gasto).
+#
+# P08 = A -- o mês final da série é o mês da ÚLTIMA COMPRA do titular
+#   (`max(purchase_date)`), NUNCA o mês corrente: uma tela que abre em "outubro"
+#   com a última compra em julho mostra um mês vazio e mente sobre o gasto. A
+#   âncora e as duas datas do titular (`first_purchase_date`,
+#   `last_purchase_date`) vão no payload para o seletor da tela; `end_month`
+#   explícito substitui a âncora e o `scope.anchor_source` diz qual dos dois
+#   valeu.
+#
+# SÉRIE CONTÍGUA -- `generate_series` cobre TODOS os meses do intervalo. Mês sem
+#   compra sai com `amount_paid = "0.00"` e `note_count = 0`: zero é medição
+#   dentro do intervalo, não ausência. Mês fora do intervalo não existe na série
+#   (recorte é o intervalo, não o histórico inteiro).
+#
+# P02 -- gasto não é economia. `amount_paid` somado é o que saiu do bolso; esta
+#   rota não deriva economia média, desconto, percentual nem "quanto daria para
+#   economizar". O texto de `spend_rule` declara isso no próprio corpo.
+#
+# VALORES -- `Decimal` no fio (string JSON), como gravados: `10.10 + 20.25` é
+#   `30.35`, nunca `30.349999...`. Nenhuma conversão de unidade, nenhuma
+#   normalização de moeda.
+
+SPEND_DEFAULT_MONTHS = 6
+SPEND_MAX_MONTHS = 24
+
+SPEND_RECUT_RULE = (
+    "P08 = A: recorte proprio e rotulado -- apenas as compras do titular "
+    "autenticado (`purchase_notes.user_id`), sem herdar filtro de produto, loja, "
+    "categoria ou janela de preco de outra tela; nao existe agregado global"
+)
+
+SPEND_ANCHOR_RULE = (
+    "P08 = A: o mes final da serie e o mes da ULTIMA compra do titular "
+    "(max(purchase_date)) -- nunca o mes corrente; `end_month` explicito "
+    "substitui a ancora e `anchor_source` diz qual dos dois valeu"
+)
+
+SPEND_ORDERING = "month ASC"
+
+SPEND_ORDERING_RULE = (
+    "do mes mais antigo para o mais recente; a serie e contigua (generate_series) "
+    "e todo mes do intervalo aparece, com zero explicito quando nao houve compra"
+)
+
+SPEND_CURRENCY_RULE = (
+    "valores monetarios como Decimal (string JSON), somados como gravados em "
+    "`purchase_notes.amount_paid` (NUMERIC(12,2)); esta rota NAO converte unidade "
+    "nem normaliza moeda"
+)
+
+SPEND_SPEND_RULE = (
+    "P02: `amount_paid` somado e gasto, nao economia -- nenhum indicador de "
+    "economia media, desconto ou percentual e derivado deste payload"
+)
+
+_SPEND_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class SpendingMonth(BaseModel):
+    """Um mês da série. Mês sem compra existe, com zero explícito."""
+
+    month: str                 # "YYYY-MM"
+    month_start: date          # primeiro dia do mês
+    month_end: date            # último dia do mês
+    amount_paid: Decimal       # soma de `purchase_notes.amount_paid` no mês
+    note_count: int            # quantas notas caíram no mês
+
+
+class SpendingScope(BaseModel):
+    """O recorte desta série, declarado no corpo (P08 = A)."""
+
+    label: str
+    recut_rule: str
+    anchor_rule: str
+    # LAST_PURCHASE = âncora derivada de max(purchase_date); END_MONTH = o mês
+    # foi pedido explicitamente. None = titular sem compra e sem âncora pedida.
+    anchor_source: Literal["LAST_PURCHASE", "END_MONTH"] | None = None
+    anchor_month: str | None = None       # "YYYY-MM" da âncora resolvida
+    end_month: str | None = None          # eco do parâmetro, quando enviado
+    window_months: int                    # tamanho do intervalo pedido
+    first_month: str | None = None        # primeiro mês da série devolvida
+    last_month: str | None = None         # último mês da série devolvida
+    first_purchase_date: date | None = None   # histórico INTEIRO do titular
+    last_purchase_date: date | None = None    # histórico INTEIRO do titular
+    last_purchase_month: str | None = None
+    ordering: Literal["month ASC"]
+    ordering_rule: str
+    currency_rule: str
+    spend_rule: str
+
+
+class MonthlySpend(BaseModel):
+    scope: SpendingScope
+    months: list[SpendingMonth]
+    total_amount_paid: Decimal          # soma da SÉRIE (não do histórico)
+    total_notes: int                    # notas dentro da série
+
+
+# Uma consulta. As CTEs, na ordem em que a regra se lê:
+#   holder   as datas do histórico do titular (min/max), sempre uma linha
+#   anchor   o mês final: `end_month` pedido ou o mês da última compra
+#   series   generate_series do intervalo -- é daqui que sai o zero explícito
+#   spent    o gasto por mês do titular (uma linha por mês COM compra)
+#
+# `holder` à esquerda do LEFT JOIN: um titular sem compra continua devolvendo
+# UMA linha (datas nulas, série vazia) em vez de zero linhas -- "sem compra" e
+# "consulta não rodou" passam a ser distinguíveis pela própria resposta.
+MONTHLY_SPEND_SQL = """
+    WITH holder AS (
+        SELECT min(purchase_date) AS first_purchase_date,
+               max(purchase_date) AS last_purchase_date
+          FROM purchase_notes
+         WHERE user_id = %(user_id)s
+    ),
+    anchor AS (
+        SELECT coalesce(%(end_month)s::date,
+                        date_trunc('month', h.last_purchase_date)::date) AS month_start
+          FROM holder h
+    ),
+    series AS (
+        SELECT gs::date AS month_start
+          FROM anchor a
+          CROSS JOIN LATERAL generate_series(
+                 a.month_start - make_interval(months => (%(months)s::integer - 1)),
+                 a.month_start,
+                 interval '1 month') AS gs
+         WHERE a.month_start IS NOT NULL
+    ),
+    spent AS (
+        SELECT date_trunc('month', n.purchase_date)::date AS month_start,
+               sum(n.amount_paid)                        AS amount_paid,
+               count(*)::int                             AS note_count
+          FROM purchase_notes n
+         WHERE n.user_id = %(user_id)s
+         GROUP BY 1
+    )
+    SELECT h.first_purchase_date,
+           h.last_purchase_date,
+           s.month_start,
+           (s.month_start + interval '1 month' - interval '1 day')::date AS month_end,
+           coalesce(sp.amount_paid, 0)::numeric(18,2) AS amount_paid,
+           coalesce(sp.note_count, 0)::int            AS note_count
+      FROM holder h
+      LEFT JOIN series s ON TRUE
+      LEFT JOIN spent sp ON sp.month_start = s.month_start
+     ORDER BY s.month_start
+"""
+
+
+def _parse_spend_month(value: str) -> date:
+    """`YYYY-MM` -> primeiro dia do mês. Qualquer outra forma é 422.
+
+    Sem ``date.fromisoformat``: ele aceita `2026-10-01` e devolveria um dia
+    arbitrário do mês, o que faria o intervalo começar em outro lugar.
+    """
+    if not isinstance(value, str) or not _SPEND_MONTH_RE.match(value):
+        raise HTTPException(status_code=422, detail="end_month inválido (use YYYY-MM)")
+    year, month = value.split("-")
+    return date(int(year), int(month), 1)
+
+
+def _month_label(value: date) -> str:
+    """`date` -> "YYYY-MM" (o mês como a tela escreve)."""
+    return f"{value.year:04d}-{value.month:02d}"
+
+
+def _spending_label(first_month: str | None, last_month: str | None,
+                    anchor_source: str | None, zero_months: int) -> str:
+    """Rótulo do recorte (P08): qual intervalo, qual âncora e quantos zeros."""
+    if first_month is None or last_month is None:
+        return ("gasto por mês — recorte próprio do titular: sem compra registrada, "
+                "série vazia (nenhum mês é inventado)")
+    base = f"gasto por mês — recorte próprio do titular: {first_month} a {last_month}"
+    if anchor_source == "END_MONTH":
+        base += f", âncora no mês pedido em end_month ({last_month})"
+    else:
+        base += f", âncora na última compra ({last_month})"
+    if zero_months:
+        base += f"; {zero_months} mês(es) sem compra na série contam zero"
+    else:
+        base += "; todo mês da série tem compra"
+    return base
+
+
+@app.get("/spending/monthly", response_model=MonthlySpend)
+def get_monthly_spend(
+    user_id: str = Depends(get_current_user_id),
+    months: int = Query(SPEND_DEFAULT_MONTHS, ge=1, le=SPEND_MAX_MONTHS),
+    end_month: str | None = None,
+):
+    """Gasto do titular por mês, com o mês final ancorado na última compra.
+
+    A série é contígua: `months` meses terminando em `end_month` ou, sem ele,
+    no mês da **última compra** do titular — nunca no mês corrente (P08 = A).
+    Mês sem compra vem com `amount_paid = "0.00"` e `note_count = 0`: zero
+    explícito dentro do intervalo, não ausência.
+
+    `scope.first_purchase_date`/`last_purchase_date` são do histórico inteiro do
+    titular (fora do intervalo também), para a tela ancorar o seletor. Os valores
+    são `Decimal` somados como gravados e esta rota não converte unidade nem
+    deriva indicador de economia (P02).
+    """
+    anchor_start = _parse_spend_month(end_month) if end_month is not None else None
+    params = {
+        "user_id": user_id,
+        "months": months,
+        "end_month": anchor_start,
+    }
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        cur.execute(MONTHLY_SPEND_SQL, params)
+        rows = cast(list[dict[str, Any]], cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+    if not rows:
+        # `holder` tem agregado sem GROUP BY: uma linha, sempre. Zero linhas aqui
+        # é banco fora do contrato, não "sem compra".
+        raise HTTPException(status_code=503, detail="Gasto indisponível")
+
+    first_purchase: date | None = rows[0]["first_purchase_date"]
+    last_purchase: date | None = rows[0]["last_purchase_date"]
+    filled = [row for row in rows if row["month_start"] is not None]
+
+    series = [
+        {
+            "month": _month_label(row["month_start"]),
+            "month_start": row["month_start"],
+            "month_end": row["month_end"],
+            "amount_paid": row["amount_paid"],
+            "note_count": int(row["note_count"]),
+        }
+        for row in filled
+    ]
+
+    total_amount = sum((row["amount_paid"] for row in filled), Decimal("0.00"))
+    total_notes = sum(int(row["note_count"]) for row in filled)
+    zero_months = sum(1 for row in filled if int(row["note_count"]) == 0)
+
+    if anchor_start is not None:
+        anchor_source: str | None = "END_MONTH"
+        anchor_month = _month_label(anchor_start)
+    elif last_purchase is not None:
+        anchor_source = "LAST_PURCHASE"
+        anchor_month = _month_label(last_purchase)
+    else:
+        anchor_source = None
+        anchor_month = None
+
+    first_month = series[0]["month"] if series else None
+    last_month = series[-1]["month"] if series else None
+
+    return {
+        "scope": {
+            "label": _spending_label(first_month, last_month, anchor_source,
+                                     zero_months),
+            "recut_rule": SPEND_RECUT_RULE,
+            "anchor_rule": SPEND_ANCHOR_RULE,
+            "anchor_source": anchor_source,
+            "anchor_month": anchor_month,
+            "end_month": end_month,
+            "window_months": months,
+            "first_month": first_month,
+            "last_month": last_month,
+            "first_purchase_date": first_purchase,
+            "last_purchase_date": last_purchase,
+            "last_purchase_month": (
+                _month_label(last_purchase) if last_purchase is not None else None
+            ),
+            "ordering": SPEND_ORDERING,
+            "ordering_rule": SPEND_ORDERING_RULE,
+            "currency_rule": SPEND_CURRENCY_RULE,
+            "spend_rule": SPEND_SPEND_RULE,
+        },
+        "months": series,
+        "total_amount_paid": total_amount,
+        "total_notes": total_notes,
+    }
