@@ -60,9 +60,12 @@ STORE_NAME = {
     STORE_A: "Synthetic Movement Market A",
     STORE_B: "Synthetic Movement Market B",
 }
+# CNPJ proprio deste modulo: `tests/test_api_monthly_spend.py` usa ...0301/0302 com
+# OUTROS ids de loja, e `uk_stores_cnpj` faz o INSERT com ON CONFLICT DO NOTHING ser
+# descartado -- a loja deste modulo nao existia e o price_refs caia em FK quebrada.
 STORE_CNPJ = {
-    STORE_A: "90000000000301",
-    STORE_B: "90000000000302",
+    STORE_A: "90000000000303",
+    STORE_B: "90000000000304",
 }
 # (nome, base_unit padrao, preco padrao)
 PRODUCT = {
