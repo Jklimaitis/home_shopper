@@ -20,12 +20,15 @@ import urllib.request
 
 from django.conf import settings
 
+from . import session_context
+
 __all__ = [
     "ApiConflict",
     "ApiError",
     "ApiForbidden",
     "ApiInvalidRequest",
     "ApiNotFound",
+    "ApiThrottled",
     "ApiUnauthorized",
     "ApiUnavailable",
     "consolidate_receipt",
@@ -39,6 +42,8 @@ __all__ = [
     "list_categories",
     "list_staging_receipts",
     "list_stores",
+    "login",
+    "whoami",
 ]
 
 
@@ -88,6 +93,14 @@ class ApiInvalidRequest(ApiError):
     """A API recusou o payload (422)."""
 
 
+class ApiThrottled(ApiError):
+    """O login foi limitado por tentativas (429). `retry_after` vem do header."""
+
+    def __init__(self, message: str, *, detail: object = None, retry_after: int | None = None) -> None:
+        super().__init__(message, detail=detail)
+        self.retry_after = retry_after
+
+
 def _detail_of(raw: bytes) -> object:
     """O campo `detail` do corpo de erro, quando o corpo é JSON."""
     try:
@@ -97,7 +110,7 @@ def _detail_of(raw: bytes) -> object:
     return payload.get("detail") if isinstance(payload, dict) else None
 
 
-def _typed_error(status: int, path: str, detail: object = None) -> ApiError:
+def _typed_error(status: int, path: str, detail: object = None, retry_after: int | None = None) -> ApiError:
     suffix = f" — {detail}" if isinstance(detail, str) and detail else ""
     if status == 401:
         return ApiUnauthorized(f"401 em {path}{suffix}", detail=detail)
@@ -109,7 +122,14 @@ def _typed_error(status: int, path: str, detail: object = None) -> ApiError:
         return ApiConflict(f"409 em {path}{suffix}", detail=detail)
     if status == 422:
         return ApiInvalidRequest(f"422 em {path}{suffix}", detail=detail)
+    if status == 429:
+        return ApiThrottled(f"429 em {path}{suffix}", detail=detail, retry_after=retry_after)
     return ApiUnavailable(f"{status} em {path}{suffix}", detail=detail)
+
+
+# Sentinela para distinguir "não informado" (usa a sessão da requisição) de
+# `None` explícito (chamada sem credencial, como o próprio login).
+_UNSET = object()
 
 
 def _request(
@@ -118,8 +138,15 @@ def _request(
     *,
     params: dict | None = None,
     payload: dict | None = None,
+    token: object = _UNSET,
 ) -> object:
-    """Uma requisição à API. GET, PATCH e POST passam por aqui."""
+    """Uma requisição à API. GET, PATCH e POST passam por aqui.
+
+    A credencial padrão é o access token da sessão resolvida pelo middleware
+    (contrato §4: o bearer vive só no processo do BFF). No preview sem sessão,
+    cai no `API_TOKEN` de ambiente; em produção, sem sessão, vai sem credencial
+    e a API responde 401 — o middleware já barra a tela antes disso.
+    """
     url = f"{settings.API_BASE_URL}{path}"
     if params:
         url = f"{url}?{urllib.parse.urlencode(params, doseq=True)}"
@@ -128,7 +155,12 @@ def _request(
     if payload is not None:
         body = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    token = settings.API_TOKEN
+    used_session_token = False
+    if token is _UNSET:
+        token = session_context.current_token()
+        used_session_token = bool(token)
+        if not token:
+            token = settings.API_TOKEN if settings.DEBUG else ""
     if token:
         # O bearer existe só neste processo. Não é assinado, não vai ao cliente.
         headers["Authorization"] = f"Bearer {token}"
@@ -138,8 +170,18 @@ def _request(
             raw = response.read()
     except urllib.error.HTTPError as exc:
         detail = _detail_of(exc.read())
+        retry_after = None
+        try:
+            retry_after = int(exc.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            retry_after = None
+        status = exc.code
         exc.close()
-        raise _typed_error(exc.code, path, detail) from None
+        if status == 401 and used_session_token:
+            # Token vencido/inválido encerra a sessão; o middleware remove a
+            # linha e o cookie e pede novo login (contrato §6).
+            session_context.request_reauth()
+        raise _typed_error(status, path, detail, retry_after) from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ApiUnavailable(f"sem resposta de {path}: {type(exc).__name__}") from None
     if not raw:
@@ -304,3 +346,38 @@ def consolidate_receipt(receipt_id: str) -> dict:
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada da consolidação")
     return payload
+
+
+# ── Autenticação (contrato P10 §§3–4) ────────────────────────────────────────
+# Só o login do BFF usa estas duas: `login` não carrega credencial de sessão e
+# `whoami` é a confirmação do titular do access token recém-emitido.
+
+
+def login(*, email: str, password: str) -> dict:
+    """`POST /login` — troca e-mail/senha pelos tokens. Nunca loga a senha."""
+    payload = _request(
+        "POST",
+        "/login",
+        payload={"email": email, "password": password},
+        token=None,          # login não leva bearer de sessão
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /login")
+    return payload
+
+
+def whoami(token: str) -> str:
+    """`GET /users` — o `user_id` que a API reconhece para este access token.
+
+    A API devolve a lista com o próprio titular (`WHERE id = sub`). O BFF não
+    decodifica `sub` para decidir identidade: quem confirma é a API, e o valor
+    confirmado é o que vai para `sess.bff_session.user_id`.
+    """
+    payload = _request("GET", "/users", token=token)
+    if not isinstance(payload, list) or not payload:
+        raise ApiUnavailable("GET /users não devolveu o titular")
+    first = payload[0]
+    user_id = first.get("id") if isinstance(first, dict) else None
+    if not isinstance(user_id, str) or not user_id:
+        raise ApiUnavailable("GET /users devolveu titular sem id")
+    return user_id

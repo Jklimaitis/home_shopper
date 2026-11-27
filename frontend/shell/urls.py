@@ -1,10 +1,14 @@
 from django.urls import path
 
 from . import compare_views, review_views, store_views
+from .auth_views import login_view, logout_view
 from .views import page
 
 app_name = "shell"
 urlpatterns = [
+    # Autenticação do BFF: o único lugar onde nasce/destrói a sessão.
+    path("auth/login/", login_view, name="login"),
+    path("auth/logout/", logout_view, name="logout"),
     path("", page, {"screen": "dashboard"}, name="dashboard"),
     path("products/", page, {"screen": "products"}, name="products"),
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.

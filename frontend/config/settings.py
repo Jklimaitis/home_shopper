@@ -47,6 +47,10 @@ MIDDLEWARE = [
     # Serve os estáticos coletados (STATIC_ROOT) quando DEBUG=0; em DEBUG=1 o
     # runserver continua servindo STATICFILES_DIRS e o WhiteNoise não interfere.
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Sessão do BFF: resolve o cookie opaco uma vez por requisição e publica o
+    # access token no contexto (nunca no cookie). Fica antes do CSRF/Common
+    # para que a tela pessoal sem sessão seja barrada antes de qualquer API.
+    "shell.session_middleware.BffSessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     # A revisão decide por formulário SSR: sem CSRF, um POST forjado de outro
     # site poderia gravar decisão no nome do titular. O token é o do Django
@@ -87,6 +91,37 @@ API_TOKEN = os.environ.get("HOME_SHOPPER_API_TOKEN", "")
 API_TIMEOUT_SECONDS = float(os.environ.get("HOME_SHOPPER_API_TIMEOUT_SECONDS", "5"))
 # Presets de janela da decisão D10 — a API recusa qualquer outro valor (422).
 COMPARISON_WINDOW_PRESETS = (7, 30, 90, 180, 365)
+
+# ── Sessão do BFF (db/025) ───────────────────────────────────────────────────
+# O navegador guarda só a chave opaca em `__Host-hs_session`; o access token
+# fica cifrado em `sess.bff_session`, alcançável apenas pelas quatro funções
+# SECURITY DEFINER de `db/025` com o papel `hs_session`. Nada de token em
+# template, log ou resposta.
+SESSION_COOKIE_NAME = "__Host-hs_session"
+SESSION_MAX_MINUTES = 30          # espelha ACCESS_TOKEN_MAX_MINUTES da API (ADR-0007)
+LOGIN_PATH = "/auth/login/"
+SESSION_STORE_DSN = os.environ.get("HOME_SHOPPER_SESSION_DSN", "").strip()
+SESSION_ENCRYPTION_KEY = os.environ.get("HOME_SHOPPER_SESSION_KEY", "").strip()
+SESSION_ENABLED = bool(SESSION_STORE_DSN and SESSION_ENCRYPTION_KEY)
+if not DEBUG and not SESSION_ENABLED:
+    # Falha fechado: em produção o shell não pode subir sem o depósito de sessão
+    # e sem a chave de envelope, porque o caminho alternativo seria autenticar
+    # com token estático de ambiente — que não é sessão de ninguém.
+    raise ImproperlyConfigured(
+        "HOME_SHOPPER_SESSION_DSN e HOME_SHOPPER_SESSION_KEY são obrigatórios "
+        "quando HOME_SHOPPER_DEBUG=0."
+    )
+
+# P4 = A (decisão de 2026-11-27): CSRF no cookie padrão do Django, sem
+# CSRF_USE_SESSIONS. O registro de `db/025` é mínimo (não tem coluna de
+# payload) e a sessão só existe depois do login; guardar o segredo CSRF nele
+# exigiria outra migração e criaria sessão para visitante anônimo. O shell é
+# SSR sem AJAX, então o token pode ser HttpOnly: nenhum JS precisa lê-lo.
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
+if not DEBUG:
+    CSRF_COOKIE_SECURE = True
+    CSRF_COOKIE_NAME = "__Host-csrftoken"
 # Renderização progressiva: o esqueleto de carregamento sai antes da leitura da
 # API. Desligar (=0) devolve a resposta em bloco, com o status HTTP exato do erro.
 PROGRESSIVE_LOADING = os.environ.get("HOME_SHOPPER_PROGRESSIVE_LOADING", "1") != "0"

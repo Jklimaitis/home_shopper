@@ -1,0 +1,52 @@
+{% load static %}<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Entrar no home_shopper.">
+  <title>Entrar · home_shopper</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'design_system/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'design_system/design-system.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/shell.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/review.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/layout.css' %}">
+</head>
+<body>
+  <main id="main-content" class="container app-main stack">
+    <h1 class="t-heading-md">Entrar</h1>
+    <p class="t-body-sm t-steel">
+      Sua sessão dura no máximo 30 minutos. Depois disso, entre novamente.
+    </p>
+
+    <section class="card-price-comparison stack" aria-labelledby="login-title">
+      <h2 class="t-heading-sm" id="login-title">E-mail e senha</h2>
+
+      {% if error %}
+        <p class="t-body-sm review-warning-text" role="alert">{{ error }}</p>
+      {% endif %}
+
+      <form class="review-form stack" method="post" action="{% url 'shell:login' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+
+        <label class="t-caption-bold" for="login-email">E-mail</label>
+        <input class="text-input" id="login-email" name="email" type="email"
+               value="{{ email }}" autocomplete="username" required
+               {% if not email %}autofocus{% endif %}>
+
+        <label class="t-caption-bold" for="login-password">Senha</label>
+        <input class="text-input" id="login-password" name="password" type="password"
+               autocomplete="current-password" required>
+
+        <button class="btn-primary" type="submit">Entrar</button>
+      </form>
+
+      <p class="t-caption t-steel">
+        A senha é verificada pela API e não é guardada por esta tela.
+      </p>
+    </section>
+  </main>
+</body>
+</html>
