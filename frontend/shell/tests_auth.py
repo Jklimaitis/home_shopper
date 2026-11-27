@@ -236,6 +236,21 @@ class PersonalPageGateTests(SimpleTestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.cookies["__Host-hs_session"].value, "")
 
+    def test_store_unavailable_is_503_and_keeps_cookie(self):
+        # Indisponibilidade do depósito NÃO é sessão expirada: responde 503
+        # ("tente de novo") e preserva o cookie, para o usuário continuar a
+        # mesma sessão quando o banco voltar (contrato §6/§7; ADR-0007).
+        self.client.cookies["__Host-hs_session"] = "chave-viva-0123456789abcdef0123456789"
+        with mock.patch.object(
+            session_store,
+            "resolve",
+            side_effect=session_store.SessionStoreError("deposito fora"),
+        ):
+            response = self.client.get(reverse("shell:review"))
+        self.assertEqual(response.status_code, 503)
+        # Cookie intacto: a resposta 503 não apaga o portador da sessão.
+        self.assertNotIn("__Host-hs_session", response.cookies)
+
     def test_valid_session_reaches_the_page_with_token_bound(self):
         sealed = token_envelope.seal(ACCESS)
         stored = session_store.StoredSession(

@@ -19,7 +19,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from django.conf import settings
-from django.http import HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect
 
 from . import session_context, session_store
 from .token_envelope import EnvelopeError, open_envelope
@@ -80,19 +80,24 @@ class BffSessionMiddleware:
         session_context.clear()
         request.bff_session = None
         request.session_expired = False
+        request.session_store_error = False
 
         key = request.COOKIES.get(settings.SESSION_COOKIE_NAME, "")
+        store_unavailable = False
         if settings.SESSION_ENABLED and key:
             try:
                 stored = session_store.resolve(key)
             except session_store.SessionStoreError:
-                # Depósito fora: falha fechado. Não é "sessão expirada" (o
-                # cookie pode estar ótimo), então não apaga a linha — apenas
-                # segue sem sessão e a tela pede login/indisponibilidade.
+                # Depósito fora: falha fechado (negamos a tela pessoal), mas NÃO
+                # é sessão expirada e NÃO apagamos o cookie — ele pode estar
+                # ótimo, e apagá-lo por indisponibilidade forçaria novo login
+                # quando o banco voltasse (contrato §6/§7; ADR-0007).
                 stored = None
+                store_unavailable = True
                 request.session_store_error = True
             if stored is None:
-                request.session_expired = True
+                if not store_unavailable:
+                    request.session_expired = True
             else:
                 try:
                     token = open_envelope(stored.ciphertext)
@@ -109,6 +114,16 @@ class BffSessionMiddleware:
                     session_context.bind(session)
                 else:
                     request.session_expired = True
+
+        # Depósito indisponível: as telas pessoais respondem 503 (tente de novo),
+        # nunca "faça login" — indisponibilidade não é sessão expirada, e o cookie
+        # é preservado para continuar a mesma sessão quando o banco voltar.
+        if request.session_store_error and not request.path.startswith(_PUBLIC_PREFIXES):
+            response = HttpResponse(
+                "Serviço de sessão indisponível. Tente de novo em instantes.", status=503
+            )
+            response["Cache-Control"] = "no-store"
+            return response
 
         # Sessão habilitada = caminho de produção: tela pessoal sem sessão pede
         # login antes de qualquer chamada à API. No preview (sem DSN) as telas
