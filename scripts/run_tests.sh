@@ -225,6 +225,27 @@ mencoes=$(grep -c "PASS" "$LOGDIR/smoke.log" || true)
 log "smoke test: $blocos blocos, $mencoes mencoes de PASS"
 
 # -----------------------------------------------------------------------------
+# 4b. Toda constraint de `public` tem prefixo pk_/uk_/ck_/fk_
+# -----------------------------------------------------------------------------
+# Mesmo passo do ci.yml ("Every constraint is named"): a CI recusa constraint
+# sem prefixo e o gate local tem de morder igual, senao "gate verde" nao cobre
+# o que a CI reprova.
+titulo "constraints nomeadas (pk_/uk_/ck_/fk_)"
+sem_nome=$("${PSQL[@]}" -d "$DB_NAME" -tAc "
+    SELECT coalesce(string_agg(conname, ', '), '')
+      FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+     WHERE n.nspname = 'public'
+       AND c.conname !~ '^(pk|uk|ck|fk)_';")
+[ -z "$sem_nome" ] || erro "constraints sem prefixo pk_/uk_/ck_/fk_ em public: $sem_nome"
+total_constraints=$("${PSQL[@]}" -d "$DB_NAME" -tAc "
+    SELECT count(*) FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+     WHERE n.nspname = 'public';")
+[ "$total_constraints" -ge 100 ] || erro "so $total_constraints constraints em public; o passo nao rodou de verdade"
+log "constraints em public: $total_constraints, todas com prefixo pk_/uk_/ck_/fk_"
+
+# -----------------------------------------------------------------------------
 # 5. Guard de dado pessoal
 # -----------------------------------------------------------------------------
 titulo "guard de dado pessoal"
