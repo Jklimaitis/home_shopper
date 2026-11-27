@@ -488,6 +488,26 @@ class LoginPrivacyTests(unittest.TestCase):
         self.assertFalse(self.password in json.dumps(body))
         self.assertTrue(conn.closed and conn.cur.closed)
 
+    def test_unknown_email_runs_one_bcrypt_against_dummy_hash(self):
+        # O e-mail inexistente não pode responder mais rápido que o existente:
+        # medido em 2026-11-27, ~18 ms contra ~244 ms, o que revelava quais
+        # endereços têm conta. O login precisa passar pelo bcrypt nos dois ramos.
+        conn = FakeConnection()
+        conn.cur.fetchone = lambda: None
+        hashes = []
+
+        def spy(password, hashed):
+            hashes.append(hashed)
+            return False
+
+        with patch.object(self.main, "get_connection", return_value=conn), \
+                patch.object(self.main, "verify_password", side_effect=spy):
+            status, body = request(self.main.app, "POST", "/login",
+                                   {"email": "nao-existe@example.com", "password": "qualquer"})
+        self.assertEqual(status, 401)
+        self.assertEqual(hashes, [self.auth.DUMMY_PASSWORD_HASH])
+        self.assertTrue(conn.closed and conn.cur.closed)
+
 
 class TokenValidationTests(unittest.TestCase):
     def test_signature_from_different_key_is_rejected(self):

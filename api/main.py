@@ -10,7 +10,7 @@ from typing import Annotated, Literal, Any, Union, cast
 from uuid import UUID
 from auth import (
     verify_password, create_access_token, create_refresh_token,
-    get_current_user_id, require_catalog_admin,
+    get_current_user_id, require_catalog_admin, DUMMY_PASSWORD_HASH,
 )
 import json
 import re
@@ -976,12 +976,16 @@ def login(data: LoginRequest):
         cur.close()
         conn.close()
 
-    # Mesma mensagem para "Não existe" e "senha errada" para não revelar quais e-mails existem
-    if user is None:
-        raise HTTPException(status_code=401, detail="Email ou senha incorretos")
-
-    # 4. Verificar senha com verify_password
-    if not verify_password(data.password.get_secret_value(), user["password_hash"]):
+    # O bcrypt roda sempre, inclusive quando o e-mail não existe: um hash
+    # descartável mantém o custo do ramo "sem conta" igual ao do ramo "senha
+    # errada". Sem isso, o tempo de resposta responde "esse e-mail tem conta?"
+    # (medido: ~18 ms contra ~244 ms) e a mensagem genérica de 401 não protege
+    # nada. Ver DUMMY_PASSWORD_HASH em auth.py.
+    password_ok = verify_password(
+        data.password.get_secret_value(),
+        user["password_hash"] if user is not None else DUMMY_PASSWORD_HASH,
+    )
+    if user is None or not password_ok:
         raise HTTPException(status_code=401, detail="Email ou senha incorretos")
 
     # 5. Gerar access_token e refresh_token
