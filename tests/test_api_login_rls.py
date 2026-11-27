@@ -29,6 +29,7 @@ from __future__ import annotations
 import importlib
 import os
 import sys
+import types
 import unittest
 import uuid
 from pathlib import Path
@@ -128,10 +129,13 @@ class LoginAgainstRlsTests(unittest.TestCase):
             cls.database = _import_like_production("database")
             cls.main = _import_like_production("main")
 
-    def _login(self, email: str, password: str):
-        request = self.main.LoginRequest(email=email, password=password)
+    def _login(self, email: str, password: str, source: str = "127.0.0.1"):
+        # A rota agora recebe o Request para usar a origem no limite de
+        # tentativas (db/028); a origem vem de request.client.host.
+        payload = self.main.LoginRequest(email=email, password=password)
+        http_request = types.SimpleNamespace(client=types.SimpleNamespace(host=source))
         with patch.dict(os.environ, self.settings, clear=False):
-            return self.main.login(request)
+            return self.main.login(payload, http_request)
 
     def test_the_app_role_sees_no_credential_without_identity(self):
         """A premissa do defeito: sem app.user_id a policy esconde a credencial."""
@@ -176,22 +180,61 @@ class LoginAgainstRlsTests(unittest.TestCase):
         self.assertEqual(unknown.exception.status_code, 401)
         self.assertEqual(wrong.exception.detail, unknown.exception.detail)
 
-    def test_the_credential_function_is_the_only_door(self):
-        """A tabela continua fora de alcance; a funcao e o caminho do login."""
+    def test_the_hash_is_out_of_reach_of_the_application_role(self):
+        """`hs_app` não lê hash: a credencial só é conferida dentro do banco.
+
+        Antes do db/028 a função `app.login_credential(email)` devolvia
+        `password_hash` ao papel da aplicação — qualquer SQL executado como
+        `hs_app` lia os hashes de todos os titulares. Agora o EXECUTE dela foi
+        revogado e o login passa por `app.login_authenticate`, que devolve
+        apenas o identificador quando a senha confere.
+        """
+        import psycopg2.errors
+
         with patch.dict(os.environ, self.settings, clear=False):
             conn = self.database.get_connection()
             try:
                 with conn.cursor() as cur:
+                    with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                        cur.execute(
+                            "SELECT user_id, email, password_hash FROM app.login_credential(%s)",
+                            (EMAIL,),
+                        )
+                    conn.rollback()
                     cur.execute(
-                        "SELECT user_id, email, password_hash FROM app.login_credential(%s)",
-                        (EMAIL,),
+                        "SELECT status, user_id FROM app.login_authenticate(%s, %s, %s, %s)",
+                        (EMAIL, PASSWORD, self.settings["AUTH_PEPPER"], "127.0.0.1"),
                     )
                     row = cur.fetchone()
             finally:
                 conn.close()
-        self.assertIsNotNone(row)
+
+        self.assertEqual(row["status"], "ok")
         self.assertEqual(str(row["user_id"]), str(USER_ID))
-        self.assertTrue(row["password_hash"].startswith("$2"))
+        self.assertEqual(sorted(row.keys()), ["status", "user_id"])
+
+    def test_repeated_failures_are_throttled_by_the_database(self):
+        """Cinco falhas na janela e a origem recebe `throttled` com espera."""
+        from fastapi import HTTPException
+
+        email = f"throttle-{uuid.uuid4().hex}@example.invalid"
+        source = "203.0.113.9"
+        for _ in range(5):
+            with self.assertRaises(HTTPException) as denied:
+                self._login(email, "senha-errada", source=source)
+            self.assertEqual(denied.exception.status_code, 401)
+
+        with self.assertRaises(HTTPException) as blocked:
+            self._login(email, "senha-errada", source=source)
+        self.assertEqual(blocked.exception.status_code, 429)
+        headers = blocked.exception.headers or {}
+        self.assertIn("Retry-After", headers)
+        self.assertGreater(int(headers["Retry-After"]), 0)
+
+        # Outro endereço, mesma origem: o bloqueio é do titular, não da origem.
+        with self.assertRaises(HTTPException) as other_email:
+            self._login(f"outro-{uuid.uuid4().hex}@example.invalid", "senha-errada", source=source)
+        self.assertEqual(other_email.exception.status_code, 401)
 
 
 if __name__ == "__main__":

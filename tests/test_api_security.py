@@ -467,46 +467,57 @@ class LoginPrivacyTests(unittest.TestCase):
 
     def test_valid_login_still_issues_access_and_refresh_tokens(self):
         conn = FakeConnection()
-        stored = self.auth.hash_password(self.password)
-        # O login faz UMA consulta: a funcao `app.login_credential` (db/024).
-        # Ler `user_credentials` direto devolvia zero linhas com a RLS ligada,
-        # porque a identidade ainda nao existe neste ponto (medido em 2026-10-17).
+        # O login faz UMA consulta: `app.login_authenticate` (db/028), que
+        # confere a senha dentro do banco e devolve o user_id sem o hash.
         conn.cur.fetchone = lambda: {
+            "status": "ok",
             "user_id": USER_ID,
             "email": "synthetic@example.com",
-            "password_hash": stored,
+            "retry_after_seconds": 0,
         }
         with patch.object(self.main, "get_connection", return_value=conn):
             status, body = request(self.main.app, "POST", "/login",
                                    {"email": "synthetic@example.com", "password": self.password})
         self.assertEqual(status, 200)
-        self.assertEqual(conn.cur.calls[0][1], ("synthetic@example.com",))
-        self.assertIn("app.login_credential", conn.cur.calls[0][0])
+        self.assertIn("app.login_authenticate", conn.cur.calls[0][0])
+        # e-mail, senha e pepper vao como parametros; a origem vem do request
+        self.assertEqual(conn.cur.calls[0][1][:3],
+                         ("synthetic@example.com", self.password, self.auth.PEPPER))
         assert isinstance(body, dict)
         self.assertEqual(self.auth.verify_access_token(body["access_token"]), USER_ID)
         self.assertEqual(self.auth.verify_refresh_token(body["refresh_token"]), USER_ID)
         self.assertFalse(self.password in json.dumps(body))
         self.assertTrue(conn.closed and conn.cur.closed)
 
-    def test_unknown_email_runs_one_bcrypt_against_dummy_hash(self):
-        # O e-mail inexistente não pode responder mais rápido que o existente:
-        # medido em 2026-11-27, ~18 ms contra ~244 ms, o que revelava quais
-        # endereços têm conta. O login precisa passar pelo bcrypt nos dois ramos.
+    def test_denied_login_is_401_and_the_hash_never_crosses_the_api(self):
         conn = FakeConnection()
-        conn.cur.fetchone = lambda: None
-        hashes = []
-
-        def spy(password, hashed):
-            hashes.append(hashed)
-            return False
-
-        with patch.object(self.main, "get_connection", return_value=conn), \
-                patch.object(self.main, "verify_password", side_effect=spy):
+        conn.cur.fetchone = lambda: {
+            "status": "denied",
+            "user_id": None,
+            "email": None,
+            "retry_after_seconds": 0,
+        }
+        with patch.object(self.main, "get_connection", return_value=conn):
             status, body = request(self.main.app, "POST", "/login",
                                    {"email": "nao-existe@example.com", "password": "qualquer"})
         self.assertEqual(status, 401)
-        self.assertEqual(hashes, [self.auth.DUMMY_PASSWORD_HASH])
+        self.assertEqual(body, {"detail": "Email ou senha incorretos"})
         self.assertTrue(conn.closed and conn.cur.closed)
+
+    def test_throttled_login_is_429_with_retry_after(self):
+        conn = FakeConnection()
+        conn.cur.fetchone = lambda: {
+            "status": "throttled",
+            "user_id": None,
+            "email": None,
+            "retry_after_seconds": 420,
+        }
+        with patch.object(self.main, "get_connection", return_value=conn):
+            status, body = request(self.main.app, "POST", "/login",
+                                   {"email": "synthetic@example.com", "password": "errada"})
+        self.assertEqual(status, 429)
+        assert isinstance(body, dict)
+        self.assertIn("Muitas tentativas", body["detail"])
 
 
 class TokenValidationTests(unittest.TestCase):

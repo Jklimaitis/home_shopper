@@ -9,8 +9,8 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal, Any, Union, cast
 from uuid import UUID
 from auth import (
-    verify_password, create_access_token, create_refresh_token,
-    get_current_user_id, require_catalog_admin, DUMMY_PASSWORD_HASH,
+    create_access_token, create_refresh_token,
+    get_current_user_id, require_catalog_admin, PEPPER,
 )
 import json
 import re
@@ -958,39 +958,46 @@ class LoginRequest(BaseModel):
     password: SecretStr = Field(min_length=1)
 
 @app.post("/login")
-def login(data: LoginRequest):
-    # A credencial vem por `app.login_credential` (db/024): `user_credentials`
-    # tem FORCE RLS por `app.user_id`, e no login a identidade ainda não existe
-    # — ler a tabela direto devolvia zero linhas e o login respondia 401 sempre.
-    # A função é SECURITY DEFINER, com search_path fixo e EXECUTE só para hs_app;
-    # devolve no máximo uma linha (id, e-mail e hash) e nada além disso.
+def login(data: LoginRequest, request: Request):
+    # O login inteiro acontece no banco, em `app.login_authenticate` (db/028):
+    # limite de tentativas por titular e por origem, verificação bcrypt via
+    # pgcrypto e registro da tentativa. O hash de senha não é devolvido ao
+    # papel da aplicação — nem por esta rota, nem por `app.login_credential`,
+    # cujo EXECUTE foi revogado do hs_app.
+    source = request.client.host if request.client is not None else "unknown"
     conn = get_connection()
     cur = conn.cursor()
     try:
         cur.execute(
-            "SELECT user_id, email, password_hash FROM app.login_credential(%s)",
-            (data.email,),
+            "SELECT status, user_id, retry_after_seconds"
+            "  FROM app.login_authenticate(%s, %s, %s, %s)",
+            (data.email, data.password.get_secret_value(), PEPPER, source),
         )
-        user = cast(dict[str, Any] | None, cur.fetchone())
+        outcome = cast(dict[str, Any] | None, cur.fetchone())
+        # A função registra a tentativa em `login_attempt`; sem o commit o
+        # registro volta atrás no close e o limite nunca conta nada.
+        conn.commit()
     finally:
         cur.close()
         conn.close()
 
-    # O bcrypt roda sempre, inclusive quando o e-mail não existe: um hash
-    # descartável mantém o custo do ramo "sem conta" igual ao do ramo "senha
-    # errada". Sem isso, o tempo de resposta responde "esse e-mail tem conta?"
-    # (medido: ~18 ms contra ~244 ms) e a mensagem genérica de 401 não protege
-    # nada. Ver DUMMY_PASSWORD_HASH em auth.py.
-    password_ok = verify_password(
-        data.password.get_secret_value(),
-        user["password_hash"] if user is not None else DUMMY_PASSWORD_HASH,
-    )
-    if user is None or not password_ok:
+    status = (outcome or {}).get("status")
+
+    if status == "throttled":
+        retry = int((outcome or {}).get("retry_after_seconds") or 1)
+        raise HTTPException(
+            status_code=429,
+            detail="Muitas tentativas de login. Tente novamente em instantes.",
+            headers={"Retry-After": str(max(retry, 1))},
+        )
+
+    # Mesma mensagem para "Não existe" e "senha errada" para não revelar quais e-mails existem
+    if status != "ok" or outcome is None or outcome.get("user_id") is None:
         raise HTTPException(status_code=401, detail="Email ou senha incorretos")
 
     # 5. Gerar access_token e refresh_token
-    access_token = create_access_token(str(user["user_id"]))
-    refresh_token = create_refresh_token(str(user["user_id"]))
+    access_token = create_access_token(str(outcome["user_id"]))
+    refresh_token = create_refresh_token(str(outcome["user_id"]))
     # 7. Retornar os dois tokens
     return {
         "access_token": access_token,

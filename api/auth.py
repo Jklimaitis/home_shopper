@@ -77,14 +77,6 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-# Hash descartável (bcrypt cost 12, valor aleatório já queimado) usado para o
-# login gastar o mesmo tempo quando o e-mail não existe. Sem ele, o ramo "sem
-# conta" responde em ~18 ms e o ramo "conta existe, senha errada" em ~244 ms,
-# o que revela quais endereços têm conta (medido em 2026-11-27). O valor nunca
-# confere: serve só para o bcrypt rodar.
-DUMMY_PASSWORD_HASH = "$2b$12$D1jqX67AR2Mt4YtxBc88pOdppWrSAT6liHusQBKuqZKMhjYa67MSm"
-
-
 # ─── Criação de tokens ──────────────────────────────────────────────────────
 
 

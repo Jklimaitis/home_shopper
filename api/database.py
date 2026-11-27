@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Any
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
@@ -35,15 +36,29 @@ def get_connection(user_id: str | None = None):
     as tabelas com RLS devolvem zero linhas.
     """
     user, password = _resolve_credentials()
-    conn = psycopg2.connect(
+    # TLS: `prefer` negocia TLS mas não confere o certificado, então um
+    # interceptador ativo pode se passar pelo banco. `verify-full` fecha isso e
+    # exige a CA (`DB_SSL_ROOT_CERT`) — no deploy atual o certificado do
+    # servidor é auto-assinado e serve de raiz. Sem a CA configurada a conexão
+    # falha de propósito, em vez de cair para "confia em qualquer um".
+    ssl_mode = os.environ.get("DB_SSL_MODE", "prefer")
+    ssl_root_cert = os.environ.get("DB_SSL_ROOT_CERT", "").strip()
+    if ssl_mode == "verify-full" and not ssl_root_cert:
+        raise RuntimeError(
+            "DB_SSL_MODE=verify-full exige DB_SSL_ROOT_CERT apontando para a CA do banco"
+        )
+    connect_args: dict[str, Any] = dict(
         host=os.environ.get("DB_HOST", "localhost"),
         port=int(os.environ.get("DB_PORT", "5432")),
         dbname=os.environ.get("DB_NAME", "home_shopper"),
         user=user,
         password=password,
         cursor_factory=RealDictCursor,
-        sslmode=os.environ.get("DB_SSL_MODE", "prefer"),
+        sslmode=ssl_mode,
     )
+    if ssl_root_cert:
+        connect_args["sslrootcert"] = ssl_root_cert
+    conn = psycopg2.connect(**connect_args)
     if user_id is not None:
         with conn.cursor() as cur:
             cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
