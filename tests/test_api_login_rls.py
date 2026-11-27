@@ -133,7 +133,9 @@ class LoginAgainstRlsTests(unittest.TestCase):
         # A rota agora recebe o Request para usar a origem no limite de
         # tentativas (db/028); a origem vem de request.client.host.
         payload = self.main.LoginRequest(email=email, password=password)
-        http_request = types.SimpleNamespace(client=types.SimpleNamespace(host=source))
+        http_request = types.SimpleNamespace(
+            client=types.SimpleNamespace(host=source), headers={}
+        )
         with patch.dict(os.environ, self.settings, clear=False):
             return self.main.login(payload, http_request)
 

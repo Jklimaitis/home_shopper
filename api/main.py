@@ -957,6 +957,24 @@ class LoginRequest(BaseModel):
     email: str
     password: SecretStr = Field(min_length=1)
 
+
+def _login_source(request: Request) -> str:
+    """Origem usada no limite de tentativas do login.
+
+    Atrás do proxy local (Caddy na 8443), o par TCP é 127.0.0.1 e o cliente real
+    chega em `X-Forwarded-For`. Ler o cabeçalho de qualquer par deixaria o
+    próprio cliente escolher a "origem" e escapar do limite, então ele só vale
+    quando o par é loopback — hoje o único caminho que faz isso é o proxy deste
+    host.
+    """
+    peer = request.client.host if request.client is not None else ""
+    if peer in {"127.0.0.1", "::1"}:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+    return peer or "unknown"
+
 @app.post("/login")
 def login(data: LoginRequest, request: Request):
     # O login inteiro acontece no banco, em `app.login_authenticate` (db/028):
@@ -964,7 +982,7 @@ def login(data: LoginRequest, request: Request):
     # pgcrypto e registro da tentativa. O hash de senha não é devolvido ao
     # papel da aplicação — nem por esta rota, nem por `app.login_credential`,
     # cujo EXECUTE foi revogado do hs_app.
-    source = request.client.host if request.client is not None else "unknown"
+    source = _login_source(request)
     conn = get_connection()
     cur = conn.cursor()
     try:

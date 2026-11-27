@@ -520,6 +520,34 @@ class LoginPrivacyTests(unittest.TestCase):
         self.assertIn("Muitas tentativas", body["detail"])
 
 
+class LoginSourceTests(unittest.TestCase):
+    """Origem do limite de tentativas: X-Forwarded-For só vale do proxy local."""
+
+    def setUp(self):
+        self.main = load_app(load_auth())
+
+    def _source(self, peer, forwarded=None):
+        headers = {} if forwarded is None else {"x-forwarded-for": forwarded}
+        request = types.SimpleNamespace(
+            client=types.SimpleNamespace(host=peer), headers=headers
+        )
+        return self.main._login_source(request)
+
+    def test_forwarded_header_is_ignored_from_a_non_loopback_peer(self):
+        # Um cliente na LAN não pode escolher a própria origem e escapar do limite.
+        self.assertEqual(self._source("192.168.68.50", "203.0.113.7"), "192.168.68.50")
+
+    def test_forwarded_header_from_the_local_proxy_wins(self):
+        self.assertEqual(self._source("127.0.0.1", "203.0.113.7, 10.0.0.1"), "203.0.113.7")
+
+    def test_loopback_without_forwarded_header_keeps_the_peer(self):
+        self.assertEqual(self._source("127.0.0.1"), "127.0.0.1")
+
+    def test_missing_client_falls_back_to_unknown(self):
+        request = types.SimpleNamespace(client=None, headers={})
+        self.assertEqual(self.main._login_source(request), "unknown")
+
+
 class TokenValidationTests(unittest.TestCase):
     def test_signature_from_different_key_is_rejected(self):
         from fastapi import HTTPException
