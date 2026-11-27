@@ -1,17 +1,52 @@
-"""Local shell preview only. Production hosting/auth belong to later cards."""
+"""Shell Django (BFF) do home_shopper.
+
+Preview local por padrão (DEBUG=1, chave pública de preview, hosts de loopback).
+Produção é ligada por ambiente — nunca por edição deste arquivo:
+
+    HOME_SHOPPER_DEBUG=0
+    HOME_SHOPPER_DJANGO_SECRET_KEY=<aleatório, fora do Git>
+    HOME_SHOPPER_ALLOWED_HOSTS=192.168.68.61,home-shopper.lan,localhost,127.0.0.1
+    HOME_SHOPPER_CSRF_TRUSTED_ORIGINS=https://192.168.68.61:8443
+    HOME_SHOPPER_SECURE_PROXY_SSL=1
+
+Com DEBUG=0 o secret público de preview é recusado: a subida falha em vez de
+rodar em produção com chave conhecida.
+"""
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BASE_DIR.parent
+
+DEBUG = os.environ.get("HOME_SHOPPER_DEBUG", "1") != "0"
+
 # Public local-preview value: not a credential and never for production use.
-SECRET_KEY = "home-shopper-local-shell-preview-not-for-production"
-DEBUG = True
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+_PREVIEW_SECRET = "home-shopper-local-shell-preview-not-for-production"
+SECRET_KEY = os.environ.get("HOME_SHOPPER_DJANGO_SECRET_KEY", _PREVIEW_SECRET)
+if not DEBUG and SECRET_KEY == _PREVIEW_SECRET:
+    raise ImproperlyConfigured(
+        "HOME_SHOPPER_DJANGO_SECRET_KEY é obrigatório quando HOME_SHOPPER_DEBUG=0; "
+        "recusando subir em produção com a chave pública de preview."
+    )
+
+
+def _csv_env(name: str, default: str) -> list:
+    """Lista a partir de env var separada por vírgula, sem itens vazios."""
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
+# Preview: só loopback. Produção: o ambiente declara os hosts da LAN.
+ALLOWED_HOSTS = _csv_env("HOME_SHOPPER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
+
 ROOT_URLCONF = "config.urls"
 INSTALLED_APPS = ["django.contrib.staticfiles", "shell"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Serve os estáticos coletados (STATIC_ROOT) quando DEBUG=0; em DEBUG=1 o
+    # runserver continua servindo STATICFILES_DIRS e o WhiteNoise não interfere.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.common.CommonMiddleware",
     # A revisão decide por formulário SSR: sem CSRF, um POST forjado de outro
     # site poderia gravar decisão no nome do titular. O token é o do Django
@@ -28,11 +63,20 @@ TEMPLATES = [{
 # No ORM, sessions, authentication backend, or database connection.
 DATABASES = {}
 STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"  # collectstatic em produção (fora do Git)
 STATICFILES_DIRS = [BASE_DIR / "static", ("design_system", REPO_DIR / "design_system")]
 LANGUAGE_CODE = "pt-br"
 TIME_ZONE = "America/Sao_Paulo"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Atrás do Caddy (TLS na 8443), o Django recebe X-Forwarded-Proto https do
+# proxy e o navegador enxerga https://192.168.68.61:8443. Só o Caddy alcança o
+# app (loopback), então esses dois ajustes são seguros e ficam desligados no
+# preview/runserver local.
+if os.environ.get("HOME_SHOPPER_SECURE_PROXY_SSL", "0") != "0":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CSRF_TRUSTED_ORIGINS = _csv_env("HOME_SHOPPER_CSRF_TRUSTED_ORIGINS", "")
 
 # ── Fronteira do BFF (Tela 2) ────────────────────────────────────────────────
 # O navegador nunca chama a API: estas configurações só existem no processo do

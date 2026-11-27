@@ -109,5 +109,6 @@ certs/
 frontend/.venv/
 frontend/__pycache__/
 frontend/**/__pycache__/
+frontend/staticfiles/
 frontend/node_modules/
 frontend/evidence/
