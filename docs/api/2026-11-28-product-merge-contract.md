@@ -182,15 +182,31 @@ close).
   200 com corpo e contadores, `merged_into`/`merged_at` gravados no banco,
   `audit_log` com o ator do JWT e `line_items` auditado com esse mesmo ator
   (duplicado semeado com apresentação e `line_item` para haver o que mover).
-- **Gate** `./scripts/run_tests.sh`: verde com a entrega **commitada**
-  (528 testes Python, cadeia em banco limpo incluindo `db/030`, reaplicação
-  no-op, 133 constraints nomeadas). Na árvore de trabalho **sem commit**, o
-  passo do shell Django falha *apenas* em
-  `test_protected_trees_are_byte_identical_to_base` (`frontend/shell/tests.py`),
-  um guard do frontend que exige `api/` e `design_system/` idênticos ao `HEAD`
-  — ele acusa qualquer mudança não commitada em `api/`, inclusive esta,
-  legítima. Prova: as mesmas 4 mudanças commitadas numa branch descartável
-  deixam o gate inteiro verde; 158/159 testes do shell passam na árvore suja.
+- **Suíte permanente** `tests/test_product_merge.py` (card `t_2a9a08df`):
+  28 testes em três camadas — rota com banco stubado (401/403/422 antes de
+  qualquer conexão, 404 pela conexão administrativa), serviço em banco real
+  (re-apontamento de todas as FKs, colapso sem duplicar `uk_presentations_form`,
+  `base_price` preservado, `price_refs` colidente, alerta religado, atributos,
+  `product_brand_audit` intacto, auditoria com ator, transação atômica e
+  rollback) e rota via ASGI contra banco real (contrato no fio, 409, 404,
+  `commit` da rota e auditoria assinada pelo JWT). Banco descartável **próprio**
+  (`hs_product_merge_test_*`, `HS_PRODUCT_MERGE_TEST_DSN`), criado pelo gate e
+  pela CI: a fusão escreve em `products` e a trilha de marca não pode ser
+  apagada (`db/026` transforma DELETE em no-op), então as linhas ficariam no
+  catálogo para sempre e deslocariam as contagens globais das outras classes.
+- **A suíte morde**: quatro mutações do serviço (sem checagem de unidade/marca,
+  sem religar `price_alerts`, sem remover atributo redundante, sem assinar
+  `app.user_id`) deixam vermelho exatamente o teste que cobre aquela regra.
+- **Gate** `./scripts/run_tests.sh`: os passos 1–6 ficam verdes nesta árvore —
+  cadeia `db/*.sql` em banco limpo incluindo `db/030`, reaplicação no-op de
+  `db/025`/`db/030`, os **quatro** bancos descartáveis, provas SQL nos limiares,
+  133 constraints nomeadas, guard de dado pessoal e a suíte Python com
+  **556 testes** (528 de antes + 28 deste card), zero pulados. O único passo
+  vermelho sem commit é o passo 0: `frontend/shell`, que falha *apenas* em
+  `test_protected_trees_are_byte_identical_to_base` porque `api/` está
+  modificado e não commitado — guard do frontend, não defeito da entrega. Com
+  `api/` idêntico ao `HEAD` (árvore principal, `fe4ff76`) os mesmos 159 testes
+  do shell passam; na árvore suja são 158/159.
 
 ## 7. Fora de escopo (respeitando o card)
 
@@ -199,4 +215,3 @@ close).
 - Tela de desfazer a fusão: a consulta do grupo é
   `SELECT ... FROM products WHERE merged_into = :survivor` (índice parcial
   `ix_products_merged_into`), mas nenhuma UI foi criada.
-- Suíte de testes permanente: card filho `t_2a9a08df`.

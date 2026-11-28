@@ -174,7 +174,7 @@ jobs:
           PGPASSWORD: ci
         run: |
           set -euo pipefail
-          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci hs_product_merge_test_ci; do
             psql -h localhost -U home_shopper -d postgres -c "CREATE DATABASE $db;"
           done
 
@@ -183,7 +183,7 @@ jobs:
           PGPASSWORD: ci
         run: |
           set -euo pipefail
-          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci hs_product_merge_test_ci; do
             echo "=== Applying schema to $db ==="
             for f in db/*.sql; do
               psql -h localhost -U home_shopper -d "$db" -v ON_ERROR_STOP=1 -f "$f"
@@ -314,7 +314,7 @@ jobs:
           PGPASSWORD: ci
         run: |
           set -euo pipefail
-          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci hs_product_merge_test_ci; do
             psql -h localhost -U home_shopper -d postgres -c "CREATE DATABASE $db;"
           done
 
@@ -323,7 +323,7 @@ jobs:
           PGPASSWORD: ci
         run: |
           set -euo pipefail
-          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci; do
+          for db in hs_ingest_test_ci hs_consolidation_test_ci hs_catalog_requests_test_ci hs_product_merge_test_ci; do
             echo "=== Applying schema to $db ==="
             for f in db/*.sql; do
               psql -h localhost -U home_shopper -d "$db" -v ON_ERROR_STOP=1 -f "$f"
@@ -334,6 +334,7 @@ jobs:
       - name: Run Python test suite
         env:
           PGPASSWORD: ci
+          HS_PRODUCT_MERGE_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_product_merge_test_ci
           HS_INGEST_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_ingest_test_ci
           HS_CONSOLIDATION_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_consolidation_test_ci
           HS_CATALOG_REQUESTS_TEST_DSN: postgresql://home_shopper:ci@localhost:5432/hs_catalog_requests_test_ci
