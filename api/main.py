@@ -1829,7 +1829,7 @@ def get_store_detail(
         "store_id": store_id,
         "q": q,
         "q_pattern": f"%{_escape_like(q)}%" if q is not None else None,
-        "category_id": category_id,
+        "category_id": str(category_id) if category_id is not None else None,
         "limit": limit,
         "offset": offset,
         "window_days": COMPARISON_WINDOW_DAYS,

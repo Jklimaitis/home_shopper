@@ -619,7 +619,7 @@ class StoreDetailArithmeticTests(StoreDetailFixture):
         self.assertEqual(fiscal["last_purchase_date"], date(2026, 10, 2))
 
     def test_category_filter_narrows_the_list_only(self):
-        body = self._detail(category_id=CAT_CLEAN)
+        body = self._detail(category_id=uuid.UUID(CAT_CLEAN))
 
         self.assertEqual(body["page"]["matched"], 1)
         self.assertEqual([str(r["product_id"]) for r in body["products"]], [PROD_SOAP])
