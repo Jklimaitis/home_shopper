@@ -517,6 +517,78 @@ def delete_product(product_id: str):
         cur.close()
         conn.close()
 
+
+# ─── Fusão de produtos duplicados ───────────────────────────────────────────
+#
+# Operação de catálogo, não de titular: quem decide que dois produtos são o
+# mesmo é o admin do catálogo (require_catalog_admin). O trabalho em si vive em
+# `services/product_merge.py`; aqui só há contrato de fio, transação e tradução
+# de erro.
+
+class MergeRequest(BaseModel):
+    # `min_length=1`: lista vazia é 422 do Pydantic, ANTES de qualquer conexão.
+    duplicate_ids: list[UUID] = Field(..., min_length=1)
+
+
+class MergeSurvivor(BaseModel):
+    id: UUID
+    name: str
+    brand: str | None = None
+    base_unit: str
+    category_id: UUID | None = None
+
+
+class MergeMovedProduct(BaseModel):
+    id: UUID
+    name: str
+
+
+class MergeResponse(BaseModel):
+    survivor: MergeSurvivor
+    merged: list[MergeMovedProduct]
+    merged_at: datetime
+    counts: dict[str, int]
+
+
+@app.post("/products/{survivor_id}/merge", response_model=MergeResponse)
+def merge_products_route(
+    survivor_id: str,
+    payload: MergeRequest,
+    actor_user_id: str = Depends(require_catalog_admin),
+):
+    """Funde `duplicate_ids` no survivor, numa transação só.
+
+    Erros: 401 sem token, 403 fora do admin do catálogo, 404 id desconhecido,
+    409 conflito de domínio (base_unit, marca, fator de apresentação idêntica,
+    atributo, produto já fundido), 422 survivor na própria lista de duplicados.
+    """
+    # Import local de propósito: a conexão administrativa só existe para esta
+    # rota, e os testes de outras rotas substituem o módulo `database` inteiro
+    # por um dublê que só tem `get_connection`.
+    from database import get_admin_connection
+    from services.product_merge import merge_products, MergeError
+
+    conn = get_admin_connection()
+    try:
+        result = merge_products(
+            conn, survivor_id, payload.duplicate_ids, actor_user_id=actor_user_id,
+        )
+        conn.commit()
+        return result
+    except MergeError as exc:
+        conn.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+    except psycopg2.IntegrityError as exc:
+        # Última barreira: uma constraint que o serviço não previu. O nome dela
+        # vai no detalhe para o erro ser acionável em vez de um 500 anônimo.
+        conn.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Estado do catálogo impede a fusão ({exc.diag.constraint_name or 'constraint'})",
+        ) from None
+    finally:
+        conn.close()
+
 class Store(BaseModel):
     # UUID, nao str: a coluna e UUID e o psycopg2 entrega `uuid.UUID`. Anotado
     # como `str` o pydantic v2 RECUSA o valor (nao ha coerção UUID->str) e a
