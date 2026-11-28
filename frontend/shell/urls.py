@@ -10,7 +10,7 @@ urlpatterns = [
     path("auth/login/", login_view, name="login"),
     path("auth/logout/", logout_view, name="logout"),
     path("", page, {"screen": "dashboard"}, name="dashboard"),
-    path("products/", page, {"screen": "products"}, name="products"),
+    path("products/", compare_views.search, name="products"),
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.
     path("stores/", store_views.index, name="stores"),
     path("stores/<str:store_id>/", store_views.detail, name="store_detail"),

@@ -14,7 +14,7 @@ ROOT = Path(settings.BASE_DIR)
 # BFF). Os testes dessas telas — inclusive os que dispensam a API — estão em
 # `shell/tests_store.py` e `shell/tests_review.py`; aqui ficam só as telas
 # estáticas do shell FE-001.
-INTEGRATED_SCREENS = {"stores", "review"}
+INTEGRATED_SCREENS = {"stores", "review", "products"}
 PLACEHOLDER_SCREENS = {
     key: screen for key, screen in SCREENS.items() if key not in INTEGRATED_SCREENS
 }
@@ -38,18 +38,6 @@ class ShellTests(SimpleTestCase):
                 self.assertNotContains(response, 'style=')
                 self.assertNotContains(response, '<script')
                 self.assertNotContains(response, 'R$')
-
-    def test_query_is_preserved_and_escaped_in_text_and_attribute(self):
-        query = '\"><script>alert(1)</script>'
-        response = self.client.get(reverse("shell:products"), {"q": query})
-        self.assertContains(response, '&lt;script&gt;alert(1)&lt;/script&gt;', count=2)
-        self.assertNotContains(response, "<script>")
-        self.assertContains(response, "Nenhuma consulta foi enviada ao catálogo")
-
-    def test_empty_search_still_shows_honest_placeholder(self):
-        response = self.client.get(reverse("shell:products"), {"q": ""})
-        self.assertNotContains(response, "Busca solicitada:")
-        self.assertContains(response, "Nenhum produto ou preço foi carregado")
 
     def test_shell_is_read_only(self):
         for key in PLACEHOLDER_SCREENS:
