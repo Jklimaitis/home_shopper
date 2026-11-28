@@ -146,20 +146,24 @@ done
     || erro "seed de categorias falhou"
 log "ok seeds/2026-10-05-categories-and-attributes.sql"
 
-# Reaplicacao: `db/025` (sessao do BFF) tem de ser no-op na segunda passada.
+# Reaplicacao: as migracoes estruturais desta cadeia tem de ser no-op na
+# segunda passada -- `db/025` (sessao do BFF) e `db/030` (soft-delete de fusao).
 # A cadeia inteira NAO e reaplicavel -- `db/001` usa `CREATE TABLE` sem
-# `IF NOT EXISTS` --, entao a prova de idempotencia e da migracao em questao,
-# que e o que o card exige.
-titulo "reaplicacao de db/025 (idempotencia)"
-antes=$(estrutura)
-for _ in 1 2; do
-    "${PSQL[@]}" -d "$DB_NAME" -f db/025_bff_session.sql >/dev/null \
-        || erro "reaplicacao de db/025_bff_session.sql falhou"
+# `IF NOT EXISTS` --, entao a prova de idempotencia e das migracoes em questao,
+# que e o que os cards exigem.
+titulo "reaplicacao de db/025 e db/030 (idempotencia)"
+for mig in db/025_bff_session.sql db/030_products_merge_soft_delete.sql; do
+    antes=$(estrutura)
+    for _ in 1 2; do
+        "${PSQL[@]}" -d "$DB_NAME" -f "$mig" >/dev/null \
+            || erro "reaplicacao de $mig falhou"
+    done
+    depois=$(estrutura)
+    [ "$antes" = "$depois" ] \
+        || erro "a reaplicacao de $mig mudou a estrutura ($antes -> $depois)"
+    log "$mig reaplicado 2x sem efeito estrutural"
 done
-depois=$(estrutura)
-[ "$antes" = "$depois" ] \
-    || erro "a reaplicacao mudou a estrutura ($antes -> $depois)"
-log "db/025 reaplicado 2x sem efeito estrutural: $depois"
+log "estrutura final: $depois"
 
 # -----------------------------------------------------------------------------
 # 3. Bancos descartaveis da suite Python
