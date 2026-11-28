@@ -27,15 +27,8 @@ def _resolve_credentials() -> tuple[str, str]:
     return os.environ.get("DB_USER", "hs_app"), os.environ["DB_PASSWORD"]
 
 
-def get_connection(user_id: str | None = None):
-    """Conecta ao PostgreSQL como o papel da aplicação (hs_app por padrão).
-
-    Se `user_id` for fornecido (UUID do titular autenticado via JWT), faz
-    set_config('app.user_id', ...) para que as policies de RLS protejam
-    as consultas. Sem user_id, a conexão não tem contexto de titular e
-    as tabelas com RLS devolvem zero linhas.
-    """
-    user, password = _resolve_credentials()
+def _connect_args(user: str, password: str) -> dict[str, Any]:
+    """Argumentos comuns de conexão para um papel qualquer."""
     # TLS: `prefer` negocia TLS mas não confere o certificado, então um
     # interceptador ativo pode se passar pelo banco. `verify-full` fecha isso e
     # exige a CA (`DB_SSL_ROOT_CERT`) — no deploy atual o certificado do
@@ -58,8 +51,41 @@ def get_connection(user_id: str | None = None):
     )
     if ssl_root_cert:
         connect_args["sslrootcert"] = ssl_root_cert
-    conn = psycopg2.connect(**connect_args)
+    return connect_args
+
+
+def get_connection(user_id: str | None = None):
+    """Conecta ao PostgreSQL como o papel da aplicação (hs_app por padrão).
+
+    Se `user_id` for fornecido (UUID do titular autenticado via JWT), faz
+    set_config('app.user_id', ...) para que as policies de RLS protejam
+    as consultas. Sem user_id, a conexão não tem contexto de titular e
+    as tabelas com RLS devolvem zero linhas.
+    """
+    user, password = _resolve_credentials()
+    conn = psycopg2.connect(**_connect_args(user, password))
     if user_id is not None:
         with conn.cursor() as cur:
             cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
     return conn
+
+
+def get_admin_connection():
+    """Conecta com o papel ADMINISTRATIVO (`DB_USER`), sem RLS de titular.
+
+    Existe por uma razão específica: a fusão de produtos precisa re-apontar
+    `line_items`, `price_refs`, `price_alerts` e `staging_lines` de VÁRIOS
+    titulares para o survivor. As policies de `db/020` são `TO hs_app` e
+    recortam por `app.user_id`; o papel da aplicação não enxerga linha de outro
+    titular, então a operação simplesmente não caberia nele. O papel admin é o
+    mesmo que as migrações e os seeds usam (`DB_USER`).
+
+    Só pode ser chamada de rota protegida por `require_catalog_admin`: é uma
+    conexão que atravessa o recorte de titular de propósito. Nenhuma leitura de
+    tela usa esta função.
+    """
+    user = os.environ.get("DB_USER", "").strip()
+    if not user:
+        raise RuntimeError("get_admin_connection exige DB_USER configurado")
+    password = os.environ["DB_PASSWORD"]
+    return psycopg2.connect(**_connect_args(user, password))
