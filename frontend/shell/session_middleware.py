@@ -118,7 +118,7 @@ class BffSessionMiddleware:
         # Depósito indisponível: as telas pessoais respondem 503 (tente de novo),
         # nunca "faça login" — indisponibilidade não é sessão expirada, e o cookie
         # é preservado para continuar a mesma sessão quando o banco voltar.
-        if request.session_store_error and not request.path.startswith(_PUBLIC_PREFIXES):
+        if request.session_store_error and not request.path_info.startswith(_PUBLIC_PREFIXES):
             response = HttpResponse(
                 "Serviço de sessão indisponível. Tente de novo em instantes.", status=503
             )
@@ -131,7 +131,7 @@ class BffSessionMiddleware:
         if (
             settings.SESSION_ENABLED
             and request.bff_session is None
-            and not request.path.startswith(_PUBLIC_PREFIXES)
+            and not request.path_info.startswith(_PUBLIC_PREFIXES)
         ):
             response = _login_redirect(request)
             if key:

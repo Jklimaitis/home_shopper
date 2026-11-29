@@ -37,6 +37,14 @@ def _csv_env(name: str, default: str) -> list:
     return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
 
 
+# Prefixo de montagem no hub público (Opção A — paths). Vazio = servido na raiz
+# (LAN/preview). No hub: HOME_SHOPPER_SCRIPT_NAME=/home-shopper; o Caddy usa
+# handle_path (remove o prefixo antes do app) e o FORCE_SCRIPT_NAME re-adiciona
+# na geração de URLs ({% url %} e {% static %}).
+SCRIPT_NAME = os.environ.get("HOME_SHOPPER_SCRIPT_NAME", "").strip()
+FORCE_SCRIPT_NAME = SCRIPT_NAME or None
+
+
 # Preview: só loopback. Produção: o ambiente declara os hosts da LAN.
 ALLOWED_HOSTS = _csv_env("HOME_SHOPPER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
 
@@ -66,7 +74,7 @@ TEMPLATES = [{
 }]
 # No ORM, sessions, authentication backend, or database connection.
 DATABASES = {}
-STATIC_URL = "/static/"
+STATIC_URL = f"{SCRIPT_NAME}/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"  # collectstatic em produção (fora do Git)
 STATICFILES_DIRS = [BASE_DIR / "static", ("design_system", REPO_DIR / "design_system")]
 LANGUAGE_CODE = "pt-br"
@@ -81,13 +89,6 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 if os.environ.get("HOME_SHOPPER_SECURE_PROXY_SSL", "0") != "0":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 CSRF_TRUSTED_ORIGINS = _csv_env("HOME_SHOPPER_CSRF_TRUSTED_ORIGINS", "")
-
-# Prefixo de montagem no hub público (Opção A — paths). Vazio = servido na raiz
-# (LAN/preview, comportamento atual). No hub: HOME_SHOPPER_SCRIPT_NAME=/home-shopper.
-# O Caddy encaminha /home-shopper/* SEM remover o prefixo; o Django o remove via
-# FORCE_SCRIPT_NAME e o {% url %} passa a gerar links já com o prefixo.
-SCRIPT_NAME = os.environ.get("HOME_SHOPPER_SCRIPT_NAME", "").strip()
-FORCE_SCRIPT_NAME = SCRIPT_NAME or None
 
 # ── Fronteira do BFF (Tela 2) ────────────────────────────────────────────────
 # O navegador nunca chama a API: estas configurações só existem no processo do
@@ -106,7 +107,7 @@ COMPARISON_WINDOW_PRESETS = (7, 30, 90, 180, 365)
 # template, log ou resposta.
 SESSION_COOKIE_NAME = "__Host-hs_session"
 SESSION_MAX_MINUTES = 30          # espelha ACCESS_TOKEN_MAX_MINUTES da API (ADR-0007)
-LOGIN_PATH = "/auth/login/"
+LOGIN_PATH = f"{SCRIPT_NAME}/auth/login/" if SCRIPT_NAME else "/auth/login/"
 SESSION_STORE_DSN = os.environ.get("HOME_SHOPPER_SESSION_DSN", "").strip()
 SESSION_ENCRYPTION_KEY = os.environ.get("HOME_SHOPPER_SESSION_KEY", "").strip()
 SESSION_ENABLED = bool(SESSION_STORE_DSN and SESSION_ENCRYPTION_KEY)
