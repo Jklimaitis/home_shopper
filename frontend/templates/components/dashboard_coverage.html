@@ -1,0 +1,44 @@
+<section class="card-stat stack dash-block dash-coverage" aria-labelledby="dash-coverage-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="dash-coverage-title">Cobertura de preço do recorte</h2>
+    <span class="badge badge--store compare-badge">limite de leitura</span>
+  </div>
+
+  {% if coverage.state == 'error' %}
+    {% include 'components/dashboard_error.html' with error=coverage.error %}
+  {% else %}
+    <p class="t-body-sm t-steel">{{ coverage.scope_label }}</p>
+
+    <dl class="dash-coverage__grid">
+      <div class="dash-coverage__item">
+        <dt class="t-caption t-steel">Produtos com preço na janela</dt>
+        <dd class="t-body-md-bold">{{ coverage.products_covered }} de {{ coverage.products_in_scope }}</dd>
+      </div>
+      <div class="dash-coverage__item">
+        <dt class="t-caption t-steel">Lojas com preço na janela</dt>
+        <dd class="t-body-md-bold">{{ coverage.stores_covered }} de {{ coverage.stores_in_scope }}</dd>
+      </div>
+      <div class="dash-coverage__item">
+        <dt class="t-caption t-steel">Observações na janela</dt>
+        <dd class="t-body-md-bold">{{ coverage.observations }}</dd>
+      </div>
+      <div class="dash-coverage__item">
+        <dt class="t-caption t-steel">Observação mais antiga / mais recente</dt>
+        <dd class="t-body-md-bold">{% if coverage.earliest_text %}{{ coverage.earliest_text }}{% else %}sem data{% endif %} / {% if coverage.latest_text %}{{ coverage.latest_text }}{% else %}sem data{% endif %}</dd>
+      </div>
+    </dl>
+
+    {% if not coverage.has_base %}
+      <p class="t-body-sm">{{ coverage.no_base_label }}.</p>
+    {% endif %}
+
+    <p class="t-body-sm">Este bloco é limite de leitura do recorte: ele diz quanto do acervo tem preço na janela e <span class="t-body-sm-bold">não</span> é indicador de economia nem substitui o gasto do período. Não há percentual publicado.</p>
+    <p class="t-caption t-steel">{{ coverage.limit_rule }}</p>
+    <details class="dash-coverage__rules">
+      <summary class="t-caption">Regras do recorte, como a API declara</summary>
+      <p class="t-caption t-steel">{{ coverage.window_rule }}</p>
+      <p class="t-caption t-steel">{{ coverage.stores_rule }}</p>
+      <p class="t-caption t-steel">{{ coverage.products_rule }}</p>
+    </details>
+  {% endif %}
+</section>

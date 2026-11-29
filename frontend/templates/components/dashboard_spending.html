@@ -1,0 +1,72 @@
+<section class="stack tw:gap-xs dash-block" aria-labelledby="dash-spending-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="dash-spending-title">Gasto por período</h2>
+    {% if spending.state != 'error' %}
+      <span class="badge badge--store compare-badge">recorte próprio do titular</span>
+    {% endif %}
+  </div>
+
+  {% if spending.state == 'error' %}
+    {% include 'components/dashboard_error.html' with error=spending.error %}
+  {% else %}
+    <p class="t-body-sm t-steel">{{ spending.scope_label }}</p>
+    <p class="t-body-sm">
+      {{ spending.anchor_text }}{% if spending.history_text %} · {{ spending.history_text }}{% endif %}.
+      <span class="t-steel">{{ spending.zero_text }}.</span>
+    </p>
+
+    {% if spending.month_options %}
+      <form class="row dash-filters" action="/" method="get" aria-label="Seletor do período do gasto">
+        <div class="dash-filters__field">
+          <label class="t-caption-bold" for="dash-end-month">Mês final do período</label>
+          <select class="text-input dash-filters__select" id="dash-end-month" name="end_month">
+            <option value=""{% if not spending.params.end_month %} selected{% endif %}>última compra do titular (padrão da API)</option>
+            {% for option in spending.month_options %}
+              <option value="{{ option.value }}"{% if option.value == spending.params.end_month %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="dash-filters__field">
+          <label class="t-caption-bold" for="dash-months">Meses no período</label>
+          <select class="text-input dash-filters__select" id="dash-months" name="months">
+            {% for choice in months_choices %}
+              <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <input type="hidden" name="window_days" value="{{ params.window_days }}">
+        <button class="btn-primary" type="submit">Ver período</button>
+      </form>
+      <p class="t-caption t-steel">O seletor muda só este bloco. Sem escolha, o mês final é o da última compra registrada — nunca o mês corrente.</p>
+    {% endif %}
+
+    {% if spending.state == 'empty' %}
+      <section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="dash-spending-empty">
+        <h3 class="t-heading-sm" id="dash-spending-empty">Nenhuma compra registrada no período</h3>
+        <p>A série veio vazia. Nenhum mês é inventado e nenhum total é exibido em vez de zero.</p>
+      </section>
+    {% else %}
+      <table class="table table--striped dash-table">
+        <caption class="t-caption t-steel">Meses do período, do mais antigo para o mais recente, como a API devolve.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Mês</th>
+            <th scope="col">Total pago</th>
+            <th scope="col">Notas</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in spending.rows %}
+            <tr{% if row.zero %} class="dash-table__zero"{% endif %}>
+              <th scope="row">{{ row.month_text }}</th>
+              <td>{{ row.amount_text }}</td>
+              <td>{% if row.zero %}sem compra (zero explícito){% else %}{{ row.notes_text }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="t-body-sm"><span class="t-body-sm-bold">Total no período:</span> {{ spending.total_text }} · {{ spending.total_notes_text }}</p>
+      <p class="t-caption t-steel">{{ spending.spend_rule }}</p>
+    {% endif %}
+  {% endif %}
+</section>

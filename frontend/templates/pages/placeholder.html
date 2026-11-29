@@ -12,25 +12,11 @@
       <p class="t-body-sm t-steel">Nenhuma consulta foi enviada ao catálogo. Resultados estarão disponíveis após a integração.</p>
     </section>
   {% endif %}
-  {% if current_screen == 'dashboard' %}
-    <section class="grid grid--3" aria-label="Indicadores previstos, ainda não conectados">
-      <article class="card-stat stack tw:gap-xs">
-        <h2 class="t-body-sm t-steel">Total gasto</h2>
-        <p class="t-body-md">Não disponível</p>
-        <p class="t-body-sm t-steel">Aguardando integração das notas</p>
-      </article>
-      <article class="card-stat stack tw:gap-xs">
-        <h2 class="t-body-sm t-steel">Economia média</h2>
-        <p class="t-body-md">Não disponível</p>
-        <p class="t-body-sm t-steel">Aguardando contrato de cálculo</p>
-      </article>
-      <article class="card-stat stack tw:gap-xs">
-        <h2 class="t-body-sm t-steel">Alertas de preço</h2>
-        <p class="t-body-md">Não disponível</p>
-        <p class="t-body-sm t-steel">Aguardando histórico de preços</p>
-      </article>
-    </section>
-  {% endif %}
+  {# Bloco de "indicadores previstos" do shell FE-001 removido na TASK-FE-003:
+     `/` deixou de ser prévia e passou a ler as cinco rotas no servidor
+     (`shell/dashboard_views.py`). Ele anunciava um card de "Economia média",
+     que a decisão P02 proíbe na v1, e nunca renderiza — `page()` só serve
+     `products`. #}
   {% include 'components/placeholder.html' %}
   {% if current_screen == 'products' %}
     <div class="row">

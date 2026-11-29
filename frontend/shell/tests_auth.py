@@ -263,7 +263,14 @@ class PersonalPageGateTests(SimpleTestCase):
             response = self.client.get(reverse("shell:dashboard"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Sair", response.content.decode())
+        # A Tela 1 é servida em duas partes (esqueleto + blocos): a resposta é
+        # de fluxo, então o corpo se lê pelo `streaming_content`.
+        corpo = (
+            b"".join(response.streaming_content).decode()
+            if response.streaming
+            else response.content.decode()
+        )
+        self.assertIn("Sair", corpo)
         # O contexto é limpo ao fim? Não: ele vive só no processamento; o
         # próximo `clear()` do middleware é quem garante o isolamento.
         session_context.clear()

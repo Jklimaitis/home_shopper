@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import compare_views, review_views, store_views, upload_views
+from . import compare_views, dashboard_views, review_views, store_views, upload_views
 from .auth_views import login_view, logout_view, register_view, resend_view, verify_view
 from .views import page
 
@@ -13,7 +13,8 @@ urlpatterns = [
     path("auth/register/", register_view, name="register"),
     path("auth/register/resend/", resend_view, name="resend_verification"),
     path("auth/verify/<str:token>/", verify_view, name="verify_email"),
-    path("", page, {"screen": "dashboard"}, name="dashboard"),
+    # Tela 1 — visão geral (Dashboard), lendo as cinco rotas no servidor (BFF).
+    path("", dashboard_views.index, name="dashboard"),
     path("products/", compare_views.search, name="products"),
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.
     path("stores/", store_views.index, name="stores"),

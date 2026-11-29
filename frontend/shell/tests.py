@@ -9,12 +9,13 @@ from .views import SCREENS
 
 ROOT = Path(settings.BASE_DIR)
 
-# `/stores/` deixou de ser placeholder na TASK-FE-005 (lista de lojas lê a API no
-# servidor) e `/review/` deixou de ser na TASK-FE-006 (fila de revisão também é
-# BFF). Os testes dessas telas — inclusive os que dispensam a API — estão em
-# `shell/tests_store.py` e `shell/tests_review.py`; aqui ficam só as telas
-# estáticas do shell FE-001.
-INTEGRATED_SCREENS = {"stores", "review", "products"}
+# `/` deixou de ser placeholder: o Dashboard lê cinco rotas no servidor
+# (`shell/dashboard_views.py`, testes em `shell/tests_dashboard.py`).
+# `/stores/` (TASK-FE-005), `/review/` (TASK-FE-006) e `/products/`
+# (comparação) também são BFF. Com as quatro telas integradas, o placeholder
+# do shell FE-001 não é mais servido por nenhuma rota — `page()` fica sem uso e
+# os laços abaixo ficam vazios de propósito.
+INTEGRATED_SCREENS = {"dashboard", "stores", "review", "products"}
 PLACEHOLDER_SCREENS = {
     key: screen for key, screen in SCREENS.items() if key not in INTEGRATED_SCREENS
 }
@@ -62,6 +63,7 @@ class ShellTests(SimpleTestCase):
             "static/frontend/shell.css",
             "static/frontend/store_detail.css",
             "static/frontend/review.css",
+            "static/frontend/dashboard.css",
             "static/frontend/layout.css",
             "styles/layout.css",
         ]:

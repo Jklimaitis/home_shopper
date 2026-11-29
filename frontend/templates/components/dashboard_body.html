@@ -1,0 +1,13 @@
+{% if state == 'error' %}
+  {% include 'components/dashboard_error.html' with error=page_error %}
+{% else %}
+  {% if partial %}
+    <p class="t-body-sm t-steel dash-partial">Alguns blocos desta visão não puderam ser lidos. Cada um declara o motivo no próprio lugar, e nenhum número é emprestado de outro bloco.</p>
+  {% endif %}
+  {% include 'components/dashboard_stats.html' %}
+  {% include 'components/dashboard_spending.html' %}
+  {% include 'components/dashboard_movements.html' %}
+  {% include 'components/dashboard_alerts.html' %}
+  {% include 'components/dashboard_market.html' %}
+  {% include 'components/dashboard_coverage.html' %}
+{% endif %}

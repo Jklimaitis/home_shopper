@@ -1,0 +1,11 @@
+<section class="card-stat stack dash-error" role="alert">
+  <div class="row row--between">
+    <h2 class="t-heading-sm">{{ error.title }}</h2>
+    <span class="badge {{ error.badge_class }} compare-badge">{{ error.badge }}</span>
+  </div>
+  <p class="t-body-md">{{ error.message }}</p>
+  <p class="t-body-sm t-steel">{{ error.hint }}</p>
+  <div class="row">
+    <a class="btn-ghost" href="{{ error.retry_url }}">{{ error.retry_label }}</a>
+  </div>
+</section>

@@ -3,14 +3,9 @@ from django.shortcuts import render
 from django.views.decorators.http import require_safe
 
 SCREENS = {
-    "dashboard": {
-        "label": "Visão geral",
-        "title": "Suas compras, em perspectiva.",
-        "description": "Acompanhe preços, compare lojas e revise suas notas em um só lugar.",
-        "empty_title": "Seu resumo começa com suas notas",
-        "empty_description": "Totais, variações e comparações aparecerão aqui quando a integração de dados estiver disponível.",
-        "next_screen": "review", "next_label": "Conhecer a revisão de notas",
-    },
+    # Tela 1 integrada: `/` lê as cinco rotas no servidor
+    # (`shell/dashboard_views.py`). Aqui sobra o rótulo da navegação.
+    "dashboard": {"label": "Visão geral"},
     "products": {
         "label": "Comparar produtos",
         "title": "O mesmo produto. Preços lado a lado.",

@@ -1,0 +1,221 @@
+"""Tela 1 — Dashboard (homepage). O navegador recebe HTML; a API é lida aqui.
+
+Fronteira (P10/P11):
+
+* o navegador nunca chama a API: nenhuma URL da API, nenhum bearer e nenhum
+  `<script>` aparecem no documento. O token é do processo do servidor;
+* cinco leituras independentes, uma por bloco, cada uma com o recorte que a
+  PRÓPRIA rota declara (P08 = A). `window_days` vai só para `/price-movements`;
+  `end_month`/`months` só para `/spending/monthly`; cobertura, alertas e resumo
+  de mercado são lidos no recorte padrão do servidor, para que nenhum bloco
+  herde filtro de outro;
+* cada bloco tem estado próprio: resultado, vazio ou erro com texto próprio
+  (401 credencial, 403 autoridade, 404 recorte, 422 pedido, 503
+  indisponibilidade). Um bloco não responde → os outros continuam;
+* nenhum bloco responde → a página inteira é o estado de erro do primeiro, e o
+  status HTTP é o do erro (401 continua 401, 503 continua 503);
+* o carregamento é real: a página é servida em duas partes e o esqueleto sai
+  antes da primeira leitura da API. Sem JavaScript.
+
+O que a tela não faz: nenhum indicador de economia média (P02), nenhum preço
+sem unidade, nenhuma média entre unidades diferentes e nenhum número que a API
+não tenha entregado.
+"""
+from __future__ import annotations
+
+import re
+from urllib.parse import urlencode
+
+from django.conf import settings
+from django.http import StreamingHttpResponse
+from django.shortcuts import render
+from django.template.loader import render_to_string
+from django.views.decorators.http import require_safe
+
+from . import api_client, dashboard
+from .views import SCREENS
+
+DEFAULT_MONTHS = 6
+MAX_MONTHS = 24
+DEFAULT_WINDOW_DAYS = 30
+MAX_WINDOW_DAYS = 365
+WINDOW_PRESETS = (7, 30, 90, 180, 365)  # presets de D10, os mesmos da Tela 2
+_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+# Consequência de cada bloco quando ele não pôde ser lido. O texto do estado diz
+# o que deixou de ser exibido -- nunca "algo deu errado".
+BLOCKS = ("spending", "movements", "alerts", "market", "coverage")
+
+
+class InvalidParameters(Exception):
+    """Parâmetro de tela recusado antes de qualquer chamada à API (422)."""
+
+
+def parse_params(request) -> dict:
+    """`months`, `end_month` e `window_days` já validados.
+
+    `end_month` aceita estritamente `YYYY-MM`: `date.fromisoformat` engoliria
+    `2026-10-01` e mudaria o intervalo, então a forma é checada aqui, antes de
+    qualquer requisição.
+    """
+    raw_months = (request.GET.get("months") or "").strip()
+    months = DEFAULT_MONTHS
+    if raw_months:
+        try:
+            months = int(raw_months)
+        except ValueError:
+            raise InvalidParameters("months precisa ser um número inteiro.") from None
+        if months < 1 or months > MAX_MONTHS:
+            raise InvalidParameters(f"months precisa estar entre 1 e {MAX_MONTHS}.")
+
+    end_month = (request.GET.get("end_month") or "").strip() or None
+    if end_month is not None and not _MONTH_RE.match(end_month):
+        raise InvalidParameters("end_month precisa estar no formato AAAA-MM.")
+
+    raw_window = (request.GET.get("window_days") or "").strip()
+    window_days = DEFAULT_WINDOW_DAYS
+    if raw_window:
+        try:
+            window_days = int(raw_window)
+        except ValueError:
+            raise InvalidParameters("window_days precisa ser um número inteiro.") from None
+        if window_days < 1 or window_days > MAX_WINDOW_DAYS:
+            raise InvalidParameters(
+                f"window_days precisa estar entre 1 e {MAX_WINDOW_DAYS}."
+            )
+
+    return {"months": months, "end_month": end_month, "window_days": window_days}
+
+
+def _base_context(label: str = "Visão geral") -> dict:
+    return {
+        "page": {"label": label},
+        "screens": SCREENS,
+        "current_screen": "dashboard",
+        "query": "",
+        "connected": True,
+        "nav_hint": "Visão geral lendo a API no servidor",
+    }
+
+
+def _read(params: dict) -> tuple[dict, dict]:
+    """As cinco leituras. Devolve `(payloads, errors)` — nenhuma exceção sobe.
+
+    Cada rota é chamada com os parâmetros dela. O laço é explícito de propósito:
+    um único erro tipado por bloco, para a tela poder mostrar 401 num bloco e
+    503 em outro sem inventar um estado agregado.
+    """
+    payloads: dict[str, dict] = {}
+    errors: dict[str, str] = {}
+
+    calls = {
+        "spending": lambda: api_client.fetch_monthly_spend(
+            params["months"], params["end_month"]
+        ),
+        "movements": lambda: api_client.fetch_price_movements(params["window_days"]),
+        "alerts": lambda: api_client.fetch_price_alerts(),
+        "market": lambda: api_client.fetch_market_summary(),
+        "coverage": lambda: api_client.fetch_coverage(),
+    }
+    for name in BLOCKS:
+        try:
+            payloads[name] = calls[name]()
+        except api_client.ApiError as exc:
+            errors[name] = dashboard.error_kind(exc)
+        except Exception:  # noqa: BLE001 — um bloco quebrado não derruba a página
+            errors[name] = "unavailable"
+    return payloads, errors
+
+
+def _preset_urls(params: dict) -> dict[int, str]:
+    """URL de cada preset de janela preservando o seletor do bloco de gasto.
+
+    O seletor de período é do bloco de gasto e a janela é da lista de variação:
+    trocar um não pode reescrever o outro em silêncio.
+    """
+    urls: dict[int, str] = {}
+    for days in WINDOW_PRESETS:
+        query: list[tuple[str, str]] = [("window_days", str(days))]
+        if params["end_month"]:
+            query.append(("end_month", params["end_month"]))
+        if params["months"] != DEFAULT_MONTHS:
+            query.append(("months", str(params["months"])))
+        urls[days] = "/?" + urlencode(query)
+    return urls
+
+
+def _build(request, params: dict, payloads: dict, errors: dict) -> dict:
+    return dashboard.build(
+        payloads=payloads,
+        errors=errors,
+        months=params["months"],
+        end_month=params["end_month"],
+        window_days=params["window_days"],
+        retry_url=request.get_full_path(),
+        window_presets=WINDOW_PRESETS,
+        preset_urls=_preset_urls(params),
+    )
+
+
+def _status_for(built: dict) -> int:
+    """200 quando algum bloco respondeu; senão o status do primeiro erro."""
+    if built["state"] != "error":
+        return 200
+    status = int((built.get("page_error") or {}).get("status") or 503)
+    return status
+
+
+@require_safe
+def index(request):
+    """Visão geral: gasto, variação, alertas, comparações e cobertura."""
+    try:
+        params = parse_params(request)
+    except InvalidParameters as exc:
+        context = _base_context()
+        context.update(
+            state="error",
+            page_error=dashboard.error_state(
+                "invalid", f"({exc}) Nenhuma leitura foi feita.", request.get_full_path()
+            ),
+        )
+        return render(request, "pages/dashboard.html", context, status=422)
+
+    if settings.PROGRESSIVE_LOADING:
+        response = StreamingHttpResponse(
+            _stream(request, params), content_type="text/html; charset=utf-8"
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    context = _base_context()
+    payloads, errors = _read(params)
+    built = _build(request, params, payloads, errors)
+    context.update(built)
+    return render(request, "pages/dashboard.html", context, status=_status_for(built))
+
+
+def _stream(request, params: dict):
+    """Esqueleto antes da leitura da API; resultado (ou erro) depois."""
+    context = _base_context()
+    yield render_to_string("components/document_head.html", context, request=request)
+    yield render_to_string("components/document_main_open.html", context, request=request)
+    yield render_to_string("components/dashboard_intro.html", context, request=request)
+    yield render_to_string("components/dashboard_body_open.html", context, request=request)
+    yield render_to_string("components/dashboard_loading.html", context, request=request)
+    try:
+        payloads, errors = _read(params)
+        built = _build(request, params, payloads, errors)
+    except Exception:  # noqa: BLE001 — a resposta já começou; nunca deixar o documento pela metade
+        built = dashboard.build(
+            payloads={},
+            errors={name: "unavailable" for name in BLOCKS},
+            months=params["months"],
+            end_month=params["end_month"],
+            window_days=params["window_days"],
+            retry_url=request.get_full_path(),
+            window_presets=WINDOW_PRESETS,
+            preset_urls=_preset_urls(params),
+        )
+    yield render_to_string("components/dashboard_body.html", built, request=request)
+    yield render_to_string("components/dashboard_body_close.html", context, request=request)
+    yield render_to_string("components/document_main_close.html", context, request=request)

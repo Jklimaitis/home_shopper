@@ -1,0 +1,6 @@
+<span class="badge {{ variation.cls }} compare-badge compare-badge--{{ variation.arrow }}">
+  {% if variation.arrow == 'down' %}<svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14"></path><path d="M6 13l6 6 6-6"></path></svg>
+  {% elif variation.arrow == 'up' %}<svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg>
+  {% else %}<svg class="icon icon--16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"></path></svg>{% endif %}
+  {{ variation.label }} {{ variation.exact }}
+</span>

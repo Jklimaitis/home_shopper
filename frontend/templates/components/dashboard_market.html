@@ -1,0 +1,54 @@
+<section class="stack tw:gap-xs dash-block" aria-labelledby="dash-market-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="dash-market-title">Comparações recentes</h2>
+    {% if market.state != 'error' %}
+      <span class="badge badge--store compare-badge">preços registrados por loja</span>
+    {% endif %}
+  </div>
+
+  {% if market.state == 'error' %}
+    {% include 'components/dashboard_error.html' with error=market.error %}
+  {% else %}
+    <p class="t-body-sm t-steel">{{ market.scope_label }}</p>
+
+    {% if market.state == 'empty' %}
+      <section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="dash-market-empty">
+        <h3 class="t-heading-sm" id="dash-market-empty">Nenhum preço registrado no recorte</h3>
+        <p>{{ market.no_base_label }}. Nenhum preço é exibido em vez de um valor de exemplo.</p>
+      </section>
+    {% else %}
+      <ul class="dash-lines">
+        {% for row in market.rows %}
+          <li class="store-row dash-line dash-market">
+            <div class="stack tw:gap-xs compare-row-meta">
+              <div class="store-row__name dash-line__name">{{ row.product_name }}</div>
+              <p class="t-body-sm t-steel">unidade-base {{ row.unit_code }} ({{ row.unit_long }}) · {{ row.store_count }} loja(s) com observação · {{ row.state_text }}</p>
+              <ul class="dash-stores">
+                {% for store in row.stores %}
+                  <li class="dash-stores__item">
+                    <span class="t-body-sm-bold dash-stores__name">{{ store.store_name }}</span>
+                    {% if store.price %}<span class="dash-stores__price">{{ store.price.full }}</span>{% endif %}
+                    <span class="t-caption t-steel">{{ store.date_text }} · {{ store.samples_text }}</span>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+            <div class="store-row__side dash-market__side">
+              {% if row.median %}
+                <p class="dash-market__figure"><span class="t-caption t-steel">mediana das lojas</span><span class="t-body-md-bold">{{ row.median.full }}</span></p>
+              {% endif %}
+              {% if row.min_price %}
+                <p class="dash-market__figure"><span class="t-caption t-steel">menor preço da janela</span><span class="t-body-md-bold">{{ row.min_price.full }}</span></p>
+              {% endif %}
+              {% if row.aggregate_text %}
+                <p class="t-caption t-steel">{{ row.aggregate_text }}</p>
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="t-caption t-steel">{{ market.aggregate_rule }}</p>
+      <p class="t-caption t-steel">Cobertura deste bloco (não é o bloco de cobertura ao final da página): {{ market.coverage.stores }} loja(s) e {{ market.coverage.products }} produto(s) com observação, {{ market.coverage.observations }} observação(ões) na janela. {{ market.coverage.rule }}</p>
+    {% endif %}
+  {% endif %}
+</section>

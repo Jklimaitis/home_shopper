@@ -3674,3 +3674,558 @@ def list_price_movements(
         },
         "movements": movements,
     }
+
+
+# ─── Resumo de mercado do recorte (TASK-FE-MKT / P02, P04 = A, P08 = A) ──────
+#
+# O QUE ESTA ROTA É
+#
+#   O CONTEXTO AGREGADO do dashboard: "no meu recorte de lojas e nesta janela,
+#   quantas lojas e quantos produtos têm preço, e qual é o preço mediano/mínimo
+#   do produto quando a base é comparável". Ela é CONTEXTO, não indicador: não
+#   existe campo de economia, de desconto, de "você economizou" nem percentual
+#   derivado (P02). Um resumo de mercado que virasse número de economia seria a
+#   mesma ficção com outro nome.
+#
+#   Ela NÃO é o texto de limite do G11 (`GET /coverage`): lá a pergunta é
+#   "quanto do recorte tem preço" com denominador (in_scope) e percentual
+#   proibido; aqui a cobertura é só o denominador do próprio agregado (quantas
+#   lojas e produtos sustentam os números de preço) e vem em BLOCO SEPARADO
+#   (`coverage`), nunca misturada com o preço. Duas perguntas, dois blocos.
+#
+# RECORTE (P08 = A) -- rotulado no corpo, nunca implícito
+#
+#   lojas     as de `store_ids` (repetido: ?store_ids=a&store_ids=b), inclusive
+#             as que não têm observação -- 404 se alguma não existir no
+#             cadastro; ou, sem `store_ids`, todas as lojas em que o titular tem
+#             observação de preço em QUALQUER data.
+#   janela    [as_of - (window_days - 1), as_of], inclusiva nas duas pontas.
+#             `as_of` ausente = a última observação do titular NO RECORTE,
+#             nunca CURRENT_DATE: ancorar em hoje esvaziaria todo histórico.
+#
+# PREÇO -- P04 = A, a média simples do mesmo produto/unidade
+#
+#   A linha é por (produto, base_unit) e o preço de cada loja é a ÚLTIMA
+#   observação dela DENTRO da janela -- uma observação por loja, sem peso por
+#   recência nem por número de amostras (`samples` é informado, não pondera).
+#   `median_price` é a mediana das últimas observações das lojas naquele
+#   produto/unidade (média aritmética exata dos dois valores centrais quando o
+#   número de lojas é par, em NUMERIC -- não em float) e `min_price` é o menor
+#   deles. Nenhuma média entre unidades diferentes: `base_unit` é chave da
+#   linha, então G e ML nunca entram no mesmo cálculo.
+#
+#   Comparável = a linha tem >= 2 lojas com observação na janela E o produto tem
+#   UMA única `base_unit` na janela (`state = COMPARABLE`). Fora disso
+#   `median_price`/`min_price` são NULOS, nunca 0:
+#     SINGLE_STORE_OBSERVATION  só uma loja observou aquela unidade: não existe
+#                               comparação entre lojas para resumir;
+#     MIXED_UNITS               o produto aparece com mais de uma unidade na
+#                               janela (G e ML, por exemplo): a base não é uma
+#                               só, então nenhum preço mediano/mínimo é
+#                               publicado -- a ausência é o dado.
+#   As observações individuais continuam na linha (`stores[]`), porque a tela
+#   precisa poder mostrar o fato mesmo quando o agregado não existe.
+#
+# O QUE ESTA ROTA NÃO FAZ
+#
+#   * Não publica economia, desconto, percentual nem "ranking de loja por
+#     índice" (P02). O `price_index` de `v_market_summary` (db/023) NÃO é
+#     reusado: ele fixa frescor em 90 dias, ignora `base_unit` (normaliza
+#     `base_price` de unidades diferentes contra o mesmo mínimo) e não aceita
+#     janela nem recorte de lojas -- os três pontos que P04 e P08 proíbem.
+#   * Não herda filtro de outra tela: não aceita q/category_id/page (P08).
+#   * Não lê preço de outro titular: `user_id` é parâmetro do SQL e a conexão
+#     `hs_app` tem RLS por `app.user_id` como segunda barreira.
+#   * Não cria/atualiza nada: leitura pura, sem migração.
+
+MARKET_DEFAULT_LIMIT = 50
+MARKET_MAX_LIMIT = 200
+
+MARKET_RECUT_RULE = (
+    "P08 = A: bloco com recorte proprio e rotulado -- apenas as observacoes do "
+    "titular autenticado, sem herdar filtro de produto, loja, categoria ou "
+    "janela de outra tela"
+)
+
+MARKET_WINDOW_RULE = (
+    "janela = [as_of - (window_days - 1), as_of], inclusiva nas duas pontas; a "
+    "janela seleciona, por loja, a ULTIMA observacao dentro dela; as_of ausente "
+    "= a ultima observacao do titular NO RECORTE, nunca CURRENT_DATE"
+)
+
+MARKET_STORES_RULE = (
+    "lojas do recorte: as de store_ids (inclusive as que nao tem observacao) ou, "
+    "sem store_ids, todas as lojas em que o titular tem observacao de preco em "
+    "QUALQUER data"
+)
+
+MARKET_PRODUCTS_RULE = (
+    "produtos do recorte: os que tem ao menos uma observacao de preco do titular "
+    "nas lojas do recorte DENTRO da janela -- o catalogo global nao e denominador"
+)
+
+MARKET_AGGREGATE_RULE = (
+    "P04 = A: a linha e por (produto, base_unit) e cada loja contribui com UMA "
+    "observacao (a ultima dentro da janela); `median_price` e a mediana dessas "
+    "observacoes (media aritmetica exata dos dois centrais quando o numero de "
+    "lojas e par, em NUMERIC -- sem float) e `min_price` o menor deles. Media "
+    "simples: sem peso por recencia e sem peso por numero de amostras. Preco "
+    "mediano/minimo so onde a base e comparavel (>= 2 lojas e uma unica "
+    "base_unit para o produto na janela)"
+)
+
+MARKET_MIXED_UNITS_RULE = (
+    "unidade heterogenea nunca e agregada (mesma regra de MIXED_UNITS do G07): "
+    "`base_unit` e chave da linha, e um produto com G e ML na janela vem em "
+    "DUAS linhas, cada uma com as lojas daquela unidade; como a base do produto "
+    "deixa de ser uma so, `median_price`/`min_price` sao nulos nas duas "
+    "(state = MIXED_UNITS) -- a ausencia nao vira zero nem media entre unidades"
+)
+
+MARKET_ORDERING = (
+    "state (COMPARABLE, SINGLE_STORE_OBSERVATION, MIXED_UNITS), product_name "
+    "ASC, base_unit ASC, product_id ASC"
+)
+
+MARKET_ORDERING_RULE = (
+    "linhas comparaveis primeiro; o desempate vai do rotulo ao id (product_name, "
+    "base_unit, product_id) -- chave total, porque (produto, base_unit) e unico "
+    "nesta resposta; `base_unit` compara como TEXTO (G, ML, UN), nao pela ordem "
+    "do enum do banco; `limit` corta a cauda e `total` conta o recorte inteiro, "
+    "entao duas chamadas devolvem a mesma ordem"
+)
+
+MARKET_COVERAGE_RULE = (
+    "cobertura DESTE bloco de resumo: contadores das observacoes do recorte na "
+    "janela, o denominador do agregado de preco -- NAO e o bloco GET /coverage "
+    "(G11, que tem recorte proprio e compara covered x in_scope) nem e "
+    "indicador de economia/percentual (P02); cobertura e preco vivem em blocos "
+    "separados porque respondem perguntas diferentes"
+)
+
+MARKET_NO_COMPARABLE_LABEL = (
+    "uma unica loja com preco nesta unidade na janela: nao existe comparacao "
+    "entre lojas para resumir, entao `median_price`/`min_price` sao nulos (a "
+    "ausencia nao e zero)"
+)
+
+MARKET_MIXED_UNITS_LABEL = (
+    "produto com mais de uma unidade-base na janela: nenhum preco mediano ou "
+    "minimo e publicado entre unidades diferentes -- cada linha traz as lojas e "
+    "os precos da SUA unidade"
+)
+
+MARKET_NO_BASE_LABEL = "sem observacao de preco na janela para o recorte"
+
+
+class MarketScope(BaseModel):
+    """O recorte desta resposta, declarado no corpo -- nunca implícito (P08)."""
+
+    label: str
+    recut_rule: str
+    store_mode: Literal["EXPLICIT", "ALL_WITH_OBSERVATIONS"]
+    store_ids: list[UUID]                   # recorte resolvido, ecoado
+    window_days: int
+    as_of: date | None = None               # âncora da janela (nunca CURRENT_DATE)
+    window_start: date | None = None        # primeira data da janela (inclusive)
+    window_end: date | None = None          # última data da janela (inclusive)
+    window_rule: str
+    stores_rule: str
+    products_rule: str
+    aggregate_rule: str                     # P04: média simples, mesma unidade
+    mixed_units_rule: str
+    mixed_units_label: str
+    no_comparable_label: str
+    no_base_label: str
+    ordering: Literal["state (COMPARABLE, SINGLE_STORE_OBSERVATION, "
+                      "MIXED_UNITS), product_name ASC, base_unit ASC, "
+                      "product_id ASC"]
+    ordering_rule: str
+    limit: int
+    returned: int
+    total: int
+    has_more: bool
+
+
+class MarketCoverage(BaseModel):
+    """Cobertura do recorte -- contadores, nunca percentual (P02)."""
+
+    stores_with_observation: int
+    products_with_observation: int
+    observations_in_window: int
+    earliest_observation_date: date | None = None
+    latest_observation_date: date | None = None
+    coverage_rule: str
+
+
+class MarketStorePrice(BaseModel):
+    """O preço de UMA loja naquela unidade: a última observação na janela."""
+
+    store_id: UUID
+    store_name: str
+    price: Decimal                          # base_price, na base_unit da linha
+    observed_at: date
+    samples: int                            # observações da loja na janela
+
+
+class MarketPrice(BaseModel):
+    """Uma linha por (produto, base_unit); agregado só se a base é comparável."""
+
+    product_id: UUID
+    product_name: str
+    base_unit: Literal["UN", "G", "ML"]
+    store_count: int                        # lojas com observação nesta unidade
+    # > 1 = o produto tem mais de uma unidade na janela (nada é agregado).
+    product_unit_count: int
+    state: Literal["COMPARABLE", "SINGLE_STORE_OBSERVATION", "MIXED_UNITS"]
+    # Só em COMPARABLE; nulo (nunca 0) quando não há base comparável.
+    median_price: Decimal | None = None
+    min_price: Decimal | None = None
+    stores: list[MarketStorePrice]
+
+
+class MarketSummary(BaseModel):
+    scope: MarketScope
+    coverage: MarketCoverage
+    prices: list[MarketPrice]
+
+
+# As CTEs, na ordem em que a regra se lê:
+#   scope_stores  as lojas do recorte (explícitas ou o acervo do titular)
+#   scoped_obs    as observações do titular nessas lojas, em QUALQUER data
+#   anchor        a âncora: `as_of` pedido ou a última observação do recorte
+#   windowed      as observações DENTRO da janela -- recorte do agregado
+#   latest        a última observação de cada (produto, loja, unidade)
+#   counted       amostras da loja na janela (informadas, não ponderam)
+#   product_units quantas unidades o produto tem na janela (o aviso MIXED_UNITS)
+#   per_unit      contagem de lojas e menor preço por (produto, unidade)
+#   ranked        posição de cada loja dentro da unidade, para a mediana
+#   median_mid    mediana exata: os centrais (um se ímpar, dois se par) em NUMERIC
+#
+# Mesmo padrão de `MOVEMENTS_CTES`: a definição do recorte fica em UM lugar
+# (`MARKET_CTES`), consumida pelas três consultas -- totais, página e as
+# observações por loja da página. Um segundo SELECT escrito à mão divergiria na
+# primeira alteração.
+MARKET_CTES = """
+    WITH scope_stores AS (
+        SELECT unnest(%(store_ids)s::uuid[]) AS store_id
+         WHERE %(store_ids)s::uuid[] IS NOT NULL
+        UNION
+        SELECT DISTINCT pr.store_id
+          FROM price_refs pr
+         WHERE %(store_ids)s::uuid[] IS NULL
+           AND pr.user_id = %(user_id)s
+    ),
+    scoped_obs AS (
+        SELECT pr.product_id, pr.store_id, pr.base_unit,
+               pr.ref_date, pr.base_price
+          FROM price_refs pr
+          JOIN scope_stores ss ON ss.store_id = pr.store_id
+         WHERE pr.user_id = %(user_id)s
+    ),
+    anchor AS (
+        SELECT coalesce(%(as_of)s::date,
+                        (SELECT max(ref_date) FROM scoped_obs)) AS as_of
+    ),
+    windowed AS (
+        SELECT o.product_id, o.store_id, o.base_unit, o.ref_date, o.base_price
+          FROM scoped_obs o
+          CROSS JOIN anchor a
+         WHERE a.as_of IS NOT NULL
+           AND o.ref_date BETWEEN a.as_of - (%(window_days)s::integer - 1)
+                              AND a.as_of
+    ),
+    latest AS (
+        SELECT DISTINCT ON (w.product_id, w.store_id, w.base_unit)
+               w.product_id, w.store_id, w.base_unit, w.ref_date, w.base_price
+          FROM windowed w
+         ORDER BY w.product_id, w.store_id, w.base_unit,
+                  w.ref_date DESC, w.base_price DESC
+    ),
+    counted AS (
+        SELECT c.product_id, c.store_id, c.base_unit, count(*)::int AS samples
+          FROM windowed c
+         GROUP BY c.product_id, c.store_id, c.base_unit
+    ),
+    product_units AS (
+        SELECT u.product_id,
+               count(DISTINCT u.base_unit)::int AS product_unit_count
+          FROM windowed u
+         GROUP BY u.product_id
+    ),
+    per_unit AS (
+        SELECT l.product_id, l.base_unit,
+               count(*)::int     AS store_count,
+               min(l.base_price) AS min_price
+          FROM latest l
+         GROUP BY l.product_id, l.base_unit
+    ),
+    ranked AS (
+        SELECT l.product_id, l.base_unit, l.base_price,
+               count(*) OVER w AS n,
+               row_number() OVER (w ORDER BY l.base_price, l.store_id) AS rn
+          FROM latest l
+        WINDOW w AS (PARTITION BY l.product_id, l.base_unit)
+    ),
+    median_mid AS (
+        SELECT r.product_id, r.base_unit,
+               round(avg(r.base_price), 8) AS median_price
+          FROM ranked r
+         WHERE (mod(r.n, 2) = 1 AND r.rn = (r.n + 1) / 2)
+            OR (mod(r.n, 2) = 0 AND r.rn IN (r.n / 2, r.n / 2 + 1))
+         GROUP BY r.product_id, r.base_unit
+    )
+"""
+
+MARKET_PRICES_SQL = MARKET_CTES + """
+    SELECT u.product_id, p.name AS product_name, u.base_unit,
+           u.store_count, pu.product_unit_count,
+           u.min_price, m.median_price
+      FROM per_unit u
+      JOIN products      p  ON p.id = u.product_id
+      JOIN product_units pu ON pu.product_id = u.product_id
+      LEFT JOIN median_mid m ON m.product_id = u.product_id
+                            AND m.base_unit = u.base_unit
+     ORDER BY CASE WHEN pu.product_unit_count > 1 THEN 2
+                   WHEN u.store_count >= 2          THEN 0
+                   ELSE 1 END,
+              p.name ASC, u.base_unit::text ASC, u.product_id ASC
+     LIMIT %(limit)s
+"""
+
+MARKET_STORE_ROWS_SQL = MARKET_CTES + """
+    SELECT l.product_id, l.store_id, st.name AS store_name,
+           l.base_unit, l.base_price AS price, l.ref_date AS observed_at,
+           c.samples
+      FROM latest l
+      JOIN stores  st ON st.id = l.store_id
+      JOIN counted c  ON c.product_id = l.product_id
+                     AND c.store_id   = l.store_id
+                     AND c.base_unit  = l.base_unit
+     WHERE l.product_id = ANY(%(product_ids)s::uuid[])
+     ORDER BY l.product_id ASC, l.base_unit::text ASC, l.base_price ASC,
+              st.name ASC, l.store_id ASC
+"""
+
+MARKET_TOTALS_SQL = MARKET_CTES + """
+    SELECT (SELECT as_of FROM anchor)                             AS as_of,
+           (SELECT array_agg(store_id::text ORDER BY store_id) FROM scope_stores)
+                                                                    AS store_ids,
+           (SELECT count(*)::int FROM per_unit)                   AS total,
+           (SELECT count(DISTINCT store_id)::int FROM windowed)
+                                                AS stores_with_observation,
+           (SELECT count(DISTINCT product_id)::int FROM windowed)
+                                                AS products_with_observation,
+           (SELECT count(*)::int FROM windowed)  AS observations_in_window,
+           (SELECT min(ref_date) FROM windowed)  AS earliest_observation_date,
+           (SELECT max(ref_date) FROM windowed)  AS latest_observation_date
+"""
+
+
+def _market_price_state(product_unit_count: int, store_count: int) -> str:
+    """O estado da base desta linha. A ordem importa: unidade mista vence tudo."""
+    if product_unit_count > 1:
+        return "MIXED_UNITS"
+    if store_count >= 2:
+        return "COMPARABLE"
+    return "SINGLE_STORE_OBSERVATION"
+
+
+def _market_store_price(row: dict[str, Any]) -> dict[str, Any]:
+    """Uma loja da linha: a última observação dela naquela unidade."""
+    return {
+        "store_id": row["store_id"],
+        "store_name": row["store_name"],
+        "price": row["price"],
+        "observed_at": row["observed_at"],
+        "samples": int(row["samples"]),
+    }
+
+
+def _market_price_row(row: dict[str, Any],
+                      stores: list[dict[str, Any]]) -> dict[str, Any]:
+    """Linha (produto, unidade) -> o que vai no fio. Nada é recalculado aqui.
+
+    O agregado só é publicado com `state = COMPARABLE`: nas outras duas a
+    ausência de base é a resposta, e 0 afirmaria um preço que ninguém observou.
+    """
+    state = _market_price_state(int(row["product_unit_count"]),
+                                int(row["store_count"]))
+    comparable = state == "COMPARABLE"
+    return {
+        "product_id": row["product_id"],
+        "product_name": row["product_name"],
+        "base_unit": row["base_unit"],
+        "store_count": int(row["store_count"]),
+        "product_unit_count": int(row["product_unit_count"]),
+        "state": state,
+        "median_price": row["median_price"] if comparable else None,
+        "min_price": row["min_price"] if comparable else None,
+        "stores": stores,
+    }
+
+
+def _market_label(store_mode: str, store_count: int, window_days: int,
+                  as_of: date | None, returned: int, total: int, limit: int,
+                  comparable: int, mixed_units: int) -> str:
+    """Rótulo do recorte (P08): o que está resumido, com que janela e âncora."""
+    if store_mode == "EXPLICIT":
+        base = (f"resumo de mercado — recorte próprio do titular: "
+                f"{store_count} loja(s) informada(s)")
+    else:
+        base = (f"resumo de mercado — recorte próprio do titular: todas as "
+                f"{store_count} loja(s) com observação")
+    if as_of is None:
+        return (f"{base}; sem observação no recorte (janela de "
+                f"{window_days} dias)")
+    page = f"{returned} de {total} linha(s) produto/unidade"
+    page += ", há mais" if returned < total else ", fim da lista"
+    return (f"{base}, janela de {window_days} dias encerrada em {as_of}; "
+            f"{page} (limite {limit}); {comparable} linha(s) com base "
+            f"comparável, {mixed_units} com unidade mista; preço mediano/mínimo "
+            f"só onde a base é comparável")
+
+
+@app.get("/market-summary", response_model=MarketSummary)
+def get_market_summary(
+    user_id: str = Depends(get_current_user_id),
+    window_days: int = Query(PRICE_WINDOW_DEFAULT_DAYS, ge=1, le=PRICE_WINDOW_MAX_DAYS),
+    as_of: date | None = Query(None),
+    store_ids: list[str] | None = Query(None),
+    limit: int = Query(MARKET_DEFAULT_LIMIT, ge=1, le=MARKET_MAX_LIMIT),
+):
+    """Resumo de mercado do recorte: cobertura + preço mediano/mínimo.
+
+    Uma linha por (produto, base_unit) com a última observação de cada loja
+    dentro da janela (`stores[]`), `store_count`, `samples` e o preço
+    `median_price`/`min_price` **só quando a base é comparável**: pelo menos duas
+    lojas e uma única `base_unit` para o produto na janela. Sem base comparável
+    os agregados vêm nulos -- `SINGLE_STORE_OBSERVATION` ou `MIXED_UNITS` --,
+    nunca 0 (P04).
+
+    `coverage` é um bloco separado: contadores de lojas/produtos com observação
+    no recorte, sem percentual e sem se confundir com `GET /coverage` (G11).
+
+    `window_days` termina em `as_of`, inclusive nas duas pontas; `as_of` ausente
+    = a última observação do titular no recorte (nunca `CURRENT_DATE`).
+    `store_ids` repetido é o recorte explícito (404 se a loja não existir); sem
+    ele, o recorte são as lojas com observação do titular, ecoadas em `scope`.
+    """
+    # Recorte pedido: UUID válido, sem repetição, ordem preservada.
+    requested: list[str] = []
+    for raw_id in store_ids or []:
+        try:
+            canonical = str(uuid.UUID(raw_id))
+        except (AttributeError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="store_ids deve conter UUIDs válidos")
+        if canonical not in requested:
+            requested.append(canonical)
+
+    params: dict[str, Any] = {
+        "user_id": user_id,
+        "window_days": window_days,
+        "as_of": as_of,
+        "store_ids": requested or None,
+        "limit": limit,
+    }
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        if requested:
+            # Loja inexistente responde 404 sem revelar nada de terceiro.
+            cur.execute("SELECT id FROM stores WHERE id = ANY(%s::uuid[])", (requested,))
+            found = {str(row["id"]) for row in cast(list[dict[str, Any]], cur.fetchall())}
+            if any(store_id not in found for store_id in requested):
+                raise HTTPException(status_code=404, detail="Loja não encontrada")
+
+        # Totais do RECORTE antes da página: `has_more` e o rótulo não podem
+        # depender de quantas linhas couberam no limite.
+        cur.execute(MARKET_TOTALS_SQL, params)
+        totals = cast(dict[str, Any] | None, cur.fetchone())
+
+        cur.execute(MARKET_PRICES_SQL, params)
+        rows = cast(list[dict[str, Any]], cur.fetchall())
+
+        # As observações por loja da PÁGINA, em uma consulta só (sem N+1).
+        store_rows: list[dict[str, Any]] = []
+        page_keys = {(row["product_id"], row["base_unit"]) for row in rows}
+        if page_keys:
+            cur.execute(MARKET_STORE_ROWS_SQL,
+                        {**params, "product_ids": [key[0] for key in page_keys]})
+            store_rows = [
+                store_row
+                for store_row in cast(list[dict[str, Any]], cur.fetchall())
+                if (store_row["product_id"], store_row["base_unit"]) in page_keys
+            ]
+    finally:
+        cur.close()
+        conn.close()
+
+    if totals is None:
+        # A consulta de totais tem agregados sem GROUP BY: uma linha, sempre.
+        # Um resultado vazio aqui e banco fora do contrato, nao "sem mercado".
+        raise HTTPException(status_code=503, detail="Resumo de mercado indisponível")
+
+    stores_by_key: dict[tuple[Any, str], list[dict[str, Any]]] = {}
+    for store_row in store_rows:
+        key = (store_row["product_id"], store_row["base_unit"])
+        stores_by_key.setdefault(key, []).append(_market_store_price(store_row))
+
+    prices = [
+        _market_price_row(row, stores_by_key.get((row["product_id"], row["base_unit"]), []))
+        for row in rows
+    ]
+
+    anchor = totals["as_of"]
+    total = int(totals["total"])
+    store_mode = "EXPLICIT" if requested else "ALL_WITH_OBSERVATIONS"
+    # O recorte resolvido é ecoado sempre: as lojas pedidas (inclusive as sem
+    # observação) ou as que o titular tem observação, vindas da mesma consulta.
+    resolved_stores = (
+        list(requested) if requested
+        else [str(store_id) for store_id in (totals["store_ids"] or [])]
+    )
+
+    comparable = sum(1 for item in prices if item["state"] == "COMPARABLE")
+    mixed_units = sum(1 for item in prices if item["state"] == "MIXED_UNITS")
+
+    return {
+        "scope": {
+            "label": _market_label(store_mode, len(resolved_stores), window_days,
+                                   anchor, len(prices), total, limit,
+                                   comparable, mixed_units),
+            "recut_rule": MARKET_RECUT_RULE,
+            "store_mode": store_mode,
+            "store_ids": resolved_stores,
+            "window_days": window_days,
+            "as_of": anchor,
+            "window_start": (
+                anchor - timedelta(days=window_days - 1) if anchor is not None else None
+            ),
+            "window_end": anchor,
+            "window_rule": MARKET_WINDOW_RULE,
+            "stores_rule": MARKET_STORES_RULE,
+            "products_rule": MARKET_PRODUCTS_RULE,
+            "aggregate_rule": MARKET_AGGREGATE_RULE,
+            "mixed_units_rule": MARKET_MIXED_UNITS_RULE,
+            "mixed_units_label": MARKET_MIXED_UNITS_LABEL,
+            "no_comparable_label": MARKET_NO_COMPARABLE_LABEL,
+            "no_base_label": MARKET_NO_BASE_LABEL,
+            "ordering": MARKET_ORDERING,
+            "ordering_rule": MARKET_ORDERING_RULE,
+            "limit": limit,
+            "returned": len(prices),
+            "total": total,
+            "has_more": len(prices) < total,
+        },
+        "coverage": {
+            "stores_with_observation": int(totals["stores_with_observation"]),
+            "products_with_observation": int(totals["products_with_observation"]),
+            "observations_in_window": int(totals["observations_in_window"]),
+            "earliest_observation_date": totals["earliest_observation_date"],
+            "latest_observation_date": totals["latest_observation_date"],
+            "coverage_rule": MARKET_COVERAGE_RULE,
+        },
+        "prices": prices,
+    }

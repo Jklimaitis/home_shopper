@@ -37,6 +37,11 @@ __all__ = [
     "consolidate_receipt",
     "decide_line",
     "fetch_consolidation_preview",
+    "fetch_coverage",
+    "fetch_market_summary",
+    "fetch_monthly_spend",
+    "fetch_price_alerts",
+    "fetch_price_movements",
     "fetch_product_prices",
     "fetch_receipt_lines",
     "fetch_store_detail",
@@ -333,6 +338,74 @@ def fetch_product_prices(
     payload = _get(f"/products/{product_id}/prices", params)
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /products/{id}/prices")
+    return payload
+
+
+# ── Dashboard (Tela 1, contratos G03/G02/MOV/MKT/G11) ───────────────────────
+# Cinco leituras independentes, cada uma com recorte PRÓPRIO declarado no corpo
+# da resposta (P08 = A). O cliente não mistura parâmetro de um bloco no outro:
+# `window_days` só vai para `/price-movements`; `end_month`/`months` só para
+# `/spending/monthly`. Cobertura, alertas e resumo de mercado são lidos com o
+# recorte padrão do servidor de propósito -- herdar a janela da lista de
+# variação faria o bloco de limite mentir sobre o que contou.
+
+
+def fetch_monthly_spend(months: int, end_month: str | None = None) -> dict:
+    """`GET /spending/monthly` — gasto do titular por mês (G03).
+
+    Sem `end_month`, o mês final é o da **última compra** do titular; nunca o
+    mês corrente (P08 = A). `scope.anchor_source` diz qual dos dois valeu.
+    """
+    params: dict[str, object] = {"months": months}
+    if end_month:
+        params["end_month"] = end_month
+    payload = _get("/spending/monthly", params)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /spending/monthly")
+    return payload
+
+
+def fetch_price_movements(window_days: int, limit: int = 50) -> dict:
+    """`GET /price-movements` — variação exata por (produto, loja, unidade) (MOV).
+
+    A rota não classifica queda/alta/estável (P06 = A): entrega `var_pct` exato
+    e declara a faixa em `scope.threshold_pct`. Quem classifica é a tela.
+    """
+    payload = _get("/price-movements", {"window_days": window_days, "limit": limit})
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /price-movements")
+    return payload
+
+
+def fetch_price_alerts(limit: int = 50) -> dict:
+    """`GET /price-alerts` — alertas com loja, preço, unidade e data (G02)."""
+    payload = _get("/price-alerts", {"limit": limit})
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /price-alerts")
+    return payload
+
+
+def fetch_market_summary(limit: int = 50) -> dict:
+    """`GET /market-summary` — preços por loja do mesmo produto/unidade (MKT).
+
+    `median_price`/`min_price` só existem em `COMPARABLE`; fora disso vêm nulos
+    (nunca zero) e a tela mostra o rótulo que a própria resposta declara.
+    """
+    payload = _get("/market-summary", {"limit": limit})
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /market-summary")
+    return payload
+
+
+def fetch_coverage() -> dict:
+    """`GET /coverage` — cobertura de preço do recorte, em contadores (G11).
+
+    É texto de limite (P02): conta quanto do recorte tem preço. Não é indicador
+    de economia e não vem como percentual.
+    """
+    payload = _get("/coverage")
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /coverage")
     return payload
 
 

@@ -1,0 +1,14 @@
+{% if cards %}
+  <section class="dash-cards" aria-label="Indicadores da visão geral">
+    <div class="grid grid--3">
+      {% for card in cards %}
+        <article class="card-stat stack tw:gap-xs">
+          <h2 class="t-body-sm t-steel">{{ card.label }}</h2>
+          <p class="{% if card.emphasis %}t-price-display{% else %}t-heading-sm{% endif %} t-ink-deep dash-card__value">{{ card.value }}</p>
+          <p class="t-body-sm">{{ card.secondary }}</p>
+          <p class="t-caption t-steel">{{ card.tertiary }}</p>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}

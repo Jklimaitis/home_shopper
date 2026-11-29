@@ -1,0 +1,61 @@
+<section class="stack tw:gap-xs dash-block" aria-labelledby="dash-movements-title">
+  <div class="row row--between">
+    <h2 class="t-heading-sm" id="dash-movements-title">Variação de preço na janela</h2>
+    {% if movements.state != 'error' %}
+      <span class="badge badge--store compare-badge">{{ movements.window_days }} dias</span>
+    {% endif %}
+  </div>
+
+  {% if movements.state == 'error' %}
+    {% include 'components/dashboard_error.html' with error=movements.error %}
+  {% else %}
+    <p class="t-body-sm t-steel">{{ movements.scope_label }}</p>
+
+    <nav class="row dash-presets" aria-label="Janela desta lista de variação">
+      {% for preset in window_presets %}
+        <a class="pill-tab{% if preset.active %} is-active{% endif %}" href="{{ preset.url }}"{% if preset.active %} aria-current="true"{% endif %}>{{ preset.label }}</a>
+      {% endfor %}
+    </nav>
+    <p class="t-caption t-steel">Os presets mudam só esta lista. Alertas, comparações e cobertura mantêm o recorte próprio de cada bloco.</p>
+
+    {% if movements.state == 'empty' %}
+      <section class="empty-state app-placeholder stack tw:items-center" aria-labelledby="dash-movements-empty">
+        <h3 class="t-heading-sm" id="dash-movements-empty">Nenhuma observação de preço na janela</h3>
+        <p>{{ movements.no_base_label }}. Nenhum preço é exibido em vez de um valor de exemplo.</p>
+      </section>
+    {% else %}
+      <p class="t-body-sm">{{ movements.row_count }} linha(s) exibida(s) de {{ movements.total_pairs }} par(es) produto/loja/unidade no recorte{% if movements.has_more %} — há mais no recorte do que nesta lista{% endif %}.</p>
+
+      <ul class="dash-lines">
+        {% for row in movements.rows %}
+          <li class="store-row dash-line">
+            <div class="stack tw:gap-xs compare-row-meta">
+              <div class="store-row__name dash-line__name">{{ row.product_name }}</div>
+              <p class="t-body-sm t-steel">{{ row.store_name }} · unidade-base {{ row.unit_code }} ({{ row.unit_long }})</p>
+              <p class="t-caption t-steel">{{ row.observed_text }}{% if row.samples_text %} · {{ row.samples_text }}{% endif %}</p>
+              {% if row.previous and row.previous.text %}
+                <p class="t-caption t-steel">{{ row.previous.text }} · variação contra a observação anterior deste mesmo par</p>
+              {% endif %}
+              {% if row.state_text %}<p class="t-caption t-steel">{{ row.state_text }}</p>{% endif %}
+              {% if row.mixed_text %}<p class="t-caption t-steel">{{ row.mixed_text }}</p>{% endif %}
+            </div>
+            <div class="store-row__side dash-line__side">
+              {% if row.price %}
+                <span class="price-tag">{{ row.price.value }}<span class="price-tag__unit">{{ row.price.unit }}</span></span>
+              {% else %}
+                <span class="t-body-sm-bold t-steel">{{ row.missing_price_text }}</span>
+              {% endif %}
+              {% if row.variation %}
+                {% include 'components/variation_badge.html' with variation=row.variation %}
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+
+      <p class="t-body-sm t-steel">Faixa de estabilidade desta tela: ±{{ movements.threshold_text }} <span class="t-body-sm-bold">inclusive</span> — uma variação de exatamente {{ movements.threshold_text }} conta como estável, e acima disso é queda ou alta. A variação numérica exata aparece ao lado do rótulo.</p>
+      <p class="t-caption t-steel">{{ movements.comparison_rule }}</p>
+      <p class="t-caption t-steel">{{ movements.mixed_units_rule }}</p>
+    {% endif %}
+  {% endif %}
+</section>

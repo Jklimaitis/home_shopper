@@ -1,0 +1,57 @@
+/* Tela 1 — Dashboard: composição dos blocos, do seletor de período e das edges
+   de linhas de preço. Só tokens de design_system/tokens.css; nenhum valor
+   visual novo. A cor semântica de variação vem de `.compare-badge` (Tela 2),
+   que compõe o badge do DS com texto ink-deep sobre surface-soft: os badges
+   preenchidos do guia (branco sobre price-drop/attention) medem abaixo de AA
+   e o defeito é do design system, não desta tela. */
+
+.dash-intro { max-width: 68ch; }            /* mesma medida de leitura de .section__note */
+
+/* Cards de indicador: o valor é o maior elemento do card, como no DS. */
+.dash-card__value { overflow-wrap: anywhere; }
+
+/* Blocos: um título, uma frase de recorte e o conteúdo. */
+.dash-block { min-width: 0; }
+.dash-partial { max-width: 68ch; }
+
+/* Seletor do bloco de gasto (formulário GET nativo, sem JS). */
+.dash-filters { align-items: flex-end; gap: var(--space-md); }
+.dash-filters__field { display: flex; flex-direction: column; gap: var(--space-xxs); min-width: 0; flex: 1 1 auto; }
+.dash-filters__select { font-family: var(--font-family-base); }
+
+/* Presets de janela da lista de variação (pills do DS). */
+.dash-presets .pill-tab { min-height: var(--space-xxxl); }
+.dash-presets .pill-tab:hover { text-decoration: none; }
+
+/* Linhas de preço: a linha de loja do DS, com quebra em vez de truncamento. */
+.dash-lines { display: flex; flex-direction: column; gap: var(--space-base); padding: 0; margin: 0; list-style: none; }
+.dash-line { align-items: flex-start; flex-wrap: wrap; }
+.dash-line__name { overflow-wrap: anywhere; }
+.dash-line__side { flex-direction: column; align-items: flex-end; flex-wrap: wrap; gap: var(--space-xs); }
+.dash-stores { display: flex; flex-direction: column; gap: var(--space-xxs); padding: 0; margin: 0; list-style: none; }
+.dash-stores__item { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); }
+.dash-stores__name { overflow-wrap: anywhere; }
+.dash-market__side { gap: var(--space-xs); }
+.dash-market__figure { display: flex; flex-direction: column; align-items: flex-end; margin: 0; }
+
+/* Tabela do gasto por mês: reutiliza .table/.table--striped do DS. */
+.dash-table { min-width: 0; }
+.dash-table__zero { color: var(--color-steel); }
+
+/* Cobertura: bloco com recorte próprio, números em grade. */
+.dash-coverage { border-color: var(--color-hairline); }
+.dash-coverage__grid { display: grid; grid-template-columns: 1fr; gap: var(--space-base); margin: 0; }
+.dash-coverage__item { display: flex; flex-direction: column; gap: var(--space-xxs); }
+.dash-coverage__item dd { margin: 0; }
+.dash-coverage__rules summary { cursor: pointer; color: var(--color-steel); }
+
+/* Renderização em duas partes: o esqueleto sai de cena quando o resultado (ou o
+   estado de erro) chega, sem JavaScript. Navegador sem :has() mantém o
+   esqueleto visível acima do resultado — estado honesto, nunca página em branco. */
+.dash-body:has(.dash-cards) .dash-loading,
+.dash-body:has(.dash-error) .dash-loading { display: none; }
+
+@media (min-width: 768px) {
+  .dash-coverage__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash-line__side { align-items: flex-end; }
+}
