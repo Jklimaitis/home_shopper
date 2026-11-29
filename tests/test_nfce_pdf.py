@@ -193,12 +193,12 @@ class NfcePdfParserTests(unittest.TestCase):
 
     def test_consumer_cpf_is_not_captured(self):
         parsed = parse_nfce_pdf(
-            _simple_pdf(consumer="CPF: 111.222.333-44\nNome: CONSUMIDOR DE TESTE")
+            _simple_pdf(consumer="CPF: 000.000.000-00\nNome: CONSUMIDOR DE TESTE")
         )
         payload = parsed.payload
         serialized = repr(payload)
-        self.assertNotIn("111.222.333-44", serialized)
-        self.assertNotIn("11122233344", serialized)
+        self.assertNotIn("000.000.000-00", serialized)
+        self.assertNotIn("00000000000", serialized)
         self.assertNotIn("CONSUMIDOR DE TESTE", serialized)
         # Nenhuma chave do payload fala de consumidor.
         self.assertFalse(any("consum" in key for key in payload))
