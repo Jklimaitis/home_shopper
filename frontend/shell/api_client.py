@@ -46,6 +46,7 @@ __all__ = [
     "list_staging_receipts",
     "list_stores",
     "login",
+    "search_catalog_options",
     "upload_receipt",
     "whoami",
 ]
@@ -222,6 +223,23 @@ def _request(
 
 def _get(path: str, params: dict | None = None) -> object:
     return _request("GET", path, params=params)
+
+
+def search_catalog_options(q: str, *, limit: int = 20) -> dict:
+    """`GET /catalog/options` — pares produto+apresentação para o vínculo manual.
+
+    A revisão decide `CONFIRMED` com dois identificadores; esta é a única
+    leitura que devolve o par pronto, com nome, marca e o conteúdo declarado.
+    Sem `q` de 2 caracteres ou mais a API recusa 422 — por isso a tela só chama
+    a partir desse tamanho e mostra o que veio, sem completar nada.
+    """
+    text = (q or "").strip()
+    if len(text) < 2:
+        raise ApiInvalidRequest("A busca do catálogo exige ao menos 2 caracteres.")
+    payload = _get("/catalog/options", {"q": text, "limit": limit})
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /catalog/options")
+    return payload
 
 
 def list_catalog(

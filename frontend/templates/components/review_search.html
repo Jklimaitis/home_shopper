@@ -1,0 +1,60 @@
+{% comment %}
+  Busca no catálogo dentro do card de UMA linha.
+
+  Fica FORA do formulário de decisão (form dentro de form é inválido): é um
+  <details> irmão do formulário, aberto quando a página foi pedida com
+  `?buscar=<id>`. Cada resultado é um POST próprio para a mesma rota de
+  decisão, com o par `produto|apresentação` no campo `candidate` — o mesmo
+  caminho que os candidatos do matcher usam. Nada aqui cria produto.
+{% endcomment %}
+<details class="review-search"{% if line.search %} open{% endif %}>
+  <summary class="t-body-sm">Procurar produto no catálogo</summary>
+  <p class="t-body-sm t-steel">
+    O catálogo é compartilhado entre os titulares. Vincular aqui não cria nem altera
+    produto, apresentação ou sinônimo — só registra a sua decisão nesta linha.
+  </p>
+  <form class="review-search__form" method="get" action=""
+        aria-label="Buscar produto no catálogo para a linha {{ line.line_no }}">
+    <input type="hidden" name="buscar" value="{{ line.id }}">
+    <label class="t-body-sm" for="search-{{ line.id }}">Nome do produto</label>
+    <input class="text-input" id="search-{{ line.id }}" name="q" type="search"
+           autocomplete="off" spellcheck="false" maxlength="80"
+           value="{{ line.search.term|default:'' }}">
+    <button class="btn-secondary review-action" type="submit">Buscar</button>
+  </form>
+
+  {% if line.search %}
+    <p class="t-body-sm{% if line.search.kind == 'error' %} review-warning-text{% else %} t-steel{% endif %}"
+       role="status">{{ line.search.message }}</p>
+
+    {% if line.search.kind == "results" %}
+      <p class="t-caption-bold">
+        {{ line.search.row_count }} produto{{ line.search.row_count|pluralize }} nesta página{% if line.search.matched %} de {{ line.search.matched }} encontrado{{ line.search.matched|pluralize }}{% endif %}.
+      </p>
+      <ul class="review-search__results">
+        {% for option in line.search.results %}
+          <li class="review-search__result">
+            <div class="review-search__identity">
+              <p class="t-body-sm-bold">{{ option.name }}</p>
+              <p class="t-body-sm t-steel">
+                {{ option.brand_text }} · {{ option.presentation_label }}{% if option.base_unit %} · base de comparação {{ option.base_unit }}{% endif %}
+              </p>
+            </div>
+            <form method="post" action="{% url 'shell:review_decide' receipt_id line.id %}">
+              {% csrf_token %}
+              <input type="hidden" name="candidate" value="{{ option.candidate_value }}">
+              <button class="btn-primary review-action" type="submit" name="decision" value="CONFIRMED">
+                Vincular esta linha
+              </button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if line.search.has_more %}
+        <p class="t-body-sm t-steel">
+          Há mais produtos com este texto: refine a busca com mais palavras.
+        </p>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</details>

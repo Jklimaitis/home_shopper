@@ -325,9 +325,96 @@ def line_rows(lines: list[dict], *, receipt_in_review: bool = True) -> list[dict
                 "skip_hint": (
                     "Pular grava o adiamento e a linha continua na fila de revisão."
                 ),
+                # Preenchido só quando `?buscar=<id>` abre a busca nesta linha.
+                "search": None,
             }
         )
     return rows
+
+
+SEARCH_MIN_CHARS = 2
+"""Tamanho mínimo do termo — o mesmo que a API exige (422 abaixo disso)."""
+
+
+def _option_rows(options: list[dict]) -> list[dict]:
+    rows: list[dict] = []
+    for option in options:
+        product_id = str(option.get("product_id") or "")
+        presentation_id = str(option.get("presentation_id") or "")
+        if not product_id or not presentation_id:
+            # Sem o par o `PATCH` seria 422; mostrar meia opção é mentir.
+            continue
+        brand = (option.get("brand") or "").strip()
+        rows.append(
+            {
+                "product_id": product_id,
+                "presentation_id": presentation_id,
+                "name": option.get("product_name") or "(nome não informado)",
+                "brand_text": brand or "marca não registrada",
+                "base_unit": (option.get("base_unit") or "").strip(),
+                "presentation_label": option.get("presentation_label") or "",
+                # O mesmo formato que os candidatos do matcher usam no
+                # formulário de decisão: `produto|apresentação`.
+                "candidate_value": f"{product_id}|{presentation_id}",
+            }
+        )
+    return rows
+
+
+def search_panel(
+    payload: dict | None,
+    *,
+    term: str = "",
+    error: str = "",
+) -> dict:
+    """Painel de busca do catálogo dentro do card de UMA linha.
+
+    Estado é decidido pelo que existe, nunca por otimismo: `idle` antes de 2
+    caracteres; `error` com o texto da falha (a tela não oferece o que não
+    conseguiu ler); `empty` quando a busca rodou e não achou; `results` com as
+    opções devolvidas, na ordem da API. Nenhum nome, marca ou medida é
+    inventado aqui. Linha que não aceita decisão nem recebe o painel: a API
+    recusaria o `PATCH`.
+    """
+    text = (term or "").strip()
+    panel = {
+        "term": text,
+        "min_chars": SEARCH_MIN_CHARS,
+        "results": [],
+        "row_count": 0,
+        "has_more": False,
+    }
+    if error:
+        panel.update(kind="error", message=error)
+        return panel
+    if len(text) < SEARCH_MIN_CHARS:
+        panel.update(
+            kind="idle",
+            message=(
+                f"Digite ao menos {SEARCH_MIN_CHARS} letras do nome do produto no catálogo. "
+                "A busca não sugere nada antes disso."
+            ),
+        )
+        return panel
+    options = (payload or {}).get("options") or []
+    rows = _option_rows(options)
+    if not rows:
+        panel.update(
+            kind="empty",
+            message=(
+                "Nenhum produto do catálogo casa com este texto. Nada foi vinculado: "
+                "para uma linha sem produto equivalente, a decisão é “não é nenhum” com motivo."
+            ),
+        )
+        return panel
+    panel.update(
+        kind="results",
+        results=rows,
+        row_count=len(rows),
+        has_more=bool((payload or {}).get("has_more")),
+        matched=(payload or {}).get("matched"),
+    )
+    return panel
 
 
 def consolidation_block(preview: dict | None, *, error_text: str = "") -> dict:

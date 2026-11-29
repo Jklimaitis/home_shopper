@@ -405,6 +405,114 @@ def search_products(q: str):
         cur.close()
         conn.close()
 
+class CatalogOption(BaseModel):
+    """Um par produto+apresentação que pode ser vinculado a uma linha revisada.
+
+    Existe porque a revisão decide `CONFIRMED` com **dois** identificadores
+    (`product_id` + `presentation_id`) e o catálogo não tinha nenhuma superfície
+    que devolvesse o par pronto: a tela de revisão só oferecia o que o matcher
+    propôs, e o caminho manual pedia dois UUIDs digitados à mão.
+    """
+
+    product_id: UUID
+    product_name: str
+    brand: str | None = None
+    base_unit: str
+    presentation_id: UUID
+    # Rótulo do conteúdo declarado ("500 G", "1000 ML") ou a ausência explícita
+    # de medida — a tela nunca inventa quantidade.
+    presentation_label: str
+    content_quantity: Decimal | None = None
+    content_unit: str | None = None
+    factor_base: Decimal | None = None
+
+
+class CatalogOptions(BaseModel):
+    query: str
+    matched: int
+    returned: int
+    has_more: bool
+    options: list[CatalogOption]
+
+
+CATALOG_OPTIONS_SQL = """
+SELECT p.id AS product_id, p.name AS product_name, p.brand, p.base_unit,
+       pr.id AS presentation_id, pr.content_quantity, pr.content_unit,
+       pr.factor_base, count(*) OVER () AS total_matched
+FROM products p
+JOIN presentations pr ON pr.product_id = p.id
+WHERE p.merged_into IS NULL
+  AND p.name ILIKE %(q_pattern)s
+ORDER BY p.name, pr.created_at
+LIMIT %(limit)s OFFSET %(offset)s
+"""
+
+
+def _presentation_label(content_quantity: object, content_unit: object) -> str:
+    """`1000 ML` quando o conteúdo foi medido; senão a ausência, em texto."""
+    if content_quantity is None or content_unit is None:
+        return "conteúdo não declarado"
+    quantity = Decimal(str(content_quantity)).normalize()
+    # 500.000000 -> "500" ; 1000.000000 -> "1E+3" precisa de formato fixo.
+    text = format(quantity, "f")
+    return f"{text} {content_unit}"
+
+
+@app.get("/catalog/options", response_model=CatalogOptions)
+def catalog_options(
+    q: str = Query(..., min_length=2, max_length=80),
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+):
+    """Pares prontos para vínculo manual (`CONFIRMED`), buscados por nome.
+
+    Leitura pública como o resto do catálogo (ADR-0004), sem recorte por
+    titular. `q` casa em `products.name` com os curingas escapados e exige 2
+    caracteres — validado ANTES da leitura, porque uma busca de 1 letra devolve
+    o catálogo inteiro e não ajuda ninguém. Produto fundido (`merged_into`) não
+    aparece: ele não recebe vínculo novo. Produto sem apresentação também não,
+    porque o par seria incompleto e a API recusaria o `PATCH` com 422.
+    """
+    params = {
+        "q_pattern": f"%{_escape_like(q)}%",
+        "limit": limit,
+        "offset": offset,
+    }
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(CATALOG_OPTIONS_SQL, params)
+        rows = cast(list[dict[str, Any]], cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+    matched = rows[0]["total_matched"] if rows else 0
+    options = [
+        {
+            "product_id": row["product_id"],
+            "product_name": row["product_name"],
+            "brand": row["brand"],
+            "base_unit": row["base_unit"],
+            "presentation_id": row["presentation_id"],
+            "presentation_label": _presentation_label(
+                row["content_quantity"], row["content_unit"]
+            ),
+            "content_quantity": row["content_quantity"],
+            "content_unit": row["content_unit"],
+            "factor_base": row["factor_base"],
+        }
+        for row in rows
+    ]
+    return {
+        "query": q,
+        "matched": matched,
+        "returned": len(options),
+        "has_more": offset + len(options) < matched,
+        "options": options,
+    }
+
+
 @app.get("/products/{product_id}", response_model=Product)
 def get_product(product_id: str):
     conn = get_connection()

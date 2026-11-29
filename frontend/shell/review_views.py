@@ -277,6 +277,54 @@ def _stream_queue(request):
 # ── Detalhe da nota (revisão + etapa de confirmação) ────────────────────────
 
 
+def _search_panel_for(request, line: dict) -> dict | None:
+    """Painel de busca do catálogo nesta linha, quando `?buscar=<uuid>` pediu.
+
+    O termo vem de `?q=`; abaixo do mínimo a tela explica em vez de chamar a
+    API. Falha de leitura vira painel em erro — a linha continua pendente e o
+    resto da página continua de pé.
+    """
+    term = (request.GET.get("q") or "").strip()[:80]
+    if len(term) < review_queue.SEARCH_MIN_CHARS:
+        return review_queue.search_panel(None, term=term)
+    try:
+        payload = api_client.search_catalog_options(term)
+    except api_client.ApiError as exc:
+        return review_queue.search_panel(
+            None,
+            term=term,
+            error=(
+                "A busca do catálogo não pôde ser lida "
+                f"({type(exc).__name__}). Nada foi alterado: a linha continua pendente."
+            ),
+        )
+    return review_queue.search_panel(payload, term=term)
+
+
+def attach_search(request, built: dict) -> None:
+    """Abre a busca do catálogo na linha pedida por `?buscar=<uuid>`.
+
+    Só uma linha abre por vez — o formulário de decisão continua sendo de uma
+    linha por vez, e dois formulários abertos na mesma página confundiriam qual
+    vínculo está em jogo.
+    """
+    for line in built["lines"]:
+        line["search"] = None
+    raw_line = (request.GET.get("buscar") or "").strip()
+    if not raw_line:
+        return
+    line_id = canonical_uuid(raw_line)
+    if line_id is None:
+        return
+    for line in built["lines"]:
+        if line["id"] == line_id:
+            # Linha que não aceita decisão não abre busca: a API recusaria o
+            # `PATCH`, e oferecer o que o servidor nega é o que a tela evita.
+            if line["decidable"]:
+                line["search"] = _search_panel_for(request, line)
+            return
+
+
 @require_safe
 def detail(request, receipt_id):
     """Linhas da nota (revisão) + resumo da consolidação (confirmação)."""
@@ -304,6 +352,7 @@ def detail(request, receipt_id):
     if built is None:
         context.update(state="error", error=_error_state(kind or "unavailable", _queue_url()))
         return render(request, "pages/review_detail.html", context, status=_status_for(kind or "unavailable"))
+    attach_search(request, built)
     context.update(built)
     return render(request, "pages/review_detail.html", context)
 
@@ -351,6 +400,7 @@ def _stream_detail(request, receipt_id):
         yield render_to_string("components/review_error.html", body, request=request)
     else:
         built["state"] = "result"
+        attach_search(request, built)
         yield render_to_string("components/review_detail_body.html", built, request=request)
     yield render_to_string("components/review_body_close.html", context, request=request)
     yield render_to_string("components/document_main_close.html", context, request=request)

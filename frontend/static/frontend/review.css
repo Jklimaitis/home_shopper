@@ -332,3 +332,70 @@
 .review-break {
   overflow-wrap: anywhere;
 }
+
+/* ---- busca no catálogo dentro do card de uma linha -------------------- */
+
+.review-search {
+  border-top: var(--space-xxs) solid var(--color-hairline-soft);
+  padding-top: var(--space-sm);
+}
+
+.review-search > summary {
+  min-height: calc(var(--space-xxxl) + var(--space-xxs));
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-primary);
+}
+
+.review-search > summary:focus-visible {
+  outline: medium solid var(--color-fb-blue);
+  outline-offset: var(--space-xxs);
+}
+
+.review-search__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0;
+}
+
+.review-search__results {
+  list-style: none;
+  margin: var(--space-sm) 0 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.review-search__result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border: var(--space-xxs) solid var(--color-hairline-soft);
+  border-radius: var(--radius-md);
+}
+
+.review-search__identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .review-search__form {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+
+  .review-search__form .text-input {
+    flex: 1 1 auto;
+  }
+
+  .review-search__result {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

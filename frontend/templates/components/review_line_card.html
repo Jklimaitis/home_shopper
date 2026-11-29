@@ -3,7 +3,7 @@
   por que está pendente → candidatos → ações. Nada depende de cor: cada estado tem
   rótulo textual próprio.
 {% endcomment %}
-<article class="card-stat stack tw:gap-xs review-line{% if line.discarded %} review-line--discarded{% endif %}" aria-labelledby="line-title-{{ line.id }}">
+<article class="card-stat stack tw:gap-xs review-line{% if line.discarded %} review-line--discarded{% endif %}" id="linha-{{ line.id }}" aria-labelledby="line-title-{{ line.id }}">
   <div class="row row--between">
     <h3 class="t-heading-sm card__title" id="line-title-{{ line.id }}">
       Linha {{ line.line_no }}
@@ -136,5 +136,7 @@
         </button>
       </details>
     </form>
+
+    {% include "components/review_search.html" %}
   {% endif %}
 </article>
