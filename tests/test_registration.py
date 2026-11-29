@@ -14,13 +14,18 @@ O que este arquivo prova -- nao por duplo, mas pelo caminho de producao
 * o limite por origem (5/h) vira 429;
 * `hs_app` nao consegue ler `email_verification` direto.
 
+Cada teste cria a propria conta e usa a propria origem: o limite de cadastro e
+por origem e um teste nao pode consumir a cota do outro.
+
 Requer `HS_INGEST_TEST_DSN` (prefixo `hs_ingest_test_`) com a cadeia `db/*.sql`
 aplicada, incluindo `db/031`. A senha do papel e concessao do banco descartavel,
 como no teste do login.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
+import itertools
 import os
 import sys
 import types
@@ -41,8 +46,14 @@ DB_PREFIX = "hs_ingest_test_"
 APP_ROLE_PASSWORD = "ci_registration_test"
 
 SUFFIX = uuid.uuid4().hex[:10]
-EMAIL = f"cadastro-{SUFFIX}@example.invalid"
 PASSWORD = "senha-de-cadastro-123"
+
+# Origens distintas por teste: 198.51.100.0/24 e' rede de documentacao (RFC 5737).
+_sources = itertools.count(1)
+
+
+def _next_source() -> str:
+    return f"198.51.100.{next(_sources) % 250 + 1}"
 
 
 def _import_like_production(name: str):
@@ -100,27 +111,35 @@ class RegistrationTests(unittest.TestCase):
             cls.main = _import_like_production("main")
 
     # ── utilitários ────────────────────────────────────────────────────────
-    def _request(self, source: str = "198.51.100.10"):
+    def _request(self, source: str):
         return types.SimpleNamespace(
             client=types.SimpleNamespace(host=source), headers={}
         )
 
-    def _register(self, *, email: str = EMAIL, password: str = PASSWORD,
-                  name: str = "Titular do cadastro", source: str = "198.51.100.10"):
+    def _register(self, *, email: str, password: str = PASSWORD,
+                  name: str = "Titular do cadastro", source: str | None = None):
         background = _Background()
         data = self.main.RegisterRequest(name=name, email=email, password=password)
         with patch.dict(os.environ, self.settings, clear=False):
-            result = self.main.register(data, self._request(source), background)
+            result = self.main.register(
+                data, self._request(source or _next_source()), background
+            )
         return result, background
+
+    def _new_account(self, tag: str) -> tuple[str, str]:
+        """Cadastra uma conta nova e devolve (email, token do link enviado)."""
+        email = f"{tag}-{uuid.uuid4().hex[:8]}-{SUFFIX}@example.invalid"
+        _, background = self._register(email=email)
+        return email, self._token_from(background, "send_verification_email")
 
     def _verify(self, token: str):
         with patch.dict(os.environ, self.settings, clear=False):
             return self.main.verify_email(self.main.VerifyEmailRequest(token=token))
 
-    def _login(self, email: str = EMAIL, password: str = PASSWORD):
+    def _login(self, email: str, password: str = PASSWORD):
         data = self.main.LoginRequest(email=email, password=password)
         with patch.dict(os.environ, self.settings, clear=False):
-            return self.main.login(data, self._request())
+            return self.main.login(data, self._request(_next_source()))
 
     def _admin_query(self, sql: str, params=()):
         conn = psycopg2.connect(self.dsn)
@@ -133,6 +152,13 @@ class RegistrationTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def _verified_at(self, email: str):
+        rows = self._admin_query(
+            "SELECT email_verified_at FROM users WHERE lower(email) = lower(%s)", (email,)
+        )
+        self.assertEqual(len(rows), 1, f"usuário {email} não existe")
+        return rows[0][0]
+
     def _token_from(self, background: _Background, function_name: str) -> str:
         for func, kwargs in background.tasks:
             if getattr(func, "__name__", "") == function_name:
@@ -142,15 +168,17 @@ class RegistrationTests(unittest.TestCase):
 
     # ── fluxo principal ────────────────────────────────────────────────────
     def test_01_register_creates_unverified_account_and_stores_only_the_fingerprint(self):
-        result, background = self._register()
+        email = f"cria-{SUFFIX}@example.invalid"
+        result, background = self._register(email=email)
+
         self.assertEqual(result, {"status": "pending_verification"})
         self.assertEqual(len(background.tasks), 1, "cadastro deve enfileirar um e-mail")
-
         token = self._token_from(background, "send_verification_email")
+
         rows = self._admin_query(
             "SELECT u.email_verified_at, (SELECT count(*) FROM user_credentials uc"
             " WHERE uc.user_id = u.id) FROM users u WHERE lower(u.email) = lower(%s)",
-            (EMAIL,),
+            (email,),
         )
         self.assertEqual(len(rows), 1, "usuário não foi criado")
         self.assertIsNone(rows[0][0], "conta nova não pode nascer verificada")
@@ -159,51 +187,49 @@ class RegistrationTests(unittest.TestCase):
         stored = self._admin_query(
             "SELECT token_fingerprint FROM email_verification ev"
             " JOIN users u ON u.id = ev.user_id WHERE lower(u.email) = lower(%s)",
-            (EMAIL,),
+            (email,),
         )
         self.assertEqual(len(stored), 1)
         self.assertNotEqual(stored[0][0], token, "o token em claro não pode ir para a tabela")
-        self.assertRegex(stored[0][0], r"^[0-9a-f]{64}$")
+        self.assertEqual(stored[0][0], self._fingerprint(token))
 
     def test_02_login_is_refused_until_the_email_is_confirmed(self):
+        email, _ = self._new_account("nao-confirmado")
         with self.assertRaises(HTTPException) as ctx:
-            self._login()
+            self._login(email)
         self.assertEqual(ctx.exception.status_code, 403)
         self.assertIn("onfirme seu e-mail", ctx.exception.detail)
 
     def test_03_wrong_token_does_not_confirm(self):
+        email, _ = self._new_account("token-errado")
         with self.assertRaises(HTTPException) as ctx:
             self._verify("x" * 43)
         self.assertEqual(ctx.exception.status_code, 400)
-        rows = self._admin_query(
-            "SELECT email_verified_at FROM users WHERE lower(email) = lower(%s)", (EMAIL,)
-        )
-        self.assertIsNone(rows[0][0])
+        self.assertIsNone(self._verified_at(email))
 
     def test_04_confirmation_activates_the_account_once(self):
-        _, background = self._register()
-        token = self._token_from(background, "send_verification_email")
+        email, token = self._new_account("ativa")
 
         self.assertEqual(self._verify(token), {"status": "verified"})
-        rows = self._admin_query(
-            "SELECT email_verified_at FROM users WHERE lower(email) = lower(%s)", (EMAIL,)
-        )
-        self.assertIsNotNone(rows[0][0], "e-mail não foi marcado como confirmado")
+        self.assertIsNotNone(self._verified_at(email), "e-mail não foi marcado como confirmado")
 
         # Segundo clique no mesmo link: a conta continua confirmada, sem erro.
         self.assertEqual(self._verify(token), {"status": "verified"})
 
-        tokens = self._login()
+        tokens = self._login(email)
         self.assertIn("access_token", tokens)
         self.assertTrue(tokens["access_token"])
 
     def test_05_register_with_existing_email_answers_the_same_and_warns_the_owner(self):
-        result, background = self._register(name="Outro nome")
+        email, _ = self._new_account("repetido")
+
+        result, background = self._register(email=email, name="Outro nome")
         self.assertEqual(result, {"status": "pending_verification"})
         names = [getattr(func, "__name__", "") for func, _ in background.tasks]
         self.assertEqual(names, ["send_account_exists_email"])
+
         rows = self._admin_query(
-            "SELECT count(*) FROM users WHERE lower(email) = lower(%s)", (EMAIL,)
+            "SELECT count(*) FROM users WHERE lower(email) = lower(%s)", (email,)
         )
         self.assertEqual(rows[0][0], 1, "cadastro repetido não pode duplicar conta")
 
@@ -213,24 +239,22 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 422)
 
     def test_07_expired_token_answers_410_and_keeps_the_account_pending(self):
-        email = f"vencido-{SUFFIX}@example.invalid"
-        _, background = self._register(email=email)
-        token = self._token_from(background, "send_verification_email")
-        fingerprint = self._fingerprint(token)
+        email, token = self._new_account("vencido")
 
+        # `ck_email_verification_expiry` exige expires_at > created_at: para
+        # simular vencimento, as DUAS datas recuam.
         self._admin_query(
-            "UPDATE email_verification SET expires_at = now() - interval '1 minute'"
+            "UPDATE email_verification"
+            "   SET created_at = now() - interval '2 hours',"
+            "       expires_at = now() - interval '1 hour'"
             " WHERE token_fingerprint = %s",
-            (fingerprint,),
+            (self._fingerprint(token),),
         )
         with self.assertRaises(HTTPException) as ctx:
             self._verify(token)
         self.assertEqual(ctx.exception.status_code, 410)
 
-        rows = self._admin_query(
-            "SELECT email_verified_at FROM users WHERE lower(email) = lower(%s)", (email,)
-        )
-        self.assertIsNone(rows[0][0], "token vencido não pode confirmar a conta")
+        self.assertIsNone(self._verified_at(email), "token vencido não pode confirmar a conta")
 
     def test_08_registration_is_limited_per_source(self):
         source = "198.51.100.99"
@@ -241,7 +265,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 429)
 
     def test_09_app_role_cannot_read_verification_rows(self):
-        conn = self.database.get_connection()
+        with patch.dict(os.environ, self.settings, clear=False):
+            conn = self.database.get_connection()
         try:
             with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
                 with conn.cursor() as cur:
@@ -253,8 +278,6 @@ class RegistrationTests(unittest.TestCase):
     # ── util ───────────────────────────────────────────────────────────────
     @staticmethod
     def _fingerprint(token: str) -> str:
-        import hashlib
-
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 

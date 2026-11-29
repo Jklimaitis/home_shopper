@@ -102,9 +102,9 @@ class LoginAgainstRlsTests(unittest.TestCase):
                 cur.execute(f"ALTER ROLE hs_app PASSWORD '{APP_ROLE_PASSWORD}'")
                 cur.execute(
                     """
-                    INSERT INTO users (id, email, name)
-                    VALUES (%s, %s, 'Titular do login')
-                    ON CONFLICT (id) DO NOTHING
+                    INSERT INTO users (id, email, name, email_verified_at)
+                    VALUES (%s, %s, 'Titular do login', now())
+                    ON CONFLICT (id) DO UPDATE SET email_verified_at = now()
                     """,
                     (str(USER_ID), EMAIL),
                 )
