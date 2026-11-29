@@ -394,16 +394,22 @@ def login(*, email: str, password: str) -> dict:
     return payload
 
 
-def register(*, name: str, email: str, password: str) -> dict:
+def register(*, name: str, email: str, password: str, invite: str | None = None) -> dict:
     """`POST /register` — cria a conta pendente de confirmação (202).
 
     A resposta é a mesma exista ou não conta com esse e-mail: a tela não é
     oráculo de cadastro (db/031). Senha não é logada nem guardada aqui.
+
+    `invite` é o código do convite (db/032). Sem ele a API responde 403 — o
+    cadastro é fechado.
     """
+    body = {"name": name, "email": email, "password": password}
+    if invite:
+        body["invite"] = invite
     payload = _request(
         "POST",
         "/register",
-        payload={"name": name, "email": email, "password": password},
+        payload=body,
         token=None,
     )
     if not isinstance(payload, dict):

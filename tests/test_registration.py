@@ -116,10 +116,25 @@ class RegistrationTests(unittest.TestCase):
             client=types.SimpleNamespace(host=source), headers={}
         )
 
+    def _invite(self, email: str | None = None, *, days: int = 7) -> str:
+        """Emite um convite pelo banco e devolve o código (o banco guarda só o hash)."""
+        code = f"convite-{uuid.uuid4().hex}"
+        self._admin_query(
+            "SELECT app.create_registration_invite(%s, %s, %s, %s::interval)",
+            (self._fingerprint(code), email, "teste", f"{days} days"),
+        )
+        return code
+
     def _register(self, *, email: str, password: str = PASSWORD,
-                  name: str = "Titular do cadastro", source: str | None = None):
+                  name: str = "Titular do cadastro", source: str | None = None,
+                  invite: str | None = None):
         background = _Background()
-        data = self.main.RegisterRequest(name=name, email=email, password=password)
+        # Sem convite explícito, emite um para este e-mail: o cadastro é fechado.
+        if invite is None:
+            invite = self._invite(email)
+        data = self.main.RegisterRequest(
+            name=name, email=email, password=password, invite=invite or None
+        )
         with patch.dict(os.environ, self.settings, clear=False):
             result = self.main.register(
                 data, self._request(source or _next_source()), background
@@ -274,6 +289,60 @@ class RegistrationTests(unittest.TestCase):
         finally:
             conn.rollback()
             conn.close()
+
+    # ── convite (db/032) ───────────────────────────────────────────────────
+    def test_10_registration_without_invite_is_refused(self):
+        with self.assertRaises(HTTPException) as ctx:
+            self._register(email=f"sem-convite-{SUFFIX}@example.invalid", invite="")
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertIn("convite", ctx.exception.detail.lower())
+        rows = self._admin_query(
+            "SELECT count(*) FROM users WHERE lower(email) = lower(%s)",
+            (f"sem-convite-{SUFFIX}@example.invalid",),
+        )
+        self.assertEqual(rows[0][0], 0, "sem convite não pode criar conta")
+
+    def test_11_invite_is_single_use(self):
+        email = f"uso-unico-{SUFFIX}@example.invalid"
+        invite = self._invite(email)
+        result, _ = self._register(email=email, invite=invite)
+        self.assertEqual(result, {"status": "pending_verification"})
+
+        with self.assertRaises(HTTPException) as ctx:
+            self._register(email=f"outra-{SUFFIX}@example.invalid", invite=invite)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_12_expired_invite_is_refused(self):
+        email = f"convite-vencido-{SUFFIX}@example.invalid"
+        invite = self._invite(email)
+        self._admin_query(
+            "UPDATE registration_invite"
+            "   SET created_at = now() - interval '3 days',"
+            "       expires_at = now() - interval '1 day'"
+            " WHERE code_fingerprint = %s",
+            (self._fingerprint(invite),),
+        )
+        with self.assertRaises(HTTPException) as ctx:
+            self._register(email=email, invite=invite)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_13_invite_bound_to_another_email_is_refused(self):
+        invite = self._invite(f"dona-{SUFFIX}@example.invalid")
+        with self.assertRaises(HTTPException) as ctx:
+            self._register(email=f"intrusa-{SUFFIX}@example.invalid", invite=invite)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        rows = self._admin_query(
+            "SELECT used_at FROM registration_invite WHERE code_fingerprint = %s",
+            (self._fingerprint(invite),),
+        )
+        self.assertIsNone(rows[0][0], "convite recusado não pode ser consumido")
+
+    def test_14_invite_bound_to_the_same_email_in_another_case_is_accepted(self):
+        email = f"case-{SUFFIX}@example.invalid"
+        invite = self._invite(email.upper())
+        result, _ = self._register(email=email, invite=invite)
+        self.assertEqual(result, {"status": "pending_verification"})
 
     # ── util ───────────────────────────────────────────────────────────────
     @staticmethod

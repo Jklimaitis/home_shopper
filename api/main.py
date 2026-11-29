@@ -1141,6 +1141,9 @@ class RegisterRequest(BaseModel):
     name: NameField
     email: EmailField
     password: SecretStr
+    # Codigo do convite (emitido por scripts/criar_convite.py). Sem ele, a API
+    # recusa: o cadastro é fechado por decisão de 2026-11-29 (db/032).
+    invite: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
 
 
 class ResendVerificationRequest(BaseModel):
@@ -1172,6 +1175,7 @@ def register(data: RegisterRequest, request: Request, background: BackgroundTask
         raise HTTPException(status_code=422, detail="Dados de cadastro invalidos")
 
     token = secrets.token_urlsafe(32)
+    invite = (data.invite or "").strip()
     source = _login_source(request)
 
     conn = get_connection()
@@ -1179,8 +1183,13 @@ def register(data: RegisterRequest, request: Request, background: BackgroundTask
     try:
         cur.execute(
             "SELECT status, user_id, retry_after_seconds"
-            "  FROM app.register_user(%s, %s, %s, %s, %s, %s)",
-            (email, data.name, password, PEPPER, _token_fingerprint(token), source),
+            "  FROM app.register_user(%s, %s, %s, %s, %s, %s, %s)",
+            (
+                email, data.name, password, PEPPER,
+                _token_fingerprint(token),
+                hashlib.sha256(invite.encode("utf-8")).hexdigest(),
+                source,
+            ),
         )
         outcome = cast(dict[str, Any] | None, cur.fetchone())
         conn.commit()
@@ -1190,6 +1199,13 @@ def register(data: RegisterRequest, request: Request, background: BackgroundTask
 
     status = (outcome or {}).get("status")
 
+    if status in {"invite_required", "invite_invalid"}:
+        # Mesma resposta para convite ausente, vencido, usado ou de outro
+        # e-mail: a tela não vira oráculo de convites.
+        raise HTTPException(
+            status_code=403,
+            detail="O cadastro é por convite. Peça um link a quem administra.",
+        )
     if status == "throttled":
         retry = int((outcome or {}).get("retry_after_seconds") or 1)
         raise HTTPException(

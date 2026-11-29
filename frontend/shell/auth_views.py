@@ -223,6 +223,9 @@ def _render_register(request, *, error: str = "", status: int = 200):
             "password_min": PASSWORD_MIN_LENGTH,
             "name": request.POST.get("name", ""),
             "email": request.POST.get("email", ""),
+            # O convite chega pelo link (?convite=...); o campo fica editável
+            # para quem recebeu o código por outro canal.
+            "invite": request.POST.get("invite") or request.GET.get("convite", ""),
         },
         status=status,
     )
@@ -253,9 +256,14 @@ def register_view(request):
     email = (request.POST.get("email") or "").strip()
     password = request.POST.get("password") or ""
     confirmation = request.POST.get("password_confirm") or ""
+    invite = (request.POST.get("invite") or "").strip()
 
     if not name or not email or not password:
         return _render_register(request, error="Preencha nome, e-mail e senha.")
+    if not invite:
+        return _render_register(
+            request, error="Informe o código do convite (ele vem no link que você recebeu)."
+        )
     if len(password) < PASSWORD_MIN_LENGTH:
         return _render_register(
             request,
@@ -265,7 +273,12 @@ def register_view(request):
         return _render_register(request, error="As senhas não conferem.")
 
     try:
-        api_client.register(name=name, email=email, password=password)
+        api_client.register(name=name, email=email, password=password, invite=invite)
+    except api_client.ApiForbidden as exc:
+        # 403 é convite ausente, vencido, usado ou de outro e-mail — mesma
+        # mensagem de propósito. O texto do servidor já explica o caminho.
+        message = exc.detail if isinstance(exc.detail, str) else "O cadastro é por convite."
+        return _render_register(request, error=message, status=403)
     except api_client.ApiThrottled as exc:
         message = "Muitos cadastros deste endereço. Tente novamente em instantes."
         if exc.retry_after:

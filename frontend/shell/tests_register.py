@@ -24,6 +24,7 @@ from . import api_client, auth_views
 TOKEN = "A" * 43
 EMAIL = "cadastro@example.invalid"
 PASSWORD = "senha-de-cadastro-123"
+INVITE = "convite-de-teste-123"
 
 
 @override_settings(SESSION_ENABLED=False, ALLOWED_HOSTS=["testserver"])
@@ -48,7 +49,7 @@ class RegistrationViewTests(SimpleTestCase):
             response = enforcing.post(
                 reverse("shell:register"),
                 {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
-                 "password_confirm": PASSWORD},
+                 "password_confirm": PASSWORD, "invite": INVITE},
             )
         self.assertEqual(response.status_code, 403)
         register.assert_not_called()
@@ -69,7 +70,7 @@ class RegistrationViewTests(SimpleTestCase):
             response = self.client.post(
                 reverse("shell:register"),
                 {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
-                 "password_confirm": PASSWORD + "x"},
+                 "password_confirm": PASSWORD + "x", "invite": INVITE},
             )
         self.assertEqual(response.status_code, 200)
         self.assertIn("não conferem", response.content.decode())
@@ -80,13 +81,39 @@ class RegistrationViewTests(SimpleTestCase):
             response = self.client.post(
                 reverse("shell:register"),
                 {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
-                 "password_confirm": PASSWORD},
+                 "password_confirm": PASSWORD, "invite": INVITE},
             )
-        register.assert_called_once_with(name="Fulano", email=EMAIL, password=PASSWORD)
+        register.assert_called_once_with(
+            name="Fulano", email=EMAIL, password=PASSWORD, invite=INVITE
+        )
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
         self.assertIn(auth_views.GENERIC_REGISTER_SENT, body)
         self.assertNotIn(PASSWORD, body)
+
+    def test_missing_invite_is_barred_before_the_api(self):
+        with mock.patch.object(api_client, "register") as register:
+            response = self.client.post(
+                reverse("shell:register"),
+                {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
+                 "password_confirm": PASSWORD},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("código do convite", response.content.decode())
+        register.assert_not_called()
+
+    def test_refused_invite_shows_the_server_message(self):
+        error = api_client.ApiForbidden(
+            "403", detail="O cadastro é por convite. Peça um link a quem administra."
+        )
+        with mock.patch.object(api_client, "register", side_effect=error):
+            response = self.client.post(
+                reverse("shell:register"),
+                {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
+                 "password_confirm": PASSWORD, "invite": INVITE},
+            )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("por convite", response.content.decode())
 
     def test_throttled_registration_is_429_with_hint(self):
         error = api_client.ApiThrottled("429", retry_after=120)
@@ -94,7 +121,7 @@ class RegistrationViewTests(SimpleTestCase):
             response = self.client.post(
                 reverse("shell:register"),
                 {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
-                 "password_confirm": PASSWORD},
+                 "password_confirm": PASSWORD, "invite": INVITE},
             )
         self.assertEqual(response.status_code, 429)
         self.assertIn("120", response.content.decode())
@@ -104,7 +131,7 @@ class RegistrationViewTests(SimpleTestCase):
             response = self.client.post(
                 reverse("shell:register"),
                 {"name": "Fulano", "email": EMAIL, "password": PASSWORD,
-                 "password_confirm": PASSWORD},
+                 "password_confirm": PASSWORD, "invite": INVITE},
             )
         self.assertEqual(response.status_code, 503)
 

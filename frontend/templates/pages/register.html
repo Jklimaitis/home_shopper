@@ -32,6 +32,13 @@
       <form class="review-form stack" method="post" action="{% url 'shell:register' %}">
         {% csrf_token %}
 
+        <label class="t-caption-bold" for="register-invite">Código do convite</label>
+        <input class="text-input" id="register-invite" name="invite" type="text"
+               value="{{ invite }}" autocomplete="off" maxlength="200" required>
+        <p class="t-caption t-steel">
+          O cadastro é por convite. O código vem no link que você recebeu.
+        </p>
+
         <label class="t-caption-bold" for="register-name">Nome</label>
         <input class="text-input" id="register-name" name="name" type="text"
                value="{{ name }}" autocomplete="name" maxlength="120" required autofocus>
