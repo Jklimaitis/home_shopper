@@ -145,14 +145,17 @@ done
 "${PSQL[@]}" -d "$DB_NAME" -f seeds/2026-10-05-categories-and-attributes.sql >/dev/null \
     || erro "seed de categorias falhou"
 log "ok seeds/2026-10-05-categories-and-attributes.sql"
+"${PSQL[@]}" -d "$DB_NAME" -f seeds/2026-11-29-laticinios-product-type.sql >/dev/null \
+    || erro "seed do eixo product_type (Laticinios) falhou"
+log "ok seeds/2026-11-29-laticinios-product-type.sql"
 
 # Reaplicacao: as migracoes estruturais desta cadeia tem de ser no-op na
 # segunda passada -- `db/025` (sessao do BFF) e `db/030` (soft-delete de fusao).
 # A cadeia inteira NAO e reaplicavel -- `db/001` usa `CREATE TABLE` sem
 # `IF NOT EXISTS` --, entao a prova de idempotencia e das migracoes em questao,
 # que e o que os cards exigem.
-titulo "reaplicacao de db/025 e db/030 (idempotencia)"
-for mig in db/025_bff_session.sql db/030_products_merge_soft_delete.sql; do
+titulo "reaplicacao de db/025, db/030 e db/033 (idempotencia)"
+for mig in db/025_bff_session.sql db/030_products_merge_soft_delete.sql db/033_product_family.sql; do
     antes=$(estrutura)
     for _ in 1 2; do
         "${PSQL[@]}" -d "$DB_NAME" -f "$mig" >/dev/null \
@@ -176,6 +179,7 @@ for db in "${DISPOSABLE_DBS[@]}"; do
             || { cat "$LOGDIR/chain.err" >&2; erro "migracao falhou em $db: $f"; }
     done
     "${PSQL[@]}" -d "$db" -f seeds/2026-10-05-categories-and-attributes.sql >/dev/null
+    "${PSQL[@]}" -d "$db" -f seeds/2026-11-29-laticinios-product-type.sql >/dev/null
     log "ok $db"
 done
 
