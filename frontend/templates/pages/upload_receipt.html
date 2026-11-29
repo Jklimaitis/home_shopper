@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block content %}
+  <section class="stack" aria-labelledby="upload-title">
+    <h1 class="t-heading-md" id="upload-title">Enviar nota em PDF</h1>
+    <p class="t-body-sm t-steel">
+      O QR Code da nota não traz os itens — só a chave. O caminho é a consulta da
+      SEFAZ: abra o QR, resolva a verificação, use “imprimir” e salve em PDF.
+      Depois escolha o arquivo aqui.
+    </p>
+
+    {% if error %}
+      <p class="t-body-sm review-warning-text" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if status_hint %}
+      <p class="t-caption t-steel">{{ status_hint }}</p>
+    {% endif %}
+
+    <div class="card-price-comparison stack">
+      <h2 class="t-heading-sm">Arquivo da nota</h2>
+      <form class="review-form stack" method="post" action="{% url 'shell:upload' %}"
+            enctype="multipart/form-data">
+        {% csrf_token %}
+        <label class="t-caption-bold" for="nota-pdf">PDF da consulta da SEFAZ</label>
+        <input class="text-input" id="nota-pdf" name="pdf" type="file"
+               accept="application/pdf,.pdf" required>
+        <p class="t-caption t-steel">
+          Até {{ max_mb }} MB. O arquivo é guardado em área privada e a nota entra
+          na fila de revisão — nenhum item é gravado no seu histórico antes de
+          você conferir.
+        </p>
+        <button class="btn-primary" type="submit">Enviar e revisar</button>
+      </form>
+    </div>
+
+    <p class="t-caption t-steel">
+      <a href="{% url 'shell:review' %}">Ver a fila de revisão</a>
+    </p>
+  </section>
+{% endblock %}

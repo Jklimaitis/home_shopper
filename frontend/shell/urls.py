@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import compare_views, review_views, store_views
+from . import compare_views, review_views, store_views, upload_views
 from .auth_views import login_view, logout_view, register_view, resend_view, verify_view
 from .views import page
 
@@ -20,6 +20,9 @@ urlpatterns = [
     path("stores/<str:store_id>/", store_views.detail, name="store_detail"),
     # Tela 4 — revisão (staging): fila por nota, revisão e confirmação no detalhe.
     path("review/", review_views.queue, name="review"),
+    # Envio do PDF da nota — declarado antes de `review/<id>/` para não ser
+    # capturado como identificador de recibo.
+    path("review/upload/", upload_views.upload, name="upload"),
     path("review/<str:receipt_id>/", review_views.detail, name="review_detail"),
     # Escrita por formulário SSR (CSRF): uma decisão por linha e a consolidação
     # da nota como etapa separada. Nada aqui decide em massa.

@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException, Query, Depends, Request, BackgroundTasks
+from fastapi import (
+    FastAPI, HTTPException, Query, Depends, Request, BackgroundTasks, File, UploadFile,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -14,6 +16,7 @@ from auth import (
 )
 import json
 import hashlib
+import os
 import re
 import secrets
 import sys
@@ -37,6 +40,10 @@ from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
 )
 from services.mailer import (  # noqa: E402
     send_account_exists_email, send_verification_email,
+)
+from services.nfce_pdf import NfcePdfError, parse_nfce_pdf  # noqa: E402
+from scripts.ingest_receipt import (  # noqa: E402
+    insert_staging_lines, insert_staging_receipt, parse_note,
 )
 
 app = FastAPI()
@@ -1275,6 +1282,97 @@ def verify_email(data: VerifyEmailRequest):
             detail="Este link expirou. Peça um novo e-mail de confirmação.",
         )
     raise HTTPException(status_code=400, detail="Link de confirmacao invalido")
+
+
+# ─── Envio de nota em PDF (consulta resumida da SEFAZ) ───────────────────────
+#
+# O QR da NFC-e só carrega a chave; os itens vêm da consulta da SEFAZ, que é
+# protegida por CAPTCHA. O caminho real é: a pessoa resolve o CAPTCHA, imprime a
+# página em PDF e envia. Aqui o PDF vira staging do próprio titular.
+#
+# O parser (`services/nfce_pdf.py`) confere a chave e as contas ANTES de
+# qualquer escrita: nota que não fecha não entra no banco, e o motivo vai na
+# resposta. O arquivo original é preservado em área privada (0700/0600), por
+# hash -- a mesma exigência de durabilidade da fonte que a ADR-0002 pede para a
+# ingestão por JSON.
+
+RECEIPT_PDF_DIR = Path(
+    os.getenv("HS_RECEIPT_PDF_DIR")
+    or (Path.home() / ".local/share/home_shopper/private/receipt-audit/pdfs")
+)
+MAX_RECEIPT_BYTES = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
+
+
+class ReceiptUploadResult(BaseModel):
+    receipt_id: str
+    store_name: str
+    issued_at: date | None = None
+    total_gross: Decimal
+    discount_total: Decimal
+    amount_paid: Decimal
+    line_count: int
+    unmatched_lines: int
+    checks: list[str]
+    warnings: list[str]
+
+
+def _store_receipt_pdf(data: bytes) -> str:
+    """Grava o PDF original em área privada, nomeada pelo SHA-256."""
+    RECEIPT_PDF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(RECEIPT_PDF_DIR, 0o700)
+    path = RECEIPT_PDF_DIR / f"{hashlib.sha256(data).hexdigest()}.pdf"
+    if not path.exists():
+        path.write_bytes(data)
+        os.chmod(path, 0o600)
+    return str(path)
+
+
+@app.post("/receipts", status_code=201, response_model=ReceiptUploadResult)
+def upload_receipt(file: UploadFile = File(...), user_id: str = Depends(get_current_user_id)):
+    data = file.file.read(MAX_RECEIPT_BYTES + 1)
+    if len(data) > MAX_RECEIPT_BYTES:
+        raise HTTPException(status_code=413, detail="PDF maior que o limite configurado")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=415, detail="Envie o PDF da consulta da SEFAZ")
+
+    try:
+        parsed = parse_nfce_pdf(data)
+    except NfcePdfError as exc:
+        # A mensagem já é a razão, sem dado pessoal do consumidor.
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    note = parse_note(parsed.payload)
+    stored_path = _store_receipt_pdf(data)
+
+    conn = get_connection(user_id)
+    try:
+        with conn:
+            try:
+                receipt_id = insert_staging_receipt(
+                    conn=conn,
+                    note=note,
+                    user_id=user_id,
+                    source="SEFAZ",
+                    file_path=stored_path,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from None
+            stats = insert_staging_lines(conn, receipt_id, note["items"])
+    finally:
+        conn.close()
+
+    return ReceiptUploadResult(
+        receipt_id=str(receipt_id),
+        store_name=note["store_name"],
+        issued_at=note["issued_at"],
+        total_gross=Decimal(str(note["total_gross"])),
+        discount_total=Decimal(str(note["discount_total"])),
+        amount_paid=Decimal(str(note["amount_paid"])),
+        line_count=len(note["items"]),
+        unmatched_lines=int(stats.get("NONE", 0)),
+        checks=parsed.checks,
+        warnings=parsed.warnings,
+    )
 
 
 # ─── Staging: a fila de revisão do titular ───────────────────────────────────

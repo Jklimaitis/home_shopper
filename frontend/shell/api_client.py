@@ -17,6 +17,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 from django.conf import settings
 
@@ -45,6 +46,7 @@ __all__ = [
     "list_staging_receipts",
     "list_stores",
     "login",
+    "upload_receipt",
     "whoami",
 ]
 
@@ -156,6 +158,9 @@ def _request(
     *,
     params: dict | None = None,
     payload: dict | None = None,
+    raw_body: bytes | None = None,
+    content_type: str | None = None,
+    timeout: float | None = None,
     token: object = _UNSET,
 ) -> object:
     """Uma requisição à API. GET, PATCH e POST passam por aqui.
@@ -173,6 +178,9 @@ def _request(
     if payload is not None:
         body = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
+    if raw_body is not None:
+        body = raw_body
+        headers["Content-Type"] = content_type or "application/octet-stream"
     used_session_token = False
     if token is _UNSET:
         token = session_context.current_token()
@@ -184,7 +192,9 @@ def _request(
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=settings.API_TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(
+            request, timeout=timeout or settings.API_TIMEOUT_SECONDS
+        ) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
         detail = _detail_of(exc.read())
@@ -424,6 +434,38 @@ def verify_email(*, token: str) -> dict:
     )
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /verify-email")
+    return payload
+
+
+def upload_receipt(*, filename: str, content: bytes) -> dict:
+    """`POST /receipts` — envia o PDF da consulta da SEFAZ como multipart.
+
+    O corpo é montado aqui porque o projeto não usa biblioteca HTTP de
+    terceiros: boundary aleatório, um campo (`file`) e o nome saneado (aspa e
+    quebra de linha fora). O navegador nunca fala com a API; o bearer vem da
+    sessão.
+
+    Devolve `{receipt_id, store_name, issued_at, total_gross, ..., checks,
+    warnings}`. `422` traz no `detail` a razão exata da recusa (por exemplo,
+    soma das linhas que não fecha) — a tela mostra esse texto.
+    """
+    boundary = uuid.uuid4().hex
+    safe_name = (filename or "nota.pdf").replace('"', "").replace("\r", "").replace("\n", "")
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode("utf-8")
+    tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    payload = _request(
+        "POST",
+        "/receipts",
+        raw_body=head + content + tail,
+        content_type=f"multipart/form-data; boundary={boundary}",
+        timeout=settings.API_UPLOAD_TIMEOUT_SECONDS,
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /receipts")
     return payload
 
 

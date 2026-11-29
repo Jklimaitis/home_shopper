@@ -97,6 +97,10 @@ CSRF_TRUSTED_ORIGINS = _csv_env("HOME_SHOPPER_CSRF_TRUSTED_ORIGINS", "")
 API_BASE_URL = os.environ.get("HOME_SHOPPER_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 API_TOKEN = os.environ.get("HOME_SHOPPER_API_TOKEN", "")
 API_TIMEOUT_SECONDS = float(os.environ.get("HOME_SHOPPER_API_TIMEOUT_SECONDS", "5"))
+# Envio de nota: ler e casar 70+ linhas leva mais que uma leitura de catálogo.
+API_UPLOAD_TIMEOUT_SECONDS = float(os.environ.get("HOME_SHOPPER_API_UPLOAD_TIMEOUT_SECONDS", "30"))
+# Teto do PDF aceito na tela de envio (a API tem o mesmo limite, via MAX_UPLOAD_MB).
+RECEIPT_MAX_MB = int(os.environ.get("HOME_SHOPPER_RECEIPT_MAX_MB", "10"))
 # Presets de janela da decisão D10 — a API recusa qualquer outro valor (422).
 COMPARISON_WINDOW_PRESETS = (7, 30, 90, 180, 365)
 
