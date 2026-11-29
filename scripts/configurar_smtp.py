@@ -67,6 +67,15 @@ def _write_env(lines: list[str], values: dict[str, str]) -> None:
 
 def _send_test(*, host: str, port: int, mode: str, user: str, password: str,
                sender: str, recipient: str) -> None:
+    """Envia uma mensagem de teste pelo MESMO caminho que a API usa.
+
+    Usa `services.mailer._connect_smtp` (IPv4 preferido + STARTTLS) para que o
+    teste não aprove uma configuração que a API não consegue usar. Cada etapa é
+    nomeada na mensagem de erro, porque "SMTPServerDisconnected" sozinho não diz
+    se a conexão caiu antes ou depois do TLS/AUTH.
+    """
+    from services.mailer import _connect_smtp
+
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
@@ -75,18 +84,35 @@ def _send_test(*, host: str, port: int, mode: str, user: str, password: str,
         "Se você está lendo isto, o envio de e-mail do home_shopper está "
         "configurado.\n"
     )
-    if mode == "ssl":
-        with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=20) as s:
-            s.login(user, password)
-            s.send_message(message)
-        return
-    with smtplib.SMTP(host, port, timeout=20) as s:
-        s.ehlo()
-        if mode == "starttls":
-            s.starttls(context=ssl.create_default_context())
-            s.ehlo()
-        s.login(user, password)
-        s.send_message(message)
+
+    server = None
+    try:
+        server = _connect_smtp(host, port, mode=mode)
+    except Exception as exc:  # noqa: BLE001 - fase de conexão/TLS
+        raise RuntimeError(f"conexão/TLS recusada ({type(exc).__name__}: {exc})") from exc
+
+    try:
+        server.login(user, password)
+    except smtplib.SMTPAuthenticationError as exc:
+        code = exc.smtp_code
+        detail = exc.smtp_error.decode("utf-8", "replace") if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error)
+        raise RuntimeError(
+            f"login recusado pelo Gmail ({code}: {detail}). "
+            "Confira se a senha é a de app (16 letras, exige 2FA) e se o endereço "
+            "é o mesmo da conta."
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - conexão caiu durante o AUTH
+        raise RuntimeError(f"conexão caiu durante o login ({type(exc).__name__})") from exc
+
+    try:
+        server.send_message(message)
+    except Exception as exc:  # noqa: BLE001 - fase de envio
+        raise RuntimeError(f"envio recusado ({type(exc).__name__}: {exc})") from exc
+    finally:
+        try:
+            server.quit()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def main() -> int:
@@ -105,15 +131,20 @@ def main() -> int:
         if missing:
             print(f"[!] faltando no .env: {', '.join(missing)}")
             return 1
-        _send_test(
-            host=current["SMTP_HOST"], port=int(current["SMTP_PORT"]),
-            mode=(current.get("SMTP_TLS") or "starttls").lower(),
-            user=current["SMTP_USER"], password=current["SMTP_PASSWORD"],
-            sender=current.get("MAIL_FROM") or current["SMTP_USER"],
-            recipient=current["SMTP_USER"],
-        )
-        print("[✓] envio de teste aceito pelo servidor SMTP")
-        return 0
+        for attempt in (1, 2):
+            try:
+                _send_test(
+                    host=current["SMTP_HOST"], port=int(current["SMTP_PORT"]),
+                    mode=(current.get("SMTP_TLS") or "starttls").lower(),
+                    user=current["SMTP_USER"], password=current["SMTP_PASSWORD"],
+                    sender=current.get("MAIL_FROM") or current["SMTP_USER"],
+                    recipient=current["SMTP_USER"],
+                )
+                print("[✓] envio de teste aceito pelo servidor SMTP")
+                return 0
+            except RuntimeError as exc:
+                print(f"[!] tentativa {attempt}: {exc}")
+        return 1
 
     if not sys.stdin.isatty():
         print("[!] sem terminal interativo: este script precisa de TTY para ler a senha sem eco")
@@ -140,12 +171,19 @@ def main() -> int:
     }
 
     print("Testando o envio antes de gravar…")
-    try:
-        _send_test(host="smtp.gmail.com", port=587, mode="starttls",
-                   user=user, password=password,
-                   sender=f"home_shopper <{user}>", recipient=user)
-    except Exception as exc:  # noqa: BLE001 - diagnóstico, sem expor credencial
-        print(f"[!] o servidor SMTP recusou: {type(exc).__name__}. Nada foi gravado.")
+    last_error = None
+    for attempt in (1, 2):
+        try:
+            _send_test(host="smtp.gmail.com", port=587, mode="starttls",
+                       user=user, password=password,
+                       sender=f"home_shopper <{user}>", recipient=user)
+            last_error = None
+            break
+        except RuntimeError as exc:
+            last_error = exc
+            print(f"[!] tentativa {attempt} falhou: {exc}")
+    if last_error is not None:
+        print("[!] nada foi gravado no .env.")
         return 1
 
     _write_env(_read_env(), values)

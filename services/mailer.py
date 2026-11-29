@@ -33,6 +33,7 @@ from __future__ import annotations
 import logging
 import os
 import smtplib
+import socket
 import ssl
 import uuid
 from email.message import EmailMessage
@@ -86,6 +87,51 @@ def _deliver_file_to_dir(message: EmailMessage) -> None:
     os.chmod(path, 0o600)
 
 
+def _first_ipv4(host: str) -> str | None:
+    """Primeiro endereço IPv4 do host.
+
+    O IPv6 desta rede cai no meio do handshake de vez em quando — Gmail aceita
+    a conexão e desconecta antes do `EHLO`. Preferir IPv4 explicitamente evita
+    esse caminho sem mexer na resolução do sistema.
+    """
+    try:
+        infos = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
+    except OSError:
+        return None
+    return infos[0][4][0] if infos else None
+
+
+def _connect_smtp(host: str, port: int, *, mode: str, timeout: int = 20):
+    """Abre a conexão SMTP e, quando o modo é `starttls`, já negocia o TLS.
+
+    Devolve o servidor pronto para `login`. Levanta a exceção original com
+    contexto de qual etapa falhou.
+    """
+    context = ssl.create_default_context()
+
+    if mode == "ssl":
+        return smtplib.SMTP_SSL(host, port, context=context, timeout=timeout)
+
+    ipv4 = _first_ipv4(host)
+    server = smtplib.SMTP(timeout=timeout)
+    try:
+        # `connect` sobrescreve `_host` com o que recebe; restaurar depois
+        # mantém o nome do host como SNI, que é o que o certificado cobre.
+        server.connect(ipv4 or host, port)
+        server._host = host
+        server.ehlo()
+        if mode == "starttls":
+            server.starttls(context=context)
+            server.ehlo()
+    except Exception:
+        try:
+            server.close()
+        except Exception:  # noqa: BLE001 - fechar já quebrado não pode mascarar a causa
+            pass
+        raise
+    return server
+
+
 def _deliver_smtp(message: EmailMessage) -> None:
     host = _setting("SMTP_HOST")
     if not host:
@@ -95,19 +141,7 @@ def _deliver_smtp(message: EmailMessage) -> None:
     password = _setting("SMTP_PASSWORD")
     mode = _setting("SMTP_TLS", "starttls").lower()
 
-    if mode == "ssl":
-        context = ssl.create_default_context()
-        with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
-            if user:
-                server.login(user, password)
-            server.send_message(message)
-        return
-
-    with smtplib.SMTP(host, port, timeout=20) as server:
-        server.ehlo()
-        if mode == "starttls":
-            server.starttls(context=ssl.create_default_context())
-            server.ehlo()
+    with _connect_smtp(host, port, mode=mode) as server:
         if user:
             server.login(user, password)
         server.send_message(message)
