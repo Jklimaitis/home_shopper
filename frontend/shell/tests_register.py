@@ -35,7 +35,7 @@ class RegistrationViewTests(SimpleTestCase):
     def test_get_renders_the_form_with_csrf_and_no_store(self):
         response = self.client.get(reverse("shell:register"))
         self.assertEqual(response.status_code, 200)
-        self.assertIn("_no_store", str(response.headers.get("Cache-Control")))
+        self.assertIn("no-store", str(response.headers.get("Cache-Control")))
         body = response.content.decode()
         self.assertIn('name="password"', body)
         self.assertIn('name="password_confirm"', body)
@@ -157,10 +157,11 @@ class RegistrationViewTests(SimpleTestCase):
 
     # ── login de conta não confirmada ──────────────────────────────────────
     def test_login_of_unverified_account_explains_what_is_missing(self):
-        with mock.patch.object(api_client, "login", side_effect=api_client.ApiEmailUnverified("403")):
-            response = self.client.post(
-                reverse("shell:login"), {"email": EMAIL, "password": PASSWORD}
-            )
+        with override_settings(SESSION_ENABLED=True, SESSION_MAX_MINUTES=30):
+            with mock.patch.object(api_client, "login", side_effect=api_client.ApiEmailUnverified("403")):
+                response = self.client.post(
+                    reverse("shell:login"), {"email": EMAIL, "password": PASSWORD}
+                )
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
         self.assertIn("ainda não foi confirmado", body)
