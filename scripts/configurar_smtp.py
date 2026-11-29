@@ -33,11 +33,19 @@ from email.message import EmailMessage
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
+# Executado como `python scripts/configurar_smtp.py`, o interpretador coloca
+# `scripts/` no sys.path -- não a raiz do repositório. Sem esta linha,
+# `import services.mailer` falha com ModuleNotFoundError.
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 ENV_PATH = _ROOT / ".env"
 
 SMTP_KEYS = ("MAIL_BACKEND", "SMTP_HOST", "SMTP_PORT", "SMTP_TLS",
              "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+from services.mailer import _connect_smtp  # noqa: E402  (depende do sys.path acima)
 
 
 def _read_env() -> list[str]:
@@ -74,8 +82,6 @@ def _send_test(*, host: str, port: int, mode: str, user: str, password: str,
     nomeada na mensagem de erro, porque "SMTPServerDisconnected" sozinho não diz
     se a conexão caiu antes ou depois do TLS/AUTH.
     """
-    from services.mailer import _connect_smtp
-
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
@@ -92,23 +98,30 @@ def _send_test(*, host: str, port: int, mode: str, user: str, password: str,
         raise RuntimeError(f"conexão/TLS recusada ({type(exc).__name__}: {exc})") from exc
 
     try:
-        server.login(user, password)
-    except smtplib.SMTPAuthenticationError as exc:
-        code = exc.smtp_code
-        detail = exc.smtp_error.decode("utf-8", "replace") if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error)
-        raise RuntimeError(
-            f"login recusado pelo Gmail ({code}: {detail}). "
-            "Confira se a senha é a de app (16 letras, exige 2FA) e se o endereço "
-            "é o mesmo da conta."
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - conexão caiu durante o AUTH
-        raise RuntimeError(f"conexão caiu durante o login ({type(exc).__name__})") from exc
+        try:
+            server.login(user, password)
+        except smtplib.SMTPAuthenticationError as exc:
+            code = exc.smtp_code
+            detail = (
+                exc.smtp_error.decode("utf-8", "replace")
+                if isinstance(exc.smtp_error, bytes)
+                else str(exc.smtp_error)
+            )
+            raise RuntimeError(
+                f"login recusado pelo Gmail ({code}: {detail}). "
+                "Confira se a senha é a de app (16 letras, exige 2FA) e se o endereço "
+                "é o mesmo da conta."
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - conexão caiu durante o AUTH
+            raise RuntimeError(f"conexão caiu durante o login ({type(exc).__name__})") from exc
 
-    try:
-        server.send_message(message)
-    except Exception as exc:  # noqa: BLE001 - fase de envio
-        raise RuntimeError(f"envio recusado ({type(exc).__name__}: {exc})") from exc
+        try:
+            server.send_message(message)
+        except Exception as exc:  # noqa: BLE001 - fase de envio
+            raise RuntimeError(f"envio recusado ({type(exc).__name__}: {exc})") from exc
     finally:
+        # A conexão é fechada em qualquer desfecho -- inclusive quando o login
+        # é recusado, que é o caso mais comum.
         try:
             server.quit()
         except Exception:  # noqa: BLE001
