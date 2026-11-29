@@ -1,0 +1,43 @@
+{% load static %}<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Resultado da confirmação de e-mail.">
+  <title>Confirmação de e-mail · home_shopper</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'design_system/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'design_system/design-system.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/shell.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/review.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/layout.css' %}">
+</head>
+<body>
+  <main id="main-content" class="container app-main stack">
+    <h1 class="t-heading-md">Confirmação de e-mail</h1>
+
+    <section class="card-price-comparison stack" aria-labelledby="verify-title">
+      <h2 class="t-heading-sm" id="verify-title">
+        {% if state == "verified" %}Conta confirmada{% else %}Não foi possível confirmar{% endif %}
+      </h2>
+
+      <p class="t-body-sm {% if state != 'verified' %}review-warning-text{% endif %}" role="status">
+        {{ message }}
+      </p>
+
+      <p class="t-caption t-steel">
+        {% if state == "verified" %}
+          <a href="{% url 'shell:login' %}">Entrar na conta</a>
+        {% elif state == "expired" %}
+          <a href="{% url 'shell:resend_verification' %}">Pedir um link novo</a> ·
+          <a href="{% url 'shell:login' %}">Voltar para o login</a>
+        {% else %}
+          <a href="{% url 'shell:resend_verification' %}">Reenviar confirmação</a> ·
+          <a href="{% url 'shell:login' %}">Voltar para o login</a>
+        {% endif %}
+      </p>
+    </section>
+  </main>
+</body>
+</html>

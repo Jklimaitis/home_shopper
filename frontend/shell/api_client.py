@@ -24,7 +24,9 @@ from . import session_context
 
 __all__ = [
     "ApiConflict",
+    "ApiEmailUnverified",
     "ApiError",
+    "ApiExpiredLink",
     "ApiForbidden",
     "ApiInvalidRequest",
     "ApiNotFound",
@@ -90,7 +92,15 @@ class ApiConflict(ApiError):
 
 
 class ApiInvalidRequest(ApiError):
-    """A API recusou o payload (422)."""
+    """A API recusou o payload (422 ou 400)."""
+
+
+class ApiExpiredLink(ApiError):
+    """Link de confirmação vencido (410). A conta continua sem confirmar."""
+
+
+class ApiEmailUnverified(ApiForbidden):
+    """Credencial correta, e-mail ainda não confirmado (403 em `/login`, db/031)."""
 
 
 class ApiThrottled(ApiError):
@@ -112,14 +122,22 @@ def _detail_of(raw: bytes) -> object:
 
 def _typed_error(status: int, path: str, detail: object = None, retry_after: int | None = None) -> ApiError:
     suffix = f" — {detail}" if isinstance(detail, str) and detail else ""
+    if status == 400:
+        return ApiInvalidRequest(f"400 em {path}{suffix}", detail=detail)
     if status == 401:
         return ApiUnauthorized(f"401 em {path}{suffix}", detail=detail)
     if status == 403:
+        # O único 403 de credencial é o login de conta com e-mail não confirmado;
+        # nos demais caminhos 403 continua sendo autoridade do titular.
+        if path == "/login":
+            return ApiEmailUnverified(f"403 em {path}{suffix}", detail=detail)
         return ApiForbidden(f"403 em {path}{suffix}", detail=detail)
     if status == 404:
         return ApiNotFound(f"404 em {path}{suffix}", detail=detail)
     if status == 409:
         return ApiConflict(f"409 em {path}{suffix}", detail=detail)
+    if status == 410:
+        return ApiExpiredLink(f"410 em {path}{suffix}", detail=detail)
     if status == 422:
         return ApiInvalidRequest(f"422 em {path}{suffix}", detail=detail)
     if status == 429:
@@ -363,6 +381,49 @@ def login(*, email: str, password: str) -> dict:
     )
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /login")
+    return payload
+
+
+def register(*, name: str, email: str, password: str) -> dict:
+    """`POST /register` — cria a conta pendente de confirmação (202).
+
+    A resposta é a mesma exista ou não conta com esse e-mail: a tela não é
+    oráculo de cadastro (db/031). Senha não é logada nem guardada aqui.
+    """
+    payload = _request(
+        "POST",
+        "/register",
+        payload={"name": name, "email": email, "password": password},
+        token=None,
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /register")
+    return payload
+
+
+def resend_verification(*, email: str) -> dict:
+    """`POST /register/resend` — novo link de confirmação (202, resposta opaca)."""
+    payload = _request(
+        "POST",
+        "/register/resend",
+        payload={"email": email},
+        token=None,
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /register/resend")
+    return payload
+
+
+def verify_email(*, token: str) -> dict:
+    """`POST /verify-email` — consome o token do link e confirma a conta."""
+    payload = _request(
+        "POST",
+        "/verify-email",
+        payload={"token": token},
+        token=None,
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /verify-email")
     return payload
 
 

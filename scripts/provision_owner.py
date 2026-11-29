@@ -58,7 +58,10 @@ def change_owner(conn, user_id, email, password, auth, *, expected_email):
             raise ValueError("E-mail ja utilizado; nenhuma alteracao")
         before = note_state(conn, user_id)
         encoded = auth.hash_password(password)
-        cur.execute("UPDATE users SET email=%s WHERE id=%s", (email, user_id))
+        cur.execute(
+            "UPDATE users SET email=%s, email_verified_at=coalesce(email_verified_at, now()) WHERE id=%s",
+            (email, user_id),
+        )
         if cur.rowcount != 1:
             raise ValueError("Atualizacao nao afetou exatamente o usuario confirmado")
         cur.execute("INSERT INTO user_credentials(user_id,password_hash) VALUES (%s,%s)", (user_id, encoded))

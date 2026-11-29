@@ -32,11 +32,23 @@ from django.views.decorators.http import require_http_methods, require_POST
 from . import api_client, session_store, token_envelope
 from .session_middleware import safe_next_path
 
-__all__ = ["login_view", "logout_view"]
+__all__ = ["login_view", "logout_view", "register_view", "resend_view", "verify_view"]
 
 GENERIC_LOGIN_ERROR = "E-mail ou senha incorretos."
+UNVERIFIED_LOGIN_ERROR = (
+    "Este e-mail ainda não foi confirmado. Use o link que enviamos ou peça "
+    "outro em “Reenviar confirmação”."
+)
 UNAVAILABLE_ERROR = "Serviço de login indisponível agora. Tente de novo em instantes."
 SESSION_UNAVAILABLE = "O login não está configurado neste ambiente."
+
+# Mesmo mínimo do db/031. A checagem aqui é de conveniência (mensagem clara
+# antes de chamar a API); a regra que vale é a do banco.
+PASSWORD_MIN_LENGTH = 12
+GENERIC_REGISTER_SENT = (
+    "Se este e-mail puder ser usado, você recebe um link de confirmação em "
+    "instantes. Se ele já tiver conta, avisamos o titular por e-mail."
+)
 
 
 def _no_store(response):
@@ -84,13 +96,14 @@ def _destroy_cookie_session(request) -> None:
         pass
 
 
-def _render_login(request, *, error: str = "", status: int = 200):
+def _render_login(request, *, error: str = "", status: int = 200, unverified: bool = False):
     response = render(
         request,
         "pages/login.html",
         {
             "page": {"label": "Entrar"},
             "error": error,
+            "unverified": unverified,
             "next": safe_next_path(request.POST.get("next") or request.GET.get("next")),
             "email": request.POST.get("email", ""),
         },
@@ -124,6 +137,9 @@ def login_view(request):
     except api_client.ApiUnauthorized:
         rotate_token(request)
         return _render_login(request, error=GENERIC_LOGIN_ERROR)
+    except api_client.ApiEmailUnverified:
+        rotate_token(request)
+        return _render_login(request, error=UNVERIFIED_LOGIN_ERROR, unverified=True)
     except api_client.ApiThrottled as exc:
         rotate_token(request)
         message = "Muitas tentativas. Tente novamente em instantes."
@@ -185,5 +201,160 @@ def logout_view(request):
         secure=True,
         httponly=True,
         samesite="Lax",
+    )
+    return _no_store(response)
+
+
+# ─── Cadastro e confirmação de e-mail (db/031) ──────────────────────────────
+#
+# O navegador nunca fala com a API: a tela coleta nome/e-mail/senha, o BFF
+# chama `POST /register`, e a resposta é sempre a mesma 202 -- criado ou
+# "esse e-mail já tem conta". Quem tem a conta recebe um aviso; quem tentou não
+# descobre nada pela tela.
+
+
+def _render_register(request, *, error: str = "", status: int = 200):
+    response = render(
+        request,
+        "pages/register.html",
+        {
+            "page": {"label": "Criar conta"},
+            "error": error,
+            "password_min": PASSWORD_MIN_LENGTH,
+            "name": request.POST.get("name", ""),
+            "email": request.POST.get("email", ""),
+        },
+        status=status,
+    )
+    return _no_store(response)
+
+
+def _render_register_sent(request, *, email: str = "", status: int = 200):
+    """Página genérica do pós-cadastro (e do reenvio)."""
+    response = render(
+        request,
+        "pages/register_sent.html",
+        {
+            "page": {"label": "Confira seu e-mail"},
+            "message": GENERIC_REGISTER_SENT,
+            "email": email,
+        },
+        status=status,
+    )
+    return _no_store(response)
+
+
+@require_http_methods(["GET", "POST"])
+def register_view(request):
+    if request.method == "GET":
+        return _render_register(request)
+
+    name = (request.POST.get("name") or "").strip()
+    email = (request.POST.get("email") or "").strip()
+    password = request.POST.get("password") or ""
+    confirmation = request.POST.get("password_confirm") or ""
+
+    if not name or not email or not password:
+        return _render_register(request, error="Preencha nome, e-mail e senha.")
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return _render_register(
+            request,
+            error=f"A senha precisa de pelo menos {PASSWORD_MIN_LENGTH} caracteres.",
+        )
+    if password != confirmation:
+        return _render_register(request, error="As senhas não conferem.")
+
+    try:
+        api_client.register(name=name, email=email, password=password)
+    except api_client.ApiThrottled as exc:
+        message = "Muitos cadastros deste endereço. Tente novamente em instantes."
+        if exc.retry_after:
+            message = f"{message} (aguarde {exc.retry_after}s)"
+        return _render_register(request, error=message, status=429)
+    except api_client.ApiInvalidRequest:
+        return _render_register(request, error="Confira nome, e-mail e senha.")
+    except api_client.ApiUnavailable:
+        return _render_register(request, error=UNAVAILABLE_ERROR, status=503)
+
+    return _render_register_sent(request, email=email)
+
+
+@require_http_methods(["GET", "POST"])
+def resend_view(request):
+    email = (request.POST.get("email") or request.GET.get("email") or "").strip()
+
+    if request.method == "GET":
+        response = render(
+            request,
+            "pages/resend.html",
+            {"page": {"label": "Reenviar confirmação"}, "email": email, "error": ""},
+        )
+        return _no_store(response)
+
+    if not email:
+        response = render(
+            request,
+            "pages/resend.html",
+            {
+                "page": {"label": "Reenviar confirmação"},
+                "email": "",
+                "error": "Informe o e-mail da conta.",
+            },
+        )
+        return _no_store(response)
+
+    try:
+        api_client.resend_verification(email=email)
+    except api_client.ApiThrottled as exc:
+        message = "Muitos reenvios deste endereço. Tente novamente em instantes."
+        if exc.retry_after:
+            message = f"{message} (aguarde {exc.retry_after}s)"
+        response = render(
+            request,
+            "pages/resend.html",
+            {"page": {"label": "Reenviar confirmação"}, "email": email, "error": message},
+            status=429,
+        )
+        return _no_store(response)
+    except api_client.ApiUnavailable:
+        response = render(
+            request,
+            "pages/resend.html",
+            {"page": {"label": "Reenviar confirmação"}, "email": email, "error": UNAVAILABLE_ERROR},
+            status=503,
+        )
+        return _no_store(response)
+
+    return _render_register_sent(request, email=email)
+
+
+@require_http_methods(["GET"])
+def verify_view(request, token: str):
+    """Alvo do link do e-mail: confirma o token e mostra o resultado.
+
+    GET porque é um link clicado de e-mail. O efeito (marcar a conta) é do
+    token, que só existe naquele link -- não há ação a proteger com CSRF aqui:
+    quem tem o token já é o destinatário da mensagem.
+    """
+    try:
+        api_client.verify_email(token=token)
+    except api_client.ApiExpiredLink:
+        state, message = "expired", "Este link expirou. Peça um novo e-mail de confirmação."
+    except api_client.ApiInvalidRequest:
+        state, message = "invalid", "Este link não é válido. Confira se copiou o endereço completo."
+    except api_client.ApiUnavailable:
+        state, message = "unavailable", UNAVAILABLE_ERROR
+    else:
+        state, message = "verified", "E-mail confirmado. Sua conta está ativa."
+
+    response = render(
+        request,
+        "pages/verify_result.html",
+        {
+            "page": {"label": "Confirmação de e-mail"},
+            "state": state,
+            "message": message,
+        },
+        status=503 if state == "unavailable" else 200,
     )
     return _no_store(response)

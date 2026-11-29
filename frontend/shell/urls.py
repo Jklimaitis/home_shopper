@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import compare_views, review_views, store_views
-from .auth_views import login_view, logout_view
+from .auth_views import login_view, logout_view, register_view, resend_view, verify_view
 from .views import page
 
 app_name = "shell"
@@ -9,6 +9,10 @@ urlpatterns = [
     # Autenticação do BFF: o único lugar onde nasce/destrói a sessão.
     path("auth/login/", login_view, name="login"),
     path("auth/logout/", logout_view, name="logout"),
+    # Cadastro (db/031): a conta nasce pendente e só entra depois de confirmar.
+    path("auth/register/", register_view, name="register"),
+    path("auth/register/resend/", resend_view, name="resend_verification"),
+    path("auth/verify/<str:token>/", verify_view, name="verify_email"),
     path("", page, {"screen": "dashboard"}, name="dashboard"),
     path("products/", compare_views.search, name="products"),
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.

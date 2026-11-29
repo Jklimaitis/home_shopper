@@ -1,0 +1,46 @@
+{% load static %}<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Reenviar confirmação de e-mail.">
+  <title>Reenviar confirmação · home_shopper</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'design_system/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'design_system/design-system.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/shell.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/review.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/layout.css' %}">
+</head>
+<body>
+  <main id="main-content" class="container app-main stack">
+    <h1 class="t-heading-md">Reenviar confirmação</h1>
+    <p class="t-body-sm t-steel">
+      Informe o e-mail da conta. Se ela existir e ainda não estiver confirmada,
+      enviamos um link novo (o anterior deixa de valer).
+    </p>
+
+    <section class="card-price-comparison stack" aria-labelledby="resend-title">
+      <h2 class="t-heading-sm" id="resend-title">E-mail da conta</h2>
+
+      {% if error %}
+        <p class="t-body-sm review-warning-text" role="alert">{{ error }}</p>
+      {% endif %}
+
+      <form class="review-form stack" method="post" action="{% url 'shell:resend_verification' %}">
+        {% csrf_token %}
+        <label class="t-caption-bold" for="resend-email">E-mail</label>
+        <input class="text-input" id="resend-email" name="email" type="email"
+               value="{{ email }}" autocomplete="email" maxlength="254" required autofocus>
+        <button class="btn-primary" type="submit">Enviar link novo</button>
+      </form>
+
+      <p class="t-caption t-steel">
+        <a href="{% url 'shell:login' %}">Voltar para o login</a> ·
+        <a href="{% url 'shell:register' %}">Criar conta</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>

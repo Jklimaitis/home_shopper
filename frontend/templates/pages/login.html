@@ -46,6 +46,13 @@
       <p class="t-caption t-steel">
         A senha é verificada pela API e não é guardada por esta tela.
       </p>
+
+      <p class="t-caption t-steel">
+        {% if unverified %}
+          <a href="{% url 'shell:resend_verification' %}?email={{ email|urlencode }}">Reenviar confirmação</a> ·
+        {% endif %}
+        Ainda não tem conta? <a href="{% url 'shell:register' %}">Criar conta</a>.
+      </p>
     </section>
   </main>
 </body>

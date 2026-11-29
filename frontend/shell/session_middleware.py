@@ -28,7 +28,15 @@ __all__ = ["BffSessionMiddleware", "safe_next_path"]
 
 # Caminhos que não exigem sessão. `/static/` sai antes no WhiteNoise, mas a
 # lista explícita evita depender da ordem dos middlewares.
-_PUBLIC_PREFIXES = ("/static/", "/auth/login/", "/auth/logout/")
+_PUBLIC_PREFIXES = (
+    "/static/",
+    "/auth/login/",
+    "/auth/logout/",
+    # Cadastro e confirmação (db/031) acontecem antes de existir sessão. O
+    # prefixo de register cobre também `/auth/register/resend/`.
+    "/auth/register/",
+    "/auth/verify/",
+)
 
 
 def safe_next_path(value: str | None) -> str:

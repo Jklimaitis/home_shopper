@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Query, Depends, Request
+from fastapi import FastAPI, HTTPException, Query, Depends, Request, BackgroundTasks
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -13,7 +13,9 @@ from auth import (
     get_current_user_id, require_catalog_admin, PEPPER,
 )
 import json
+import hashlib
 import re
+import secrets
 import sys
 from pathlib import Path
 import psycopg2
@@ -32,6 +34,9 @@ if str(_ROOT) not in sys.path:
 from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
     apply_review_decision, consolidate_receipt, get_receipt_progress,
     header_blockers,
+)
+from services.mailer import (  # noqa: E402
+    send_account_exists_email, send_verification_email,
 )
 
 app = FastAPI()
@@ -1081,6 +1086,14 @@ def login(data: LoginRequest, request: Request):
             headers={"Retry-After": str(max(retry, 1))},
         )
 
+    # Conta correta mas e-mail não confirmado (db/031): não é credencial errada,
+    # então a tela precisa poder dizer o que falta em vez de "senha incorreta".
+    if status == "unverified":
+        raise HTTPException(
+            status_code=403,
+            detail="Confirme seu e-mail antes de entrar.",
+        )
+
     # Mesma mensagem para "Não existe" e "senha errada" para não revelar quais e-mails existem
     if status != "ok" or outcome is None or outcome.get("user_id") is None:
         raise HTTPException(status_code=401, detail="Email ou senha incorretos")
@@ -1094,6 +1107,174 @@ def login(data: LoginRequest, request: Request):
         "refresh_token": refresh_token,
         "token_type": "bearer",
     }
+
+
+# ─── Cadastro: criação de conta com confirmação de e-mail ────────────────────
+#
+# Três rotas, todas sem sessão: cadastrar, confirmar e reenviar confirmação.
+# O banco faz o trabalho pesado (`app.register_user` / `app.verify_email` /
+# `app.resend_verification`, db/031): hash dentro do banco, limite de cadastro
+# por origem, token de uso único guardado só por impressão digital.
+#
+# Enumeração de e-mail: `register_user` sabe se o endereço já tem conta (o
+# e-mail enviado muda), mas a resposta HTTP **não** sabe. Criado ou já
+# cadastrado respondem a mesma 202 -- quem tem a conta é avisado por e-mail, e
+# quem tentou não descobre nada pela tela.
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+NameField = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+EmailField = Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=254)]
+TokenField = Annotated[str, StringConstraints(strip_whitespace=True, min_length=20, max_length=200)]
+
+MIN_PASSWORD_LENGTH = 12
+
+
+class RegisterRequest(BaseModel):
+    name: NameField
+    email: EmailField
+    password: SecretStr
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailField
+
+
+class VerifyEmailRequest(BaseModel):
+    token: TokenField
+
+
+def _token_fingerprint(token: str) -> str:
+    """SHA-256 do token: é o que o banco guarda. O token em claro só vai no e-mail."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _password_is_acceptable(password: str) -> bool:
+    """Mesmo limite do `db/031`: mínimo de 12 caracteres e senha+pepper ≤ 72 bytes."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return False
+    return len((password + PEPPER).encode("utf-8")) <= 72
+
+
+@app.post("/register", status_code=202)
+def register(data: RegisterRequest, request: Request, background: BackgroundTasks):
+    email = data.email.strip().lower()
+    password = data.password.get_secret_value()
+
+    if not _EMAIL_PATTERN.match(email) or not _password_is_acceptable(password):
+        raise HTTPException(status_code=422, detail="Dados de cadastro invalidos")
+
+    token = secrets.token_urlsafe(32)
+    source = _login_source(request)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT status, user_id, retry_after_seconds"
+            "  FROM app.register_user(%s, %s, %s, %s, %s, %s)",
+            (email, data.name, password, PEPPER, _token_fingerprint(token), source),
+        )
+        outcome = cast(dict[str, Any] | None, cur.fetchone())
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    status = (outcome or {}).get("status")
+
+    if status == "throttled":
+        retry = int((outcome or {}).get("retry_after_seconds") or 1)
+        raise HTTPException(
+            status_code=429,
+            detail="Muitos cadastros desta origem. Tente novamente mais tarde.",
+            headers={"Retry-After": str(max(retry, 1))},
+        )
+    if status == "invalid":
+        raise HTTPException(status_code=422, detail="Dados de cadastro invalidos")
+
+    # O envio não bloqueia a resposta e não pode falhar a resposta (mailer não levanta).
+    if status == "created":
+        background.add_task(
+            send_verification_email, to_email=email, name=data.name, token=token
+        )
+    elif status == "email_taken":
+        background.add_task(
+            send_account_exists_email, to_email=email, name=data.name
+        )
+
+    return {"status": "pending_verification"}
+
+
+@app.post("/register/resend", status_code=202)
+def resend_verification(data: ResendVerificationRequest, request: Request, background: BackgroundTasks):
+    email = data.email.strip().lower()
+    if not _EMAIL_PATTERN.match(email):
+        raise HTTPException(status_code=422, detail="Dados de cadastro invalidos")
+
+    token = secrets.token_urlsafe(32)
+    source = _login_source(request)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT status, retry_after_seconds"
+            "  FROM app.resend_verification(%s, %s, %s)",
+            (email, _token_fingerprint(token), source),
+        )
+        outcome = cast(dict[str, Any] | None, cur.fetchone())
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    status = (outcome or {}).get("status")
+    if status == "throttled":
+        retry = int((outcome or {}).get("retry_after_seconds") or 1)
+        raise HTTPException(
+            status_code=429,
+            detail="Muitos reenvios desta origem. Tente novamente mais tarde.",
+            headers={"Retry-After": str(max(retry, 1))},
+        )
+    if status == "created":
+        background.add_task(
+            send_verification_email, to_email=email, name="", token=token
+        )
+
+    # unknown/already_verified/invalid respondem igual: a tela não vira oráculo.
+    return {"status": "pending_verification"}
+
+
+@app.post("/verify-email")
+def verify_email(data: VerifyEmailRequest):
+    token = data.token.strip()
+
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT status, user_id FROM app.verify_email(%s)",
+            (_token_fingerprint(token),),
+        )
+        outcome = cast(dict[str, Any] | None, cur.fetchone())
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    status = (outcome or {}).get("status")
+
+    if status in {"verified", "already"}:
+        # "already" não é erro: o link foi clicado duas vezes, a conta está
+        # confirmada do mesmo jeito.
+        return {"status": "verified"}
+    if status == "expired":
+        raise HTTPException(
+            status_code=410,
+            detail="Este link expirou. Peça um novo e-mail de confirmação.",
+        )
+    raise HTTPException(status_code=400, detail="Link de confirmacao invalido")
 
 
 # ─── Staging: a fila de revisão do titular ───────────────────────────────────

@@ -1,0 +1,65 @@
+{% load static %}<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Criar conta no home_shopper.">
+  <title>Criar conta · home_shopper</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{% static 'design_system/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'design_system/design-system.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/shell.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/review.css' %}">
+  <link rel="stylesheet" href="{% static 'frontend/layout.css' %}">
+</head>
+<body>
+  <main id="main-content" class="container app-main stack">
+    <h1 class="t-heading-md">Criar conta</h1>
+    <p class="t-body-sm t-steel">
+      A conta serve para guardar suas notas e comparações. Depois de criar,
+      enviamos um link para confirmar o e-mail — só depois disso o acesso é
+      liberado.
+    </p>
+
+    <section class="card-price-comparison stack" aria-labelledby="register-title">
+      <h2 class="t-heading-sm" id="register-title">Nome, e-mail e senha</h2>
+
+      {% if error %}
+        <p class="t-body-sm review-warning-text" role="alert">{{ error }}</p>
+      {% endif %}
+
+      <form class="review-form stack" method="post" action="{% url 'shell:register' %}">
+        {% csrf_token %}
+
+        <label class="t-caption-bold" for="register-name">Nome</label>
+        <input class="text-input" id="register-name" name="name" type="text"
+               value="{{ name }}" autocomplete="name" maxlength="120" required autofocus>
+
+        <label class="t-caption-bold" for="register-email">E-mail</label>
+        <input class="text-input" id="register-email" name="email" type="email"
+               value="{{ email }}" autocomplete="email" maxlength="254" required>
+
+        <label class="t-caption-bold" for="register-password">Senha</label>
+        <input class="text-input" id="register-password" name="password" type="password"
+               autocomplete="new-password" minlength="{{ password_min }}" required>
+        <p class="t-caption t-steel">
+          Pelo menos {{ password_min }} caracteres. A senha é guardada como hash —
+          nem esta tela nem a API a recuperam depois.
+        </p>
+
+        <label class="t-caption-bold" for="register-password-confirm">Repita a senha</label>
+        <input class="text-input" id="register-password-confirm" name="password_confirm"
+               type="password" autocomplete="new-password" minlength="{{ password_min }}" required>
+
+        <button class="btn-primary" type="submit">Criar conta</button>
+      </form>
+
+      <p class="t-caption t-steel">
+        Já tem conta? <a href="{% url 'shell:login' %}">Entrar</a>.
+        Não recebeu o link? <a href="{% url 'shell:resend_verification' %}">Reenviar confirmação</a>.
+      </p>
+    </section>
+  </main>
+</body>
+</html>
