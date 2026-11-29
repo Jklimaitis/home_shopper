@@ -31,6 +31,8 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(dotenv_path=_ROOT / ".env", override=False)
 
+from psycopg2.extras import RealDictCursor  # noqa: E402
+
 from scripts.ingest_receipt import connect_database  # noqa: E402
 from services.mailer import app_url  # noqa: E402
 
@@ -44,7 +46,7 @@ def _fingerprint(code: str) -> str:
 
 def _create(conn, *, email: str | None, note: str | None, days: int) -> int:
     code = secrets.token_urlsafe(24)
-    with conn.cursor() as cur:
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             "SELECT status, invite_id FROM app.create_registration_invite(%s, %s, %s, %s::interval)",
             (_fingerprint(code), email, note, f"{days} days"),
@@ -52,7 +54,7 @@ def _create(conn, *, email: str | None, note: str | None, days: int) -> int:
         row = cur.fetchone()
     conn.commit()
 
-    status = row["status"] if isinstance(row, dict) else row[0]
+    status = row["status"]
     if status != "created":
         print(f"[!] convite não criado: {status}")
         return 1
@@ -67,7 +69,7 @@ def _create(conn, *, email: str | None, note: str | None, days: int) -> int:
 
 
 def _list(conn) -> int:
-    with conn.cursor() as cur:
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             "SELECT id, coalesce(email, '(qualquer)') AS email, note,"
             "       created_at, expires_at,"
@@ -89,11 +91,11 @@ def _list(conn) -> int:
 
 
 def _revoke(conn, code: str) -> int:
-    with conn.cursor() as cur:
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute("SELECT status FROM app.revoke_registration_invite(%s)", (_fingerprint(code),))
         row = cur.fetchone()
     conn.commit()
-    status = row["status"] if isinstance(row, dict) else row[0]
+    status = row["status"]
     print(f"[{'+' if status == 'revoked' else '!'}] {status}")
     return 0 if status == "revoked" else 1
 
