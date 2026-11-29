@@ -106,6 +106,24 @@ erDiagram
         timestamptz created_at
     }
 
+    product_family {
+        uuid      id PK
+        uuid      category_id FK
+        text      label UK "unique per category, case-insensitive"
+        timestamptz created_at
+        uuid      created_by FK "NULL when administrative"
+    }
+
+    product_family_attribute {
+        uuid      id PK
+        uuid      family_id FK
+        uuid      category_id FK
+        text      attribute "declared by the category"
+        text      value_text "XOR with value_boolean"
+        boolean   value_boolean "XOR with value_text"
+        timestamptz created_at
+    }
+
     category_attributes {
         uuid      id PK
         uuid      category_id FK
@@ -288,6 +306,10 @@ erDiagram
     categories ||--o{ categories : "contains"
     categories ||--o{ products : "classifies"
     categories ||--o{ category_attributes : "declares"
+
+    products }o--o| product_family : "alternative of (alternatives layer, not identity)"
+    product_family ||--o{ product_family_attribute : "is defined by"
+    categories ||--o{ product_family : "scopes"
 
     products ||--o{ presentations : "sold as"
     products ||--o{ product_attributes : "has values"
