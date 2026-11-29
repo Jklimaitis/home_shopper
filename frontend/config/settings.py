@@ -82,6 +82,13 @@ if os.environ.get("HOME_SHOPPER_SECURE_PROXY_SSL", "0") != "0":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 CSRF_TRUSTED_ORIGINS = _csv_env("HOME_SHOPPER_CSRF_TRUSTED_ORIGINS", "")
 
+# Prefixo de montagem no hub público (Opção A — paths). Vazio = servido na raiz
+# (LAN/preview, comportamento atual). No hub: HOME_SHOPPER_SCRIPT_NAME=/home-shopper.
+# O Caddy encaminha /home-shopper/* SEM remover o prefixo; o Django o remove via
+# FORCE_SCRIPT_NAME e o {% url %} passa a gerar links já com o prefixo.
+SCRIPT_NAME = os.environ.get("HOME_SHOPPER_SCRIPT_NAME", "").strip()
+FORCE_SCRIPT_NAME = SCRIPT_NAME or None
+
 # ── Fronteira do BFF (Tela 2) ────────────────────────────────────────────────
 # O navegador nunca chama a API: estas configurações só existem no processo do
 # servidor. O token Bearer é lido do ambiente do servidor e não é assinado,
