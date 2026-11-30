@@ -255,7 +255,17 @@ def apply(alvo: str | None) -> int:
                                 (familia_id, membro["id"], familia_id),
                             )
                             vinculados += cur.rowcount
-        print(f"famílias criadas: {criadas} | produtos vinculados: {vinculados}")
+        # Família que ficou com menos de 2 membros (fusão de produtos, por
+        # exemplo) não é família: sai, e o membro volta a ficar sem grupo.
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM product_family pf "
+                    " WHERE (SELECT count(*) FROM products p WHERE p.family_id = pf.id) < 2"
+                )
+                removidas = cur.rowcount
+        print(f"famílias criadas: {criadas} | produtos vinculados: {vinculados} | "
+              f"famílias de 1 membro removidas: {removidas}")
         return 0
     finally:
         conn.close()
