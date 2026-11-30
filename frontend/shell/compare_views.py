@@ -365,11 +365,37 @@ def _load_with_urls(product_id, params, preset_urls, path):
             }
             for store in stores
         ]
+    context["alternatives"] = _alternatives_block(payload.get("product") or {}, params)
     context["window_days"] = params.window_days
     context["as_of_value"] = params.as_of or ""
     context["form_action"] = path
     context["all_stores_url"] = f"{path}?{urlencode([('window_days', str(params.window_days))])}"
     return context, None
+
+
+def _alternatives_block(product: dict, params) -> dict | None:
+    """Bloco das alternativas da família do produto, quando ele tem família.
+
+    Leitura auxiliar: falhar aqui NÃO derruba a comparação da marca — o bloco
+    vira texto de erro e o resto da página continua. Produto sem família não
+    ganha bloco nenhum (nulo é "não tem", não "não sei").
+    """
+    family_id = (product.get("family_id") or "").strip()
+    if not family_id:
+        return None
+    try:
+        payload = api_client.fetch_family_alternatives(
+            family_id, window_days=params.window_days, as_of=params.as_of
+        )
+    except api_client.ApiError as exc:
+        return {
+            "kind": "error",
+            "message": (
+                "As alternativas desta família não puderam ser lidas "
+                f"({type(exc).__name__}). A comparação da marca acima continua válida."
+            ),
+        }
+    return comparison.build_alternatives(payload)
 
 
 def _stream(request, product_id, params, preset_urls):

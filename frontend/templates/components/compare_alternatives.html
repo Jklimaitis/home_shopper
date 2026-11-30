@@ -1,0 +1,61 @@
+{% comment %}
+  Bloco das ALTERNATIVAS DE COMPRA — irmão da comparação da marca, nunca junto.
+
+  A família agrupa marcas equivalentes em tipo/gordura/variante: é outra
+  pergunta ("qual marca do mesmo tipo está mais barata"), não "o mesmo produto
+  em outra loja". O texto da tela diz isso, e nenhum número é somado entre os
+  dois blocos.
+{% endcomment %}
+{% if alternatives %}
+<section class="card-price-comparison stack compare-alternatives" aria-labelledby="alternatives-title">
+  <div class="row row--between">
+    <div class="stack tw:gap-xs">
+      <h2 class="t-heading-md card__title" id="alternatives-title">Alternativas equivalentes</h2>
+      <p class="t-body-sm t-steel">
+        {{ alternatives.label }}{% if alternatives.axes_text %} · {{ alternatives.axes_text }}{% endif %}
+      </p>
+    </div>
+    {% if alternatives.kind == "results" %}
+      <span class="badge {{ alternatives.status_class }} compare-badge">{{ alternatives.status_text }}</span>
+    {% endif %}
+  </div>
+
+  {% if alternatives.kind == "error" %}
+    <p class="t-body-sm review-warning-text" role="status">{{ alternatives.message }}</p>
+  {% else %}
+    <p class="t-body-sm t-steel">{{ alternatives.message }}</p>
+    <p class="t-body-sm t-steel">
+      Outra marca do mesmo tipo <span class="t-body-sm-bold">não é o mesmo produto</span>:
+      marca é identidade. Aqui a comparação é entre alternativas de compra, com preço por unidade-base.
+    </p>
+
+    <div class="compare-alternatives__lines">
+      {% for row in alternatives.rows %}
+        <article class="compare-alternatives__row{% if row.best %} is-best{% endif %}{% if row.incoherent %} is-incoherent{% endif %}">
+          <div class="compare-alternatives__identity">
+            <p class="t-body-sm-bold">{{ row.brand_text }}</p>
+            <p class="t-body-sm t-steel">{{ row.name }}</p>
+          </div>
+          <div class="compare-alternatives__price">
+            {% if row.price_text %}
+              <p class="t-body-md">{{ row.price_text }}</p>
+            {% else %}
+              <p class="t-body-sm t-steel">{{ row.price_note }}</p>
+            {% endif %}
+            <p class="t-body-sm t-steel">{{ row.stores_text }}{% if row.observed %} · {{ row.observed }}{% endif %}</p>
+          </div>
+          <div class="compare-alternatives__flag">
+            {% if row.incoherent %}
+              <span class="badge badge--attention compare-badge">fora da comparação</span>
+            {% elif row.best %}
+              <span class="badge badge--price-drop compare-badge">mais barata</span>
+            {% endif %}
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+
+    {% if alternatives.status_note %}<p class="t-body-sm t-steel">{{ alternatives.status_note }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}

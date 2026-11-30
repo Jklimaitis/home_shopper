@@ -945,8 +945,19 @@ class ProductPriceComparison(BaseModel):
     best_store_ids: list[str]           # empate => todos os ids no menor preço
 
 
+class ProductWithFamily(Product):
+    """Produto com a família de alternativas, quando existe.
+
+    Só a rota de preços do produto usa este modelo: é a leitura que a Tela 2 já
+    faz, e é dela que sai o link para o bloco "alternativas". Fica nulo quando o
+    produto não pertence a família nenhuma -- nulo é "não tem", não "não sei".
+    """
+
+    family_id: str | None = None
+
+
 class ProductPrices(BaseModel):
-    product: Product
+    product: ProductWithFamily
     scope: ProductPriceScope
     comparison: ProductPriceComparison
     stores: list[ProductPriceStore]
@@ -1026,7 +1037,7 @@ def get_product_prices(
     try:
         try:
             cur.execute(
-                "SELECT id, name, brand, base_unit FROM products WHERE id = %s",
+                "SELECT id, name, brand, base_unit, family_id FROM products WHERE id = %s",
                 (product_id,),
             )
             product = cast(dict[str, Any] | None, cur.fetchone())
@@ -1036,7 +1047,11 @@ def get_product_prices(
             raise HTTPException(status_code=404, detail="Produto não encontrado")
         # psycopg2 devolve UUID; o modelo publica string (o mesmo formato do
         # resto da API). Sem esta normalização o response_model recusa a linha.
-        product = {**product, "id": str(product["id"])}
+        product = {
+            **product,
+            "id": str(product["id"]),
+            "family_id": str(product["family_id"]) if product.get("family_id") else None,
+        }
         product_id = product["id"]
 
         if as_of is None:
@@ -1144,6 +1159,244 @@ def get_product_prices(
         "comparison": comparison,
         "stores": rows,
     }
+
+# ── Alternativas de compra (família) ────────────────────────────────────────
+# A comparação por PRODUTO responde "esta marca, entre lojas". A família
+# responde outra pergunta: "quais marcas equivalentes estão mais baratas?".
+# Ela não substitui a primeira nem a mistura -- a tela mostra os dois blocos
+# separados, e a alternativa nunca é chamada de "o mesmo produto" (a spec de
+# equivalência, R2/R5, mantém marca como identidade).
+
+
+class FamilyAxis(BaseModel):
+    attribute: str
+    value_text: str | None = None
+    value_boolean: bool | None = None
+
+
+class FamilyInfo(BaseModel):
+    id: str
+    label: str
+    category: str | None = None
+    axes: list[FamilyAxis]
+    member_count: int
+
+
+class FamilyMember(BaseModel):
+    product_id: str
+    name: str
+    brand: str | None = None
+    # `incoherent`: os atributos atuais não batem com o snapshot da família
+    # (`v_family_incoherent_members`). O membro aparece marcado e NÃO entra na
+    # disputa -- comparar preço de quem não é mais equivalente seria inventar.
+    incoherent: bool = False
+    fresh_store_count: int = 0
+    lowest_price: float | None = None
+    best_store_ids: list[str] = []
+    stores: list[ProductPriceStore] = []
+
+
+class FamilyComparison(BaseModel):
+    status: Literal["ALTERNATIVES", "SINGLE_MEMBER", "NO_FRESH_STORE", "MIXED_UNITS"]
+    base_unit: Literal["UN", "G", "ML"] | None = None
+    fresh_member_count: int
+    lowest_member_price: float | None = None
+    best_member_ids: list[str] = []
+
+
+class FamilyAlternatives(BaseModel):
+    family: FamilyInfo
+    scope: ProductPriceScope
+    comparison: FamilyComparison
+    members: list[FamilyMember]
+
+
+def _member_price_rows(
+    cur, user_id: str, product_id: str, window_days: int, as_of: date | None,
+    requested: list[str],
+) -> tuple[list[dict[str, Any]], str]:
+    """Linhas de preço de UM membro, com o mesmo recorte e as mesmas regras da
+    comparação por produto (janela que termina na última observação, unidade
+    mista sem preço, `P07` preservada no nível da família)."""
+    if requested:
+        cur.execute("SELECT id, name FROM stores WHERE id = ANY(%s::uuid[])", (requested,))
+        names = {str(row["id"]): row["name"]
+                 for row in cast(list[dict[str, Any]], cur.fetchall())}
+        cut = [{"store_id": store_id, "store_name": names.get(store_id, "")}
+               for store_id in requested if store_id in names]
+        store_mode = "EXPLICIT"
+    else:
+        cur.execute(
+            "SELECT s.id, s.name FROM stores s "
+            " WHERE EXISTS (SELECT 1 FROM price_refs pr "
+            "                WHERE pr.user_id = %s AND pr.product_id = %s "
+            "                  AND pr.store_id = s.id) "
+            " ORDER BY s.name",
+            (user_id, product_id),
+        )
+        cut = [{"store_id": str(row["id"]), "store_name": row["name"]}
+               for row in cast(list[dict[str, Any]], cur.fetchall())]
+        store_mode = "ALL_WITH_OBSERVATIONS"
+
+    cur.execute(
+        "SELECT w.store_id, w.base_unit, w.unit_count, w.ref_date, w.base_price, "
+        "       w.price_change_pct, w.samples, w.price_min, w.price_max, w.coverage "
+        "  FROM price_window(%s::uuid, %s::integer, %s::date) AS w "
+        " WHERE w.product_id = %s::uuid",
+        (user_id, window_days, as_of, product_id),
+    )
+    window_rows = {str(row["store_id"]): row
+                   for row in cast(list[dict[str, Any]], cur.fetchall())}
+    return [_product_price_row(entry, window_rows.get(entry["store_id"])) for entry in cut], store_mode
+
+
+@app.get("/families/{family_id}/alternatives", response_model=FamilyAlternatives)
+def get_family_alternatives(
+    family_id: str,
+    user_id: str = Depends(get_current_user_id),
+    window_days: int = Query(PRICE_WINDOW_DEFAULT_DAYS, ge=1, le=PRICE_WINDOW_MAX_DAYS),
+    as_of: date | None = Query(None),
+    store_ids: list[str] | None = Query(None),
+):
+    """Alternativas de compra de uma família, com preço por membro.
+
+    Estado (`comparison.status`), sem nunca inventar número:
+      * `ALTERNATIVES` -- 2+ membros com preço fresco na MESMA unidade-base;
+        `lowest_member_price` e `best_member_ids` (empate => todos);
+      * `SINGLE_MEMBER` -- só um membro com preço fresco: é observação;
+      * `NO_FRESH_STORE` -- nenhum membro com preço na janela;
+      * `MIXED_UNITS` -- membros em unidades diferentes: nenhuma média.
+
+    Membro incoerente com o snapshot da família aparece na resposta, marcado, e
+    fica fora da disputa.
+    """
+    requested: list[str] = []
+    for raw_id in store_ids or []:
+        try:
+            canonical = str(uuid.UUID(raw_id))
+        except (AttributeError, TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="store_ids deve conter UUIDs válidos")
+        if canonical not in requested:
+            requested.append(canonical)
+
+    conn = get_connection(user_id)
+    cur = conn.cursor()
+    try:
+        try:
+            cur.execute(
+                "SELECT pf.id, pf.label, c.name AS category "
+                "  FROM product_family pf LEFT JOIN categories c ON c.id = pf.category_id "
+                " WHERE pf.id = %s",
+                (family_id,),
+            )
+            familia = cast(dict[str, Any] | None, cur.fetchone())
+        except psycopg2.errors.InvalidTextRepresentation:
+            raise HTTPException(status_code=404, detail="Família não encontrada")
+        if familia is None:
+            raise HTTPException(status_code=404, detail="Família não encontrada")
+        family_id = str(familia["id"])
+
+        cur.execute(
+            "SELECT attribute, value_text, value_boolean "
+            "  FROM product_family_attribute WHERE family_id = %s ORDER BY attribute",
+            (family_id,),
+        )
+        axes = [
+            {"attribute": row["attribute"], "value_text": row["value_text"],
+             "value_boolean": row["value_boolean"]}
+            for row in cast(list[dict[str, Any]], cur.fetchall())
+        ]
+
+        cur.execute(
+            "SELECT id, name, brand FROM products "
+            " WHERE family_id = %s AND merged_into IS NULL "
+            " ORDER BY brand NULLS LAST, name",
+            (family_id,),
+        )
+        membros = cast(list[dict[str, Any]], cur.fetchall())
+        if not membros:
+            raise HTTPException(status_code=404, detail="Família sem membros ativos")
+
+        cur.execute(
+            "SELECT DISTINCT product_id::text FROM v_family_incoherent_members "
+            " WHERE family_id = %s",
+            (family_id,),
+        )
+        incoerentes = {row["product_id"] for row in cast(list[dict[str, Any]], cur.fetchall())}
+
+        saida: list[dict[str, Any]] = []
+        store_mode = "ALL_WITH_OBSERVATIONS"
+        recorte: list[str] = []
+        for membro in membros:
+            pid = str(membro["id"])
+            rows, modo = _member_price_rows(cur, user_id, pid, window_days, as_of, requested)
+            store_mode = modo
+            if not recorte:
+                recorte = [row["store_id"] for row in rows]
+            frescos = [row for row in rows if row["fresh"]]
+            preco = None
+            melhores: list[str] = []
+            if len({row["base_unit"] for row in frescos}) == 1 and frescos:
+                precos = [row["price"] for row in frescos if row["price"] is not None]
+                if precos:
+                    preco = float(min(precos))
+                    melhores = [row["store_id"] for row in frescos if row["price"] == preco]
+            saida.append({
+                "product_id": pid,
+                "name": membro["name"],
+                "brand": membro["brand"],
+                "incoherent": pid in incoerentes,
+                "fresh_store_count": len(frescos),
+                "lowest_price": preco,
+                "best_store_ids": melhores,
+                "stores": rows,
+            })
+    finally:
+        cur.close()
+        conn.close()
+
+    elegiveis = [m for m in saida if not m["incoherent"] and m["lowest_price"] is not None]
+    unidades = {row["base_unit"] for m in elegiveis for row in m["stores"]
+                if row["fresh"] and row["base_unit"]}
+    comparison: dict[str, Any] = {
+        "status": "NO_FRESH_STORE", "base_unit": None,
+        "fresh_member_count": len(elegiveis), "lowest_member_price": None,
+        "best_member_ids": [],
+    }
+    if len(elegiveis) == 1:
+        comparison.update(status="SINGLE_MEMBER", base_unit=next(iter(unidades), None))
+    elif len(elegiveis) > 1:
+        if len(unidades) > 1:
+            comparison.update(status="MIXED_UNITS")
+        else:
+            menor = min(m["lowest_price"] for m in elegiveis)
+            comparison.update(
+                status="ALTERNATIVES",
+                base_unit=next(iter(unidades), None),
+                lowest_member_price=float(menor),
+                best_member_ids=[m["product_id"] for m in elegiveis
+                                 if m["lowest_price"] == menor],
+            )
+
+    return {
+        "family": {
+            "id": family_id,
+            "label": familia["label"],
+            "category": familia["category"],
+            "axes": axes,
+            "member_count": len(saida),
+        },
+        "scope": {
+            "window_days": window_days,
+            "freshness_days": window_days,
+            "as_of": as_of,
+            "store_mode": store_mode,
+            "store_ids": recorte,
+        },
+        "comparison": comparison,
+        "members": saida,
+    }
+
 
 class LoginRequest(BaseModel):
     email: str

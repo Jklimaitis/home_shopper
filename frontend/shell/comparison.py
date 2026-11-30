@@ -327,3 +327,106 @@ def build(
         "brutos_comparados": len(brutos),
         "stability_band": f"±{percent(STABILITY_BAND_PCT).replace('+', '')}",
     }
+
+
+# ── Alternativas de compra (família) ────────────────────────────────────────
+AXIS_LABELS = {
+    "product_type": "tipo",
+    "fat_content": "gordura",
+    "variant": "variante",
+    "lactose_free": "sem lactose",
+}
+
+ALTERNATIVES_STATUS = {
+    "ALTERNATIVES": (
+        "alternativas comparáveis",
+        "badge--price-drop",
+        "Há duas ou mais marcas com preço na mesma unidade-base. A mais barata está "
+        "destacada — é outra marca do mesmo tipo, não o mesmo produto.",
+    ),
+    "SINGLE_MEMBER": (
+        "observação de uma marca",
+        "badge--price-stable",
+        "Só uma marca tem preço nesta janela: é observação, não comparação entre marcas.",
+    ),
+    "NO_FRESH_STORE": (
+        "sem preço na janela",
+        "badge--price-stable",
+        "Nenhuma marca desta família tem preço observado na janela.",
+    ),
+    "MIXED_UNITS": (
+        "unidades diferentes",
+        "badge--attention",
+        "As marcas têm preços em unidades diferentes (G × ML): não há média nem "
+        "“mais barata” entre elas.",
+    ),
+}
+
+
+def _axes_text(axes: list[dict]) -> str:
+    partes = []
+    for eixo in axes or []:
+        nome = AXIS_LABELS.get(eixo.get("attribute"), eixo.get("attribute") or "")
+        if eixo.get("value_boolean") is not None:
+            valor = "sim" if eixo["value_boolean"] else "não"
+        else:
+            valor = eixo.get("value_text") or ""
+        if nome and valor:
+            partes.append(f"{nome} {valor}")
+    return " · ".join(partes)
+
+
+def _member_stores_text(stores: list[dict]) -> str:
+    frescas = [s for s in stores if s.get("fresh")]
+    if not frescas:
+        return "sem observação na janela"
+    if len(frescas) == 1:
+        return "1 loja"
+    return f"{len(frescas)} lojas"
+
+
+def build_alternatives(payload: dict) -> dict:
+    """Bloco "Alternativas equivalentes" — separado do bloco da marca.
+
+    Nada é somado entre os dois: cada família fala por si, com a unidade-base
+    na frente de todo preço e a data da observação. Membro incoerente aparece
+    marcado e não pode ser o mais barato.
+    """
+    family = payload.get("family") or {}
+    comparison = payload.get("comparison") or {}
+    status = (comparison.get("status") or "").upper()
+    base = (comparison.get("base_unit") or "").upper()
+    titulo, badge_class, mensagem = ALTERNATIVES_STATUS.get(
+        status, ("sem leitura", "badge--attention", "A resposta não trouxe estado conhecido.")
+    )
+    best_ids = {str(pid) for pid in comparison.get("best_member_ids") or []}
+
+    linhas = []
+    for membro in payload.get("members") or []:
+        preco = None
+        if membro.get("lowest_price") is not None and base:
+            preco = money(membro["lowest_price"], base)
+        datas = [s.get("observed_at") for s in membro.get("stores") or []
+                 if s.get("fresh") and s.get("observed_at")]
+        linhas.append({
+            "product_id": str(membro.get("product_id") or ""),
+            "name": membro.get("name") or "",
+            "brand_text": (membro.get("brand") or "").strip() or "marca não registrada",
+            "price_text": preco["full"] if preco else "",
+            "price_note": "" if preco else "sem preço na janela",
+            "stores_text": _member_stores_text(membro.get("stores") or []),
+            "observed": br_date(max(datas)) if datas else "",
+            "best": str(membro.get("product_id") or "") in best_ids,
+            "incoherent": bool(membro.get("incoherent")),
+        })
+
+    return {
+        "kind": "results",
+        "label": family.get("label") or "Família",
+        "axes_text": _axes_text(family.get("axes") or []),
+        "status_text": titulo,
+        "status_class": badge_class,
+        "message": mensagem,
+        "rows": linhas,
+        "row_count": len(linhas),
+    }

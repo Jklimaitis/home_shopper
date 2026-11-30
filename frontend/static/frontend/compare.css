@@ -36,3 +36,41 @@
    Navegador sem :has() mantém o esqueleto visível acima do resultado. */
 .compare-body:has(.compare-result) .compare-loading,
 .compare-body:has(.compare-error) .compare-loading { display: none; }
+
+
+/* ---- alternativas de compra (família) --------------------------------- */
+.compare-alternatives__lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.compare-alternatives__row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border: var(--space-xxs) solid var(--color-hairline-soft);
+  border-radius: var(--radius-md);
+}
+
+.compare-alternatives__row.is-best {
+  border-color: var(--color-success);
+}
+
+.compare-alternatives__row.is-incoherent {
+  border-color: var(--color-attention);
+}
+
+.compare-alternatives__identity,
+.compare-alternatives__price {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .compare-alternatives__row {
+    grid-template-columns: 2fr 1fr auto;
+    align-items: center;
+  }
+}

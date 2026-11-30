@@ -37,6 +37,7 @@ __all__ = [
     "consolidate_receipt",
     "decide_line",
     "fetch_consolidation_preview",
+    "fetch_family_alternatives",
     "fetch_coverage",
     "fetch_market_summary",
     "fetch_monthly_spend",
@@ -406,6 +407,23 @@ def fetch_coverage() -> dict:
     payload = _get("/coverage")
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /coverage")
+    return payload
+
+
+def fetch_family_alternatives(family_id: str, *, window_days: int,
+                              as_of: str | None = None) -> dict:
+    """`GET /families/{id}/alternatives` — alternativas de compra da família.
+
+    Responde outra pergunta que a comparação por produto: "quais marcas
+    equivalentes estão mais baratas". A família NÃO é o mesmo produto (a spec de
+    equivalência mantém marca como identidade) e a tela diz isso.
+    """
+    params: dict[str, object] = {"window_days": window_days}
+    if as_of:
+        params["as_of"] = as_of
+    payload = _get(f"/families/{family_id}/alternatives", params)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada de /families/{id}/alternatives")
     return payload
 
 

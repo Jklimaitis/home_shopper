@@ -36,6 +36,8 @@
   <p class="t-body-sm t-steel">Faixa de estabilidade: variação de até {{ stability_band }} (inclusive) contra a observação anterior conta como estável; acima disso a linha diz queda ou alta. O percentual exato aparece ao lado do rótulo.</p>
 </section>
 
+{% include 'components/compare_alternatives.html' %}
+
 {% include 'components/store_filter.html' %}
 
 <section class="stack tw:gap-xs" aria-labelledby="legend-title">
