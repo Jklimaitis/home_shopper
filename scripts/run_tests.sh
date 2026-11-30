@@ -148,6 +148,9 @@ log "ok seeds/2026-10-05-categories-and-attributes.sql"
 "${PSQL[@]}" -d "$DB_NAME" -f seeds/2026-11-29-laticinios-product-type.sql >/dev/null \
     || erro "seed do eixo product_type (Laticinios) falhou"
 log "ok seeds/2026-11-29-laticinios-product-type.sql"
+"${PSQL[@]}" -d "$DB_NAME" -f seeds/2026-11-30-laticinios-variant.sql >/dev/null \
+    || erro "seed do eixo variant (Laticinios) falhou"
+log "ok seeds/2026-11-30-laticinios-variant.sql"
 
 # Reaplicacao: as migracoes estruturais desta cadeia tem de ser no-op na
 # segunda passada -- `db/025` (sessao do BFF) e `db/030` (soft-delete de fusao).
@@ -180,6 +183,7 @@ for db in "${DISPOSABLE_DBS[@]}"; do
     done
     "${PSQL[@]}" -d "$db" -f seeds/2026-10-05-categories-and-attributes.sql >/dev/null
     "${PSQL[@]}" -d "$db" -f seeds/2026-11-29-laticinios-product-type.sql >/dev/null
+    "${PSQL[@]}" -d "$db" -f seeds/2026-11-30-laticinios-variant.sql >/dev/null
     log "ok $db"
 done
 
