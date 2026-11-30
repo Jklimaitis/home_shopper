@@ -235,6 +235,29 @@ class ReviewLineSearchTests(SimpleTestCase):
         content = response.content.decode()
         self.assertNotIn('class="review-search" open', content)
 
+    def test_the_search_form_targets_the_detail_page_even_when_rendered_at_the_post_url(self):
+        """Regressão: a página de decisão é renderizada na URL do POST.
+
+        Com `action=""` a busca virava GET em `.../lines/<id>/decide/` e a rota
+        de escrita respondia 405. O formulário tem de apontar sempre para o
+        detalhe da nota.
+        """
+        linhas = lines_payload([line()])
+        with mock.patch.object(api_client, "list_staging_receipts", return_value=[queue_item()]), \
+             mock.patch.object(api_client, "decide_line", return_value=linhas), \
+             mock.patch.object(api_client, "fetch_receipt_lines", return_value=linhas), \
+             mock.patch.object(api_client, "fetch_consolidation_preview", return_value=preview()):
+            response = self.client.post(
+                reverse("shell:review_decide", args=[RECEIPT, LINE_PENDING]),
+                {"decision": "SKIPPED"},
+            )
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        detalhe = reverse("shell:review_detail", args=[RECEIPT])
+        self.assertIn(f'action="{detalhe}#linha-{LINE_PENDING}"', content)
+        # O formulário de busca não pode ter a rota de escrita como destino.
+        self.assertNotIn(f'action="{reverse("shell:review_decide", args=[RECEIPT, LINE_PENDING])}#linha', content)
+
     def test_no_api_address_token_or_script_reaches_the_browser(self):
         response = self.detail(query=f"?buscar={LINE_PENDING}&q=leite", options=[option()])
         content = response.content.decode()

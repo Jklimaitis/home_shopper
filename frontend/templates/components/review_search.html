@@ -13,7 +13,14 @@
     O catálogo é compartilhado entre os titulares. Vincular aqui não cria nem altera
     produto, apresentação ou sinônimo — só registra a sua decisão nesta linha.
   </p>
-  <form class="review-search__form" method="get" action=""
+  {% comment %}
+    `action` EXPLÍCITO, nunca "": esta página também é renderizada na URL do POST
+    de decisão (`.../lines/<id>/decide/`), e um `action=""` mandaria a busca como
+    GET para a rota de escrita -- HTTP 405. O `{% url %}` respeita o prefixo do
+    hub (FORCE_SCRIPT_NAME).
+  {% endcomment %}
+  <form class="review-search__form" method="get"
+        action="{% url 'shell:review_detail' receipt_id %}#linha-{{ line.id }}"
         aria-label="Buscar produto no catálogo para a linha {{ line.line_no }}">
     <input type="hidden" name="buscar" value="{{ line.id }}">
     <label class="t-body-sm" for="search-{{ line.id }}">Nome do produto</label>
