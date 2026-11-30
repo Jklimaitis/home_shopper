@@ -181,6 +181,21 @@ WHERE p.category_id IS DISTINCT FROM pf.category_id
 -- produto do catálogo compartilhado e o motivo da inconformidade.
 
 -- -----------------------------------------------------------------------------
+-- 4. Privilégios da aplicação
+-- -----------------------------------------------------------------------------
+-- Sem isto a rota `/families/{id}/alternatives` devolve **500** no fio:
+-- `psycopg2.errors.InsufficientPrivilege: permission denied for table
+-- product_family`. O papel da API lê a família e a inconformidade; escrita
+-- continua fora dele (curadoria é script administrativo).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hs_app') THEN
+        GRANT SELECT ON product_family, product_family_attribute TO hs_app;
+        GRANT SELECT ON v_family_incoherent_members TO hs_app;
+    END IF;
+END $$;
+
+-- -----------------------------------------------------------------------------
 -- Self-check
 -- -----------------------------------------------------------------------------
 DO $$
