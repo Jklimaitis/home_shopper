@@ -251,12 +251,16 @@ class ReviewLineSearchTests(SimpleTestCase):
                 reverse("shell:review_decide", args=[RECEIPT, LINE_PENDING]),
                 {"decision": "SKIPPED"},
             )
-        self.assertEqual(response.status_code, 200)
-        content = response.content.decode()
+        # PRG: a decisão responde 303 para a página da nota, na linha decidida —
+        # a página nunca mais é renderizada na URL da rota de escrita.
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response["Location"].endswith(f"#linha-{LINE_PENDING}"))
+        with mock.patch.object(api_client, "list_staging_receipts", return_value=[queue_item()]), \
+             mock.patch.object(api_client, "fetch_receipt_lines", return_value=linhas), \
+             mock.patch.object(api_client, "fetch_consolidation_preview", return_value=preview()):
+            pagina = self.client.get(response["Location"].split("#")[0])
         detalhe = reverse("shell:review_detail", args=[RECEIPT])
-        self.assertIn(f'action="{detalhe}#linha-{LINE_PENDING}"', content)
-        # O formulário de busca não pode ter a rota de escrita como destino.
-        self.assertNotIn(f'action="{reverse("shell:review_decide", args=[RECEIPT, LINE_PENDING])}#linha', content)
+        self.assertIn(f'action="{detalhe}#linha-{LINE_PENDING}"', pagina.content.decode())
 
     def test_no_api_address_token_or_script_reaches_the_browser(self):
         response = self.detail(query=f"?buscar={LINE_PENDING}&q=leite", options=[option()])

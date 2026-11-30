@@ -435,7 +435,18 @@ class ReviewDecideTests(SimpleTestCase):
                 response = self.client.post(decide_url(), data)
         return response, sent
 
-    def test_confirm_sends_the_selected_candidate_and_renders_the_api_response(self):
+    def _following(self, response, payload):
+        """GET do destino do redirect (POST -> redirect -> GET).
+
+        O destino é a própria página de detalhe com `?ok=<decisão>` e a âncora
+        da linha; aqui a leitura devolve o estado atualizado.
+        """
+        with mock.patch.object(api_client, "list_staging_receipts", return_value=[queue_item()]), \
+             mock.patch.object(api_client, "fetch_receipt_lines", return_value=payload), \
+             mock.patch.object(api_client, "fetch_consolidation_preview", return_value=preview()):
+            return self.client.get(response["Location"].split("#")[0])
+
+    def test_confirm_sends_the_selected_candidate_and_redirects_to_the_line(self):
         # Se o detalhe fosse relido, o contador viria do GET — aqui o GET
         # estoura de propósito: o estado tem de vir do corpo do PATCH.
         updated = lines_payload(
@@ -444,20 +455,23 @@ class ReviewDecideTests(SimpleTestCase):
             progress={"total": 1, "resolved": 1, "pending": 0, "skipped": 0,
                       "discarded": 0, "consolidated": None},
         )
-        with mock.patch.object(
-            api_client, "fetch_receipt_lines", side_effect=AssertionError("não deveria reler as linhas")
-        ):
-            response, sent = self._post(
-                {"decision": "CONFIRMED", "candidate": f"{PRODUCT}|{PRESENTATION}"},
-                decision={"return_value": updated},
-            )
-        self.assertEqual(response.status_code, 200)
+        response, sent = self._post(
+            {"decision": "CONFIRMED", "candidate": f"{PRODUCT}|{PRESENTATION}"},
+            decision={"return_value": updated},
+        )
         sent.assert_called_once_with(
             RECEIPT, LINE_PENDING,
             {"decision": "CONFIRMED", "product_id": PRODUCT, "presentation_id": PRESENTATION},
         )
-        self.assertContains(response, "Decisão gravada")
-        self.assertContains(response, "0 linhas devendo decisão")
+        # PRG: 303 para a página da nota, na linha decidida, com o aviso na query.
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(
+            response["Location"],
+            f"{reverse('shell:review_detail', args=[RECEIPT])}?ok=CONFIRMED#linha-{LINE_PENDING}",
+        )
+        seguida = self._following(response, updated)
+        self.assertContains(seguida, "Decisão gravada")
+        self.assertContains(seguida, "0 linhas devendo decisão")
 
     def test_skip_persists_and_the_line_still_owes_a_decision(self):
         # D1: pular grava SKIPPED, reviewed continua FALSE, a linha continua em
@@ -470,11 +484,14 @@ class ReviewDecideTests(SimpleTestCase):
         )
         response, sent = self._post({"decision": "SKIPPED"}, decision={"return_value": updated})
         sent.assert_called_once_with(RECEIPT, LINE_PENDING, {"decision": "SKIPPED"})
-        self.assertContains(response, "1 linha devendo decisão")
-        self.assertContains(response, "adiada — continua devendo decisão")
-        self.assertContains(response, "Pular grava o adiamento")
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response["Location"].endswith(f"?ok=SKIPPED#linha-{LINE_PENDING}"))
+        seguida = self._following(response, updated)
+        self.assertContains(seguida, "1 linha devendo decisão")
+        self.assertContains(seguida, "adiada — continua devendo decisão")
+        self.assertContains(seguida, "Pular grava o adiamento")
         # A linha adiada continua decidível: o formulário existe de novo.
-        self.assertContains(response, "/decide/")
+        self.assertContains(seguida, "/decide/")
 
     def test_no_match_requires_a_reason_before_touching_the_api(self):
         response, sent = self._post(

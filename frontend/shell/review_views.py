@@ -20,12 +20,14 @@ Fronteira (P10/P11 + contrato G13):
 from __future__ import annotations
 
 import uuid
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.http import StreamingHttpResponse
 from django.middleware.csrf import get_token
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.views.decorators.http import require_POST, require_safe
 
 from . import api_client, review_queue
@@ -353,6 +355,7 @@ def detail(request, receipt_id):
         context.update(state="error", error=_error_state(kind or "unavailable", _queue_url()))
         return render(request, "pages/review_detail.html", context, status=_status_for(kind or "unavailable"))
     attach_search(request, built)
+    built["banner"] = _success_banner_from_query(request)
     context.update(built)
     return render(request, "pages/review_detail.html", context)
 
@@ -401,6 +404,7 @@ def _stream_detail(request, receipt_id):
     else:
         built["state"] = "result"
         attach_search(request, built)
+        built["banner"] = _success_banner_from_query(request)
         yield render_to_string("components/review_detail_body.html", built, request=request)
     yield render_to_string("components/review_body_close.html", context, request=request)
     yield render_to_string("components/document_main_close.html", context, request=request)
@@ -541,16 +545,38 @@ def decide(request, receipt_id, line_id):
         built["banner"] = _refusal_banner(kind, exc)
         return _render_detail(request, built, status=_status_for(kind))
 
-    banner = {
+    # POST -> redirect -> GET (PRG). A resposta do PATCH já confirmou a
+    # gravação; recarregar a página na URL da nota é o que impede o F5 de
+    # reenviar a decisão e o que devolve a pessoa à linha, não ao topo.
+    destination = reverse("shell:review_detail", args=[canonical_receipt])
+    query = urlencode({"ok": str(payload.get("decision") or "")})
+    response = redirect(f"{destination}?{query}#linha-{canonical_line}")
+    # 303 See Other: o cliente troca o POST por um GET. `redirect()` sozinho
+    # devolve 302, que alguns clientes reaproveitam como POST.
+    response.status_code = 303
+    return response
+
+
+def _success_banner_from_query(request) -> dict | None:
+    """Aviso de decisão gravada, lido de `?ok=<decisão>`.
+
+    Depois de decidir, a resposta é um **redirect** para o detalhe (PRG): assim
+    a página volta com a URL da nota — e não a da escrita —, o navegador fica na
+    linha decidida (`#linha-<id>`) em vez do topo, e um F5 não reenvia o POST.
+    O texto do aviso é derivado da decisão, o mesmo texto que o corpo do PATCH
+    produzia.
+    """
+    decision = (request.GET.get("ok") or "").strip().upper()
+    if decision not in DECISIONS:
+        return None
+    return {
         "kind": "success",
         "state_class": "success",
         "state_label": "gravada",
         "title": "Decisão gravada",
-        "message": _decision_message(payload),
+        "message": _decision_message({"decision": decision}),
         "blockers": [],
     }
-    built = _decision_result(receipt_id=canonical_receipt, lines_payload=lines_payload, banner=banner)
-    return _render_detail(request, built)
 
 
 def _banner_state(kind: str) -> tuple[str, str]:
