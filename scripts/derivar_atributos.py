@@ -67,6 +67,29 @@ REGRAS: dict[str, dict[str, list[tuple[str, tuple[str, ...]]]]] = {
             ("neutro", (r"neutro",)),
         ],
     },
+    "bebidas": {
+        "type": [
+            ("refrigerante", (r"coca", r"pepsi", r"sprite", r"guarana", r"refrig", r"carmona")),
+            ("agua", (r"\bag ", r"\bagua\b")),
+            ("cerveja", (r"\bcerv\b", r"cerveja")),
+            ("cha", (r"\bcha\b",)),
+            ("nectar", (r"\bnect", r"nectar")),
+            ("suco", (r"\bsuco\b",)),
+            ("refresco", (r"refresco",)),
+            ("bebida", (r"\bbeb\b",)),
+        ],
+    },
+    "padaria": {
+        "type": [
+            ("pao de queijo", (r"pao qj", r"pao de queijo")),
+            ("pao frances", (r"pao frances",)),
+            ("baguete", (r"baguete",)),
+            ("pao sirio", (r"sirio",)),
+            ("pao de hamburguer", (r"\bhamb", r"\baust\b", r"brioche")),
+            ("rosca", (r"\brosq", r"rosca")),
+            ("pao de forma", (r"pao for", r"forma", r"panco", r"pullman", r"visconti", r"wickbold")),
+        ],
+    },
     "higiene": {
         "product_type": [
             ("papel higienico", (r"papel hig",)),
