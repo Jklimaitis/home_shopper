@@ -46,11 +46,9 @@ ROTULO_TIPO = {
 
 # Famílias retidas: o agrupamento está tecnicamente correto e semanticamente
 # errado. Ficam fora até a decisão de Jonas, com o motivo escrito.
-FAMILIAS_RETIDAS = {
-    "Molho tradicional":
-        "Heinz 'molho' é ketchup e Fugini 'molho' é molho de tomate: tipos "
-        "diferentes esperando correção de nome",
-}
+# (Vazio desde 2026-11-30: "Molho tradicional" deixou de existir quando ketchup
+# e molho de tomate foram renomeados e reclassificados.)
+FAMILIAS_RETIDAS: dict[str, str] = {}
 
 ROTULO_VARIANTE = {
     "minas padrao": "minas padrão",
