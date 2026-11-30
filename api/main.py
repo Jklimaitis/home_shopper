@@ -2206,7 +2206,21 @@ def reopen_staging_line(
             with conn:  # transação única: linha + pedido de catálogo
                 reopen_review_line(conn, line_id, actor_user_id=user_id)
         except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc))
+            # O serviço fala em termos de modelo; a tela mostra o `detail` como
+            # veio. Tradução aqui, para o usuário não ler diagnóstico técnico.
+            motivo = str(exc)
+            if "already consolidated" in motivo:
+                detalhe = ("Linha já consolidada nesta nota: o preço dela está na camada "
+                           "confiável e a decisão não pode ser desfeita")
+            elif "no decision to undo" in motivo:
+                detalhe = "Linha sem decisão: não há o que reabrir"
+            elif "discarded" in motivo:
+                detalhe = "Linha descartada não participa da revisão"
+            elif "not found" in motivo:
+                detalhe = "Linha não encontrada nesta nota"
+            else:
+                detalhe = "Reabertura recusada pelo estado atual da linha"
+            raise HTTPException(status_code=409, detail=detalhe)
     finally:
         conn.close()
 
