@@ -48,7 +48,12 @@ ROTULO_TIPO = {
 # errado. Ficam fora até a decisão de Jonas, com o motivo escrito.
 # (Vazio desde 2026-11-30: "Molho tradicional" deixou de existir quando ketchup
 # e molho de tomate foram renomeados e reclassificados.)
-FAMILIAS_RETIDAS: dict[str, str] = {}
+FAMILIAS_RETIDAS: dict[str, str] = {
+    # Decisão do Jonas (2026-11-30): aroma igual não faz equivalência. Palmolive
+    # e Pantene "bambu" são fórmulas diferentes vendidas com o mesmo cheiro --
+    # são marcas distintas, não alternativas de compra.
+    "Shampoo bambu": "aroma igual não é equivalência: marcas e fórmulas distintas",
+}
 
 ROTULO_VARIANTE = {
     "minas padrao": "minas padrão",
