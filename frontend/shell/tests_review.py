@@ -686,6 +686,8 @@ class ReviewBoundaryTests(SimpleTestCase):
                 "fetch_consolidation_preview",
                 "fetch_receipt_lines",
                 "list_staging_receipts",
+                # Reabrir é escrita de revisão, do titular, sobre a própria linha.
+                "reopen_line",
                 # Busca no catálogo compartilhado (ADR-0004) para o vínculo
                 # manual: a revisão só oferece o par produto+apresentação que já
                 # existe, e a leitura é pública como a da Tela 2.

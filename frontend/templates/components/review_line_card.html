@@ -69,6 +69,17 @@
     <p class="t-body-sm review-warning-text" role="status">{{ line.undecidable_text }}</p>
   {% elif not line.decidable %}
     <p class="t-body-sm review-resolved-text" role="status">{{ line.undecidable_text }}</p>
+    {% if line.can_reopen %}
+      <form class="stack tw:gap-xs review-reopen" method="post"
+            action="{% url 'shell:review_reopen' receipt_id line.id %}">
+        {% csrf_token %}
+        <button class="btn-secondary review-action" type="submit">Reabrir linha</button>
+        <p class="t-body-sm t-steel">
+          Reabrir desfaz esta decisão: a linha volta a dever decisão e fica o registro da decisão
+          anterior. Linha já consolidada na nota não reabre — o preço dela já está na camada confiável.
+        </p>
+      </form>
+    {% endif %}
   {% else %}
     <form class="stack tw:gap-xs review-form" method="post" action="{% url 'shell:review_decide' receipt_id line.id %}"
           aria-labelledby="line-title-{{ line.id }}">

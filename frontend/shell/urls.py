@@ -32,6 +32,12 @@ urlpatterns = [
         review_views.decide,
         name="review_decide",
     ),
+    # Reabrir uma linha decidida: também é escrita por formulário SSR, do titular.
+    path(
+        "review/<str:receipt_id>/lines/<str:line_id>/reopen/",
+        review_views.reopen,
+        name="review_reopen",
+    ),
     path(
         "review/<str:receipt_id>/consolidate/",
         review_views.consolidate,

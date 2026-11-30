@@ -287,8 +287,9 @@ def line_rows(lines: list[dict], *, receipt_in_review: bool = True) -> list[dict
             )
         else:
             undecidable_text = (
-                f"Esta linha já tem decisão ({STATE_LABELS.get(state, state)}) e não recebe outra. "
-                "Não há rota de “voltar para pendente” neste recorte."
+                f"Esta linha já tem decisão ({STATE_LABELS.get(state, state)}) e não recebe "
+                "outra no mesmo sentido. Para mudar, use “Reabrir linha”: a decisão é desfeita, "
+                "a linha volta a dever decisão e fica o registro da decisão anterior."
             )
         rows.append(
             {
@@ -324,6 +325,12 @@ def line_rows(lines: list[dict], *, receipt_in_review: bool = True) -> list[dict
                 # decisão. A tela diz isso antes do clique.
                 "skip_hint": (
                     "Pular grava o adiamento e a linha continua na fila de revisão."
+                ),
+                # Reabrir só existe onde há decisão a desfazer: linha decidida,
+                # não descartada, em nota que ainda está na revisão.
+                "can_reopen": bool(
+                    receipt_in_review and not discarded
+                    and state in ("CONFIRMED", "NO_MATCH")
                 ),
                 # Preenchido só quando `?buscar=<id>` abre a busca nesta linha.
                 "search": None,

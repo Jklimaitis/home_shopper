@@ -567,6 +567,19 @@ def _success_banner_from_query(request) -> dict | None:
     produzia.
     """
     decision = (request.GET.get("ok") or "").strip().upper()
+    if decision == "REOPENED":
+        return {
+            "kind": "success",
+            "state_class": "success",
+            "state_label": "reaberta",
+            "title": "Decisão desfeita",
+            "message": (
+                "A linha voltou a dever decisão. O vínculo anterior foi removido, o texto da "
+                "decisão desfeita ficou registrado e a solicitação de catálogo, se existia, "
+                "foi encerrada."
+            ),
+            "blockers": [],
+        }
     if decision not in DECISIONS:
         return None
     return {
@@ -577,6 +590,30 @@ def _success_banner_from_query(request) -> dict | None:
         "message": _decision_message({"decision": decision}),
         "blockers": [],
     }
+
+
+@require_POST
+def reopen(request, receipt_id, line_id):
+    """Desfaz UMA decisão de linha — ação do titular, com PRG igual à decisão."""
+    canonical_receipt = canonical_uuid(receipt_id)
+    canonical_line = canonical_uuid(line_id)
+    if canonical_receipt is None or canonical_line is None:
+        return _error_page(request, "not_found", _queue_url())
+
+    try:
+        api_client.reopen_line(canonical_receipt, canonical_line)
+    except api_client.ApiError as exc:
+        kind = _kind_for(exc)
+        built, load_error = _load_detail(canonical_receipt)
+        if built is None:
+            return _error_page(request, load_error or "unavailable", _queue_url())
+        built["banner"] = _refusal_banner(kind, exc)
+        return _render_detail(request, built, status=_status_for(kind))
+
+    destination = reverse("shell:review_detail", args=[canonical_receipt])
+    response = redirect(f"{destination}?ok=REOPENED#linha-{canonical_line}")
+    response.status_code = 303
+    return response
 
 
 def _banner_state(kind: str) -> tuple[str, str]:

@@ -218,6 +218,106 @@ def apply_review_decision(
         return result
 
 
+def reopen_review_line(
+    conn: psycopg2.extensions.connection,
+    line_id: str,
+    *,
+    actor_user_id: Optional[str] = None,
+) -> dict:
+    """Desfaz a decisão de UMA linha e a devolve para PENDING.
+
+    A decisão de revisão é explícita e registrada; desfazê-la também é, e com
+    rastro: o texto da decisão anterior fica em `match_note` e a solicitação de
+    catálogo aberta pelo "não é nenhum" é encerrada como REJECTED (o esquema não
+    tem CANCELLED, e a linha que voltou a dever decisão não sustenta o pedido).
+
+    Recusa (`ValueError`) em quatro casos, todos de estado:
+      * linha inexistente ou descartada (fora da revisão por definição);
+      * linha sem decisão (PENDING/SKIPPED não têm o que desfazer);
+      * linha JÁ CONSOLIDADA -- o preço já está em `line_items`, e reabrir
+        deixaria o mesmo item decidido em dois lugares.
+
+    Não toca `discarded`, `quantity`, `unit_price`, nem qualquer valor da nota.
+    """
+    from services.catalog_requests import SOURCE_LINE_KEY
+
+    with tuple_cursor(conn) as cur:
+        cur.execute(
+            "SELECT id, receipt_id, line_no, review_state, product_id, "
+            "       presentation_id, match_source, match_note, discarded "
+            "  FROM staging_lines WHERE id = %s FOR UPDATE",
+            (line_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError(f"staging line {line_id} not found")
+        (_, receipt_id, line_no, state, product_id, presentation_id,
+         match_source, match_note, discarded) = row
+        if discarded:
+            raise ValueError(
+                f"staging line {line_id} is discarded and takes no review decision"
+            )
+        if state not in _DECIDED_STATES:
+            raise ValueError(
+                f"staging line {line_id} has no decision to undo ({state})"
+            )
+
+        cur.execute(
+            "SELECT 1 FROM line_items li "
+            "  JOIN purchase_notes pn ON pn.id = li.note_id "
+            " WHERE pn.staging_receipt_id = %s AND li.line_no = %s",
+            (receipt_id, line_no),
+        )
+        if cur.fetchone() is not None:
+            raise ValueError(
+                f"staging line {line_id} is already consolidated "
+                f"(receipt {receipt_id}, line {line_no})"
+            )
+
+        # O pedido que a linha abriu deixa de valer: encerra com o motivo, não
+        # apaga -- o histórico do pedido é o que explica a decisão original.
+        cur.execute(
+            "UPDATE catalog_write_requests "
+            "   SET status = 'REJECTED', reviewed_by = %s, decided_at = now(), "
+            "       review_note = 'reaberta na revisão: a decisão anterior foi desfeita' "
+            " WHERE kind = 'PRODUCT' AND status = 'OPEN' "
+            "   AND payload->>%s = %s "
+            " RETURNING id",
+            (actor_user_id, SOURCE_LINE_KEY, str(line_id)),
+        )
+        encerrados = [r[0] for r in cur.fetchall()]
+
+        nota = (match_note or "").strip()
+        historico = f"decisão anterior {state} desfeita na revisão"
+        nova_nota = f"{nota} ; {historico}" if nota else historico
+        # `MANUAL` era a proveniência do vínculo humano: desfeito o vínculo, ela
+        # não descreve mais nada. Proveniência do matcher continua verdadeira.
+        nova_origem = "NONE" if match_source == "MANUAL" else match_source
+        cur.execute(
+            "UPDATE staging_lines "
+            "   SET review_state = 'PENDING', reviewed = FALSE, "
+            "       product_id = NULL, presentation_id = NULL, "
+            "       match_source = %s, match_note = %s "
+            " WHERE id = %s "
+            " RETURNING review_state, reviewed, product_id, presentation_id, "
+            "           match_source, match_note",
+            (nova_origem, nova_nota, line_id),
+        )
+        state_out, reviewed, pid, pres, source, note = cur.fetchone()
+
+    return {
+        "line_id": line_id,
+        "previous_state": state,
+        "review_state": state_out,
+        "reviewed": reviewed,
+        "product_id": str(pid) if pid else None,
+        "presentation_id": str(pres) if pres else None,
+        "match_source": source,
+        "match_note": note,
+        "catalog_requests_closed": encerrados,
+    }
+
+
 # ----------------------------------------------------------------------------
 # Eligibility (piece 2)
 # ----------------------------------------------------------------------------

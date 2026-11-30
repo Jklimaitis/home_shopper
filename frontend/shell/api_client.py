@@ -36,6 +36,7 @@ __all__ = [
     "ApiUnavailable",
     "consolidate_receipt",
     "decide_line",
+    "reopen_line",
     "fetch_consolidation_preview",
     "fetch_family_alternatives",
     "fetch_coverage",
@@ -474,6 +475,21 @@ def decide_line(receipt_id: str, line_id: str, decision: dict) -> dict:
     )
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada da decisão de linha")
+    return payload
+
+
+def reopen_line(receipt_id: str, line_id: str) -> dict:
+    """`POST /staging/receipts/{id}/lines/{line}/reopen` — desfaz UMA decisão.
+
+    Devolve o mesmo corpo de `GET .../lines`: a tela troca o estado que tem pelo
+    que o servidor devolve. Recusa vem como 409 com o motivo (linha consolidada,
+    sem decisão, nota fora da revisão).
+    """
+    payload = _request(
+        "POST", f"/staging/receipts/{receipt_id}/lines/{line_id}/reopen"
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da reabertura de linha")
     return payload
 
 

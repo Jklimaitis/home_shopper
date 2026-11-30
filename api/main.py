@@ -36,7 +36,7 @@ if str(_ROOT) not in sys.path:
 
 from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
     apply_review_decision, consolidate_receipt, get_receipt_progress,
-    header_blockers,
+    header_blockers, reopen_review_line,
 )
 from services.mailer import (  # noqa: E402
     send_account_exists_email, send_verification_email,
@@ -2160,6 +2160,58 @@ def decide_staging_line(
     # (`set_config('app.user_id', ..., true)`) da conexão de escrita. A
     # releitura sai numa conexão nova, pelo mesmo contrato de api/database.py:
     # reusar a primeira devolveria zero linhas sob RLS.
+    conn = get_connection(user_id)
+    try:
+        return _staging_detail(conn, receipt_id)
+    finally:
+        conn.close()
+
+
+@app.post("/staging/receipts/{receipt_id}/lines/{line_id}/reopen",
+          response_model=StagingReceiptLines)
+def reopen_staging_line(
+    receipt_id: str,
+    line_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Desfaz a decisão de UMA linha e a devolve para `PENDING`.
+
+    A decisão é explícita e registrada; desfazê-la também é. O que muda nesta
+    rota, e só isto: `review_state` volta a `PENDING`, o vínculo produto/
+    apresentação é limpo, o texto da decisão anterior fica registrado em
+    `match_note` e a solicitação de catálogo aberta pelo "não é nenhum" é
+    encerrada como REJECTED (o esquema não prevê CANCELLED).
+
+    Recusa com 409 quando não há o que desfazer (`PENDING`/`SKIPPED`), quando a
+    linha foi descartada ou quando ela **já foi consolidada** -- nesse caso o
+    preço vive em `line_items` e reabrir criaria duas verdades. 403 quando a
+    nota é de outro titular; 404 quando a linha não é desta nota.
+
+    É ação do TITULAR, não do admin do catálogo: a nota é dele.
+    """
+    conn = get_connection(user_id)
+    try:
+        receipt = _receipt_of_owner(conn, receipt_id, user_id)
+        if receipt is None:
+            raise HTTPException(status_code=403, detail=_NOT_OWNER_DETAIL)
+        if receipt["status"] not in _RECEIPT_STATUSES_IN_REVIEW:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Nota fora da revisão (status {receipt['status']}): não reabre linha",
+            )
+        line = _line_of_receipt(conn, receipt_id, line_id)
+        if line is None:
+            raise HTTPException(status_code=404, detail="Linha não encontrada nesta nota")
+        try:
+            with conn:  # transação única: linha + pedido de catálogo
+                reopen_review_line(conn, line_id, actor_user_id=user_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+    finally:
+        conn.close()
+
+    # Leitura numa conexão nova: o commit encerra a identidade local da conexão
+    # de escrita (o mesmo motivo do `PATCH` de decisão).
     conn = get_connection(user_id)
     try:
         return _staging_detail(conn, receipt_id)
