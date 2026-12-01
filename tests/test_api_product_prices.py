@@ -270,6 +270,32 @@ class ProductPricesContractTests(unittest.TestCase):
         self.assertEqual(row["comparator_store_count"], 0)
 
 
+    def test_store_made_is_never_a_comparison(self):
+        """Produção da loja: histórico aparece, "melhor preço" nunca.
+
+        "Bandeja de sushi 190 g" de dois mercados não é o mesmo alimento; comparar
+        preço diria "é mais barato" quando é outra comida.
+        """
+        recorder = Recorder(
+            product_rows=[{"id": uuid.UUID(PROD_MAIN), "name": "SUSHI 190G",
+                           "brand": None, "base_unit": "G", "store_made": True}],
+            store_rows=[{"id": uuid.UUID(S1), "name": "Sintetico A"},
+                        {"id": uuid.UUID(S2), "name": "Sintetico B"}],
+            window_rows=[window_row(S1, base_unit="G"), window_row(S2, base_unit="G", base_price="2.00")],
+        )
+        app, auth = load_app(recorder)
+        status, body = request(app, "GET", f"/products/{PROD_MAIN}/prices",
+                               token=auth.create_access_token(USER_ID),
+                               query=[("store_ids", S1), ("store_ids", S2)])
+        self.assertEqual(status, 200)
+        self.assertTrue(body["product"]["store_made"])
+        self.assertEqual(body["comparison"]["status"], "STORE_MADE")
+        self.assertIsNone(body["comparison"]["lowest_price"])
+        self.assertEqual(body["comparison"]["best_store_ids"], [])
+        # O preço de cada loja continua exposto: é histórico, não comparação.
+        self.assertTrue(all(row["price"] is not None for row in body["stores"]))
+
+
 # ─── Camadas 2 e 3: integração no banco descartável ─────────────────────────
 
 STORE_CNPJS = [f"9900000000000{n}" for n in range(1, 6)]

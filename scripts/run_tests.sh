@@ -157,8 +157,8 @@ log "ok seeds/2026-11-30-laticinios-variant.sql"
 # A cadeia inteira NAO e reaplicavel -- `db/001` usa `CREATE TABLE` sem
 # `IF NOT EXISTS` --, entao a prova de idempotencia e das migracoes em questao,
 # que e o que os cards exigem.
-titulo "reaplicacao de db/025, db/030 e db/033 (idempotencia)"
-for mig in db/025_bff_session.sql db/030_products_merge_soft_delete.sql db/033_product_family.sql; do
+titulo "reaplicacao de db/025, db/030, db/033 e db/034 (idempotencia)"
+for mig in db/025_bff_session.sql db/030_products_merge_soft_delete.sql db/033_product_family.sql db/034_products_store_made.sql; do
     antes=$(estrutura)
     for _ in 1 2; do
         "${PSQL[@]}" -d "$DB_NAME" -f "$mig" >/dev/null \

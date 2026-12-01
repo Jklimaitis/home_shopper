@@ -258,6 +258,21 @@ class CompareRenderingTests(SimpleTestCase):
         rows = re.findall(r'class="store-row(?: store-row--best)?"', body)
         self.assertEqual(len(rows), 2, "loja sem observação desapareceu da lista")
 
+    def test_store_made_is_declared_and_never_a_best_price(self):
+        """Produção da loja: a tela diz por que não compara.
+
+        "Bandeja de sushi 190 g" de dois mercados não é o mesmo alimento; a tela
+        mostra o histórico e diz explicitamente que não há melhor preço.
+        """
+        data = payload([store(STORE_A, "Mercado Um", price=4.49)], status="STORE_MADE")
+        data["product"]["brand"] = None
+        data["product"]["store_made"] = True
+        response, body = self._render(data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Produção da loja", body)
+        self.assertIn("não comparável entre mercados", body)
+        self.assertNotIn("Menor preço", body)
+
     def test_store_name_is_never_truncated(self):
         long_name = "Supermercado Central da Vila Operária e Arredores Ltda"
         data = payload([store(STORE_A, long_name, price=4.49)], status="SINGLE_STORE_OBSERVATION")

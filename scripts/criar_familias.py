@@ -124,6 +124,7 @@ def ler_produtos(conn, categoria: str) -> list[dict]:
             "  JOIN categories c ON c.id = p.category_id "
             "  JOIN product_attributes pa ON pa.product_id = p.id "
             " WHERE lower(btrim(c.name)) = lower(btrim(%s)) AND p.merged_into IS NULL "
+            "   AND p.store_made = FALSE "
             " ORDER BY p.name",
             (categoria,),
         )

@@ -160,6 +160,20 @@ def _status_block(status: str, comparison: dict, lines: list[dict], scope: dict)
             "winner": "",
             "winner_label": "",
         }
+    if status == "STORE_MADE":
+        return {
+            "title": "Produção da loja",
+            "badge": "não comparável entre mercados",
+            "badge_class": "badge--attention",
+            "message": (
+                "Este item é produzido pelo próprio mercado (rotisseria). O mesmo nome não "
+                "significa a mesma composição em outra loja — muda peça, ingrediente e "
+                "proporção. O histórico de preço aparece, mas não existe \"melhor preço\" "
+                "entre mercados."
+            ),
+            "winner": "",
+            "winner_label": "",
+        }
     if status == "NO_FRESH_STORE":
         return {
             "title": "Sem preço fresco",

@@ -149,7 +149,11 @@ class LoginSessionTests(SimpleTestCase):
         self.assertNotIn("eyJ", body)
         self.assertNotIn(ACCESS, body)
         for cookie in response.cookies.values():
-            self.assertNotIn("eyJ", cookie.value)
+            # O valor da sessão é aleatório: procurar a string "eyJ" solta dava
+            # falso positivo quando o base64 caía nela por acaso. O que a tela
+            # não pode receber é o TOKEN, e o cookie não pode ser um JWT.
+            self.assertNotIn(ACCESS, cookie.value)
+            self.assertNotEqual(cookie.value.count("."), 2, "cookie com formato de JWT")
 
     def test_failed_login_is_generic_and_leaves_no_session(self):
         previous = "chave-anterior-de-teste-0123456789abcdef"

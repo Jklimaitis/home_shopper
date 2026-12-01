@@ -938,7 +938,8 @@ class ProductPriceScope(BaseModel):
 
 
 class ProductPriceComparison(BaseModel):
-    status: Literal["COMPARISON", "SINGLE_STORE_OBSERVATION", "NO_FRESH_STORE", "MIXED_UNITS"]
+    status: Literal["COMPARISON", "SINGLE_STORE_OBSERVATION", "NO_FRESH_STORE", "MIXED_UNITS",
+                    "STORE_MADE"]
     base_unit: Literal["UN", "G", "ML"] | None = None
     fresh_store_count: int
     lowest_price: float | None = None   # só com >= 2 lojas frescas (P07)
@@ -954,6 +955,9 @@ class ProductWithFamily(Product):
     """
 
     family_id: str | None = None
+    # Produção da loja (rotisseria): comparável só consigo mesma. A coluna é
+    # curada; marca nula NÃO significa produção da loja.
+    store_made: bool = False
 
 
 class ProductPrices(BaseModel):
@@ -1037,7 +1041,7 @@ def get_product_prices(
     try:
         try:
             cur.execute(
-                "SELECT id, name, brand, base_unit, family_id FROM products WHERE id = %s",
+                "SELECT id, name, brand, base_unit, family_id, store_made FROM products WHERE id = %s",
                 (product_id,),
             )
             product = cast(dict[str, Any] | None, cur.fetchone())
@@ -1051,6 +1055,7 @@ def get_product_prices(
             **product,
             "id": str(product["id"]),
             "family_id": str(product["family_id"]) if product.get("family_id") else None,
+            "store_made": bool(product.get("store_made")),
         }
         product_id = product["id"]
 
@@ -1121,7 +1126,14 @@ def get_product_prices(
         "status": "NO_FRESH_STORE", "base_unit": None,
         "fresh_store_count": len(fresh), "lowest_price": None, "best_store_ids": [],
     }
-    if fresh and mixed_units:
+    if product.get("store_made"):
+        # Produção da loja: o mesmo nome esconde composição diferente em cada
+        # mercado. Expor "menor preço" aqui seria comparar alimentos distintos.
+        comparison.update(
+            status="STORE_MADE",
+            base_unit=fresh[0]["base_unit"] if fresh else None,
+        )
+    elif fresh and mixed_units:
         comparison["status"] = "MIXED_UNITS"
     elif len(fresh) == 1:
         # P07: uma loja só é OBSERVAÇÃO. Expor "menor preço" aqui seria chamar
