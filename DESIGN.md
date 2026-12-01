@@ -279,7 +279,7 @@ components:
     height: 40px
   badge-price-drop:
     backgroundColor: "{colors.price-drop}"
-    textColor: "{colors.canvas}"
+    textColor: "{colors.ink-deep}"
     typography: "{typography.caption-bold}"
     rounded: "{rounded.full}"
     padding: "4px 10px"
@@ -303,13 +303,13 @@ components:
     padding: "4px 10px"
   badge-success:
     backgroundColor: "{colors.success}"
-    textColor: "{colors.canvas}"
+    textColor: "{colors.ink-deep}"
     typography: "{typography.caption-bold}"
     rounded: "{rounded.full}"
     padding: "4px 10px"
   badge-attention:
     backgroundColor: "{colors.attention}"
-    textColor: "{colors.canvas}"
+    textColor: "{colors.ink-deep}"
     typography: "{typography.caption-bold}"
     rounded: "{rounded.full}"
     padding: "4px 10px"
@@ -573,7 +573,7 @@ The system is flat. Elevation is reserved for interactive layers:
 ### Badges & Status
 
 **`badge-price-drop`** — Green pill with downward arrow: "−12%".
-- Background `{colors.price-drop}`, text `{colors.canvas}`, rounded `{rounded.full}`, padding `4px 10px`.
+- Background `{colors.price-drop}`, text `{colors.ink-deep}`, rounded `{rounded.full}`, padding `4px 10px`.
 
 **`badge-price-rise`** — Red pill with upward arrow: "+8%".
 - Background `{colors.price-rise}`, text `{colors.canvas}`, rounded `{rounded.full}`, padding `4px 10px`.
@@ -586,6 +586,52 @@ The system is flat. Elevation is reserved for interactive layers:
 
 **`badge-store`** — Neutral pill with store initial: "P", "E", "C".
 - Background `{colors.surface-soft}`, text `{colors.ink}`, rounded `{rounded.full}`, padding `4px 10px`.
+
+**`badge-success`** — Green pill for a confirmed match.
+- Background `{colors.success}`, text `{colors.ink-deep}`, rounded `{rounded.full}`, padding `4px 10px`.
+
+**`badge-attention`** — Amber pill for a pending review.
+- Background `{colors.attention}`, text `{colors.ink-deep}`, rounded `{rounded.full}`, padding `4px 10px`.
+
+**`badge-warning`** — Light amber pill for a row that needs a human look.
+- Background `{colors.warning}`, text `{colors.ink-deep}`, rounded `{rounded.full}`, padding `4px 10px`.
+
+**`badge-critical`** — Red pill for "not any of them".
+- Background `{colors.critical}`, text `{colors.canvas}`, rounded `{rounded.full}`, padding `4px 10px`.
+
+**`badge-attention-soft` / `badge-success-soft` / `badge-critical-soft`** — Light-background state pills, for banners, queue status and long labels.
+- Background `{colors.attention-soft}` / `{colors.success-soft}` / `{colors.critical-soft}`, text `{colors.ink-deep}`, rounded `{rounded.full}`, padding `4px 10px`.
+- No `-soft` variant exists for `price-drop`/`price-rise`: that would need a new token and no screen uses one.
+
+#### Contraste por variante
+
+**Regra:** o rótulo do badge é `{typography.caption-bold}` — 12px/700 — logo é **texto pequeno** na WCAG 2.x e exige **≥ 4,5:1** entre fundo e texto. Não é texto grande, não há exceção para pill.
+
+| Variante | Fundo | Texto | Razão | AA |
+|---|---|---|---|---|
+| `badge-price-drop` | `{colors.price-drop}` `#31a24c` | `{colors.ink-deep}` `#0a1317` | 5,73:1 | passa |
+| `badge-price-rise` | `{colors.price-rise}` `#e41e3f` | `{colors.canvas}` `#ffffff` | 4,61:1 | passa (margem fina) |
+| `badge-price-stable` | `{colors.price-stable}` `#5d6c7b` | `{colors.canvas}` `#ffffff` | 5,39:1 | passa |
+| `badge-best-price` | `{colors.best-price}` `#0064e0` | `{colors.canvas}` `#ffffff` | 5,39:1 | passa |
+| `badge-success` | `{colors.success}` `#31a24c` | `{colors.ink-deep}` `#0a1317` | 5,73:1 | passa |
+| `badge-attention` | `{colors.attention}` `#f2a918` | `{colors.ink-deep}` `#0a1317` | 9,36:1 | passa |
+| `badge-warning` | `{colors.warning}` `#f7b928` | `{colors.ink-deep}` `#0a1317` | 10,66:1 | passa |
+| `badge-critical` | `{colors.critical}` `#e41e3f` | `{colors.canvas}` `#ffffff` | 4,61:1 | passa (margem fina) |
+| `badge-store` | `{colors.surface-soft}` `#f1f4f7` | `{colors.ink}` `#1c1e21` | 15,13:1 | passa |
+| `badge` (padrão) | `{colors.steel}` `#5d6c7b` | `{colors.canvas}` `#ffffff` | 5,39:1 | passa |
+| `badge-attention-soft` | `{colors.attention-soft}` `#fff8e1` | `{colors.ink-deep}` `#0a1317` | 17,67:1 | passa |
+| `badge-success-soft` | `{colors.success-soft}` `#e8f5e9` | `{colors.ink-deep}` `#0a1317` | 16,69:1 | passa |
+| `badge-critical-soft` | `{colors.critical-soft}` `#ffebee` | `{colors.ink-deep}` `#0a1317` | 16,42:1 | passa |
+
+Medição: fórmula de luminância relativa da WCAG 2.x sobre os hex do `colors:` acima; invariante automatizado em `frontend/shell/tests.py` (`test_badge_variants_meet_wcag_aa_contrast`), que falha abaixo de 4,5:1 ou quando aparece uma variante fora desta tabela.
+
+Defeito corrigido (antes): `badge-attention` media **2,01:1** e `badge-success`/`badge-price-drop` **3,28:1**, porque todas as variantes herdavam o `text {colors.canvas}` do `.badge` base. A correção foi declarar o plano de frente onde o fundo é claro (`{colors.ink-deep}`), o mesmo idioma que `badge-warning` já usava — **nenhum token mudou de valor**.
+
+Alternativas rejeitadas:
+
+- **Exceção consciente no design system** (registrar o desvio de WCAG AA e seguir com branco sobre verde/amarelo): rejeitada. A correção custa 3 declarações CSS e este guia alimenta as 4 telas do produto; exceção documentada em guia vira dívida com juros.
+- **Escurecer `{colors.success}` / `{colors.price-drop}` até o branco passar**: rejeitada. São tokens **medidos** (EXTRACTION.md, meta.com) e também usados como preenchimento em `.swatch__chip--*` e `.icon--drop`; mudar o valor quebra a rastreabilidade com a fonte e é desnecessário — `{colors.ink-deep}` sobre `#31a24c` mede 5,73:1.
+- `badge-price-rise` e `badge-critical` ficam em 4,61:1: aprovado, porque AA para texto pequeno é 4,5:1. Margem fina declarada; não se escurece `{colors.critical}`.
 
 ### Price Display
 

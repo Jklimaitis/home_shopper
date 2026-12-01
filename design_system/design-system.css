@@ -161,21 +161,31 @@ h1, h2, h3, h4, p, li, dd, dt { margin: 0; }
 }
 
 /* -------------------------------------------------------------- badges --- */
+/* Contraste: o rótulo do badge é 12px/700 (`--type-caption-size`), ou seja,
+   TEXTO PEQUENO na WCAG 2.x — exige >= 4,5:1 entre fundo e primeiro plano.
+   O plano de frente padrão abaixo (`--color-canvas`) só vale sobre fundo
+   escuro; toda variante de fundo CLARO redeclara `color` na própria regra.
+   Réguas medidas em DESIGN.md (tabela "Contraste por variante"). */
 .badge {
   display: inline-flex; align-items: center; gap: var(--space-xxs);
   border-radius: var(--radius-full); padding: 4px 10px;
   font-size: var(--type-caption-size); font-weight: 700; line-height: var(--type-caption-lh);
   color: var(--color-canvas); background: var(--color-steel);
 }
-.badge--price-drop  { background: var(--color-price-drop); }
-.badge--price-rise  { background: var(--color-price-rise); }
-.badge--price-stable{ background: var(--color-price-stable); }
-.badge--best-price  { background: var(--color-best-price); }
-.badge--success     { background: var(--color-success); }
-.badge--attention   { background: var(--color-attention); }
-.badge--warning     { background: var(--color-warning); color: var(--color-ink-deep); }
-.badge--critical    { background: var(--color-critical); }
-.badge--store       { background: var(--color-surface-soft); color: var(--color-ink); }
+.badge--price-drop  { background: var(--color-price-drop); color: var(--color-ink-deep); }   /* 5,73:1 */
+.badge--price-rise  { background: var(--color-price-rise); }                                   /* 4,61:1 */
+.badge--price-stable{ background: var(--color-price-stable); }                                 /* 5,39:1 */
+.badge--best-price  { background: var(--color-best-price); }                                   /* 5,39:1 */
+.badge--success     { background: var(--color-success); color: var(--color-ink-deep); }        /* 5,73:1 */
+.badge--attention   { background: var(--color-attention); color: var(--color-ink-deep); }      /* 9,36:1 */
+.badge--warning     { background: var(--color-warning); color: var(--color-ink-deep); }        /* 10,66:1 */
+.badge--critical    { background: var(--color-critical); }                                     /* 4,61:1 */
+.badge--store       { background: var(--color-surface-soft); color: var(--color-ink); }        /* 15,13:1 */
+
+/* variantes claras: fundo `-soft` + `--color-ink-deep` (16,4:1 a 17,7:1) */
+.badge--attention-soft { background: var(--color-attention-soft); color: var(--color-ink-deep); }  /* 17,67:1 */
+.badge--success-soft   { background: var(--color-success-soft);   color: var(--color-ink-deep); }  /* 16,69:1 */
+.badge--critical-soft  { background: var(--color-critical-soft);  color: var(--color-ink-deep); }  /* 16,42:1 */
 
 /* --------------------------------------------------------------- preço --- */
 .price-tag { font-size: var(--type-price-display-size); font-weight: var(--type-price-display-weight); line-height: var(--type-price-display-lh); letter-spacing: var(--type-price-display-ls); color: var(--color-ink-deep); }
