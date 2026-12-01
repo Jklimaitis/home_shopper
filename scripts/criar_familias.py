@@ -299,6 +299,36 @@ def plano_por_conexao(conn, categoria: str):
     return familias, len(produtos), excluidos
 
 
+def rebuild(categoria: str | None) -> int:
+    """Reapaga e recria as famílias da categoria.
+
+    Família é DERIVADA dos atributos: quando um atributo muda (corte corrigido,
+    tempero reclassificado), a família antiga guarda um snapshot que já não vale
+    e a `v_family_incoherent_members` acusa o membro. Reconstruir é o caminho —
+    apagar sem recriar deixaria os produtos sem grupo.
+    """
+    conn = conectar()
+    try:
+        lista = [categoria] if categoria else categorias(conn)
+        apagadas = 0
+        with conn:
+            with conn.cursor() as cur:
+                for nome in lista:
+                    cur.execute(
+                        "SELECT id FROM categories WHERE lower(btrim(name)) = lower(btrim(%s))",
+                        (nome,),
+                    )
+                    row = cur.fetchone()
+                    if row is None:
+                        continue
+                    cur.execute("DELETE FROM product_family WHERE category_id = %s", (row[0],))
+                    apagadas += cur.rowcount
+        print(f"famílias apagadas: {apagadas}")
+    finally:
+        conn.close()
+    return apply(categoria)
+
+
 def verify() -> int:
     conn = conectar(readonly=True)
     try:
@@ -336,11 +366,15 @@ def main() -> int:
     g.add_argument("--dry-run", action="store_true")
     g.add_argument("--apply", action="store_true")
     g.add_argument("--verify", action="store_true")
+    g.add_argument("--rebuild", action="store_true",
+                   help="apaga as famílias da categoria e recria (usar após mudar atributo)")
     args = ap.parse_args()
     if args.dry_run:
         return dry_run(args.categoria)
     if args.apply:
         return apply(args.categoria)
+    if args.rebuild:
+        return rebuild(args.categoria)
     return verify()
 
 
