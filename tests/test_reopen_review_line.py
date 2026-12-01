@@ -239,7 +239,9 @@ class ReopenReviewLineTests(unittest.TestCase):
         receipt = self._receipt(status="DONE")
         line = self._line(receipt, 1)
         with self.conn:
-            apply_review_decision(self.conn, line, "NO_MATCH", actor_user_id=self.user)
+            apply_review_decision(self.conn, line, "NO_MATCH",
+                                  match_note="produto ainda nao catalogado",
+                                  actor_user_id=self.user)
         with self.conn:
             resultado = reopen_review_line(self.conn, line, actor_user_id=self.user)
         self.assertEqual(self._state(line)[0], "PENDING")
@@ -263,7 +265,9 @@ class ReopenReviewLineTests(unittest.TestCase):
         # fechada precisa voltar. Sem este caso, o teste acima passaria mesmo se
         # o serviço escrevesse audit_log para toda reabertura.
         with self.conn:
-            apply_review_decision(self.conn, self.line, "NO_MATCH", actor_user_id=self.user)
+            apply_review_decision(self.conn, self.line, "NO_MATCH",
+                                  match_note="produto ainda nao catalogado",
+                                  actor_user_id=self.user)
         with self.conn:
             resultado = reopen_review_line(self.conn, self.line, actor_user_id=self.user)
         self.assertFalse(resultado["receipt_reopened"])
