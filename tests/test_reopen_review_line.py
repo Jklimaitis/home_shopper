@@ -231,6 +231,50 @@ class ReopenReviewLineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reopen_review_line(self.conn, self.line, actor_user_id=self.user)
 
+    def test_a_closed_note_reopens_when_the_line_was_never_consolidated(self):
+        # Nota DONE com linha que ficou em "não é nenhum": o produto entrou no
+        # catálogo depois, e a linha precisa poder ser religada. A nota volta a
+        # IN_REVIEW (fechada com linha pendente é estado que a consolidação não
+        # prevê) e a transição deixa rastro em audit_log.
+        receipt = self._receipt(status="DONE")
+        line = self._line(receipt, 1)
+        with self.conn:
+            apply_review_decision(self.conn, line, "NO_MATCH", actor_user_id=self.user)
+        with self.conn:
+            resultado = reopen_review_line(self.conn, line, actor_user_id=self.user)
+        self.assertEqual(self._state(line)[0], "PENDING")
+        self.assertTrue(resultado["receipt_reopened"])
+        self.assertEqual(resultado["receipt_status"], "IN_REVIEW")
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT status FROM staging_receipts WHERE id = %s", (receipt,))
+            self.assertEqual(cur.fetchone()[0], "IN_REVIEW")
+            cur.execute(
+                "SELECT before_data, after_data FROM audit_log "
+                " WHERE table_name = 'staging_receipts' AND record_id = %s",
+                (receipt,),
+            )
+            antes, depois = cur.fetchone()
+            self.assertEqual(antes["status"], "DONE")
+            self.assertEqual(depois["status"], "IN_REVIEW")
+            self.assertIn("reaberta na revisão", depois["motivo"])
+
+    def test_a_line_in_review_keeps_the_note_status_untouched(self):
+        # Controle: nota em revisão não ganha transição nem auditoria — só a nota
+        # fechada precisa voltar. Sem este caso, o teste acima passaria mesmo se
+        # o serviço escrevesse audit_log para toda reabertura.
+        with self.conn:
+            apply_review_decision(self.conn, self.line, "NO_MATCH", actor_user_id=self.user)
+        with self.conn:
+            resultado = reopen_review_line(self.conn, self.line, actor_user_id=self.user)
+        self.assertFalse(resultado["receipt_reopened"])
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM audit_log WHERE table_name = 'staging_receipts' "
+                " AND record_id = %s",
+                (self.receipt,),
+            )
+            self.assertEqual(cur.fetchone()[0], 0)
+
     def test_a_consolidated_line_is_refused(self):
         apply_review_decision(
             self.conn, self.line, "CONFIRMED",

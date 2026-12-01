@@ -36,6 +36,7 @@ reinterpreted here):
 """
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal
 from typing import Optional
@@ -305,6 +306,46 @@ def reopen_review_line(
         )
         state_out, reviewed, pid, pres, source, note = cur.fetchone()
 
+        # Nota fechada com linha que NUNCA foi consolidada: a linha volta a dever
+        # decisão, então a nota não pode continuar DONE -- nota "fechada" com
+        # linha pendente é um estado que o resto do código não prevê (a
+        # consolidação fecha por "nenhuma linha devendo decisão"). A transição e
+        # o registro em `audit_log` são o que permitem completar uma nota
+        # consolidada sem reabrir preço já gravado: linha consolidada continua
+        # recusada acima.
+        cur.execute(
+            "SELECT status FROM staging_receipts WHERE id = %s FOR UPDATE",
+            (receipt_id,),
+        )
+        row_nota = cur.fetchone()
+        status_nota = row_nota[0] if row_nota else None
+        nota_reaberta = False
+        if status_nota == "DONE":
+            cur.execute(
+                "UPDATE staging_receipts SET status = 'IN_REVIEW' WHERE id = %s",
+                (receipt_id,),
+            )
+            cur.execute(
+                "INSERT INTO audit_log (user_id, table_name, operation, record_id, "
+                "  before_data, after_data) "
+                "VALUES (%s, 'staging_receipts', 'UPDATE', %s, %s::jsonb, %s::jsonb)",
+                (
+                    actor_user_id,
+                    str(receipt_id),
+                    json.dumps({"status": "DONE"}, ensure_ascii=False),
+                    json.dumps(
+                        {
+                            "status": "IN_REVIEW",
+                            "motivo": f"linha {line_no} reaberta na revisão "
+                                      f"(nota já consolidada)",
+                        },
+                        ensure_ascii=False,
+                    ),
+                ),
+            )
+            nota_reaberta = True
+            status_nota = "IN_REVIEW"
+
     return {
         "line_id": line_id,
         "previous_state": state,
@@ -315,6 +356,8 @@ def reopen_review_line(
         "match_source": source,
         "match_note": note,
         "catalog_requests_closed": encerrados,
+        "receipt_reopened": nota_reaberta,
+        "receipt_status": status_nota,
     }
 
 

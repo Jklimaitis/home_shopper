@@ -2199,6 +2199,12 @@ def reopen_staging_line(
     preço vive em `line_items` e reabrir criaria duas verdades. 403 quando a
     nota é de outro titular; 404 quando a linha não é desta nota.
 
+    Nota `DONE` **não** bloqueia por si: se a linha nunca foi consolidada, ela
+    reabre, a nota volta a `IN_REVIEW` (uma nota fechada com linha devendo
+    decisão é estado que a consolidação não prevê) e a transição fica em
+    `audit_log`. É o caminho para completar uma nota fechada quando o catálogo
+    ganhou o produto que faltava, sem tocar em preço já gravado.
+
     É ação do TITULAR, não do admin do catálogo: a nota é dele.
     """
     conn = get_connection(user_id)
@@ -2206,10 +2212,10 @@ def reopen_staging_line(
         receipt = _receipt_of_owner(conn, receipt_id, user_id)
         if receipt is None:
             raise HTTPException(status_code=403, detail=_NOT_OWNER_DETAIL)
-        if receipt["status"] not in _RECEIPT_STATUSES_IN_REVIEW:
+        if receipt["status"] == "DISCARDED":
             raise HTTPException(
                 status_code=409,
-                detail=f"Nota fora da revisão (status {receipt['status']}): não reabre linha",
+                detail="Nota descartada não reabre linha",
             )
         line = _line_of_receipt(conn, receipt_id, line_id)
         if line is None:
