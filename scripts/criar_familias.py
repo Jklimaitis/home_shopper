@@ -102,6 +102,19 @@ def eixos_declarados(conn, categoria: str) -> list[str]:
         return [row[0] for row in cur.fetchall()]
 
 
+def eixo_tipo(eixos: list[str]) -> str:
+    """Eixo que identifica o TIPO na categoria.
+
+    Quase todas usam `product_type`; Carnes usa `species` (a categoria foi
+    desenhada com `species`/`cut`/`seasoning`, e "bovino" é o tipo lá).
+    """
+    if "product_type" in eixos:
+        return "product_type"
+    if "species" in eixos:
+        return "species"
+    return eixos[0]
+
+
 def ler_produtos(conn, categoria: str) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute(
@@ -119,7 +132,8 @@ def ler_produtos(conn, categoria: str) -> list[dict]:
             item = produtos.setdefault(pid, {"id": pid, "nome": nome, "marca": marca,
                                              "eixos": {}})
             item["eixos"][atributo] = booleano if texto is None else texto
-    return [p for p in produtos.values() if p["eixos"].get("product_type")]
+    tipo_axis = eixo_tipo(eixos_declarados(conn, categoria))
+    return [p for p in produtos.values() if p["eixos"].get(tipo_axis)]
 
 
 def valor_rotulo(eixo: str, valor) -> str:
@@ -132,21 +146,22 @@ def valor_rotulo(eixo: str, valor) -> str:
 
 def agrupar(produtos: list[dict], eixos: list[str]) -> list[dict]:
     """Um grupo por (tipo, valores dos eixos usados por aquele tipo)."""
-    outros = [e for e in eixos if e != "product_type"]
+    tipo_axis = eixo_tipo(eixos)
+    outros = [e for e in eixos if e != tipo_axis]
     usados_por_tipo: dict[str, list[str]] = {}
-    for tipo in {p["eixos"]["product_type"] for p in produtos}:
-        do_tipo = [p for p in produtos if p["eixos"]["product_type"] == tipo]
+    for tipo in {p["eixos"][tipo_axis] for p in produtos}:
+        do_tipo = [p for p in produtos if p["eixos"][tipo_axis] == tipo]
         usados_por_tipo[tipo] = [e for e in outros
                                  if any(e in p["eixos"] for p in do_tipo)]
 
     gordura_por_tipo = collections.defaultdict(set)
     for p in produtos:
-        gordura_por_tipo[p["eixos"]["product_type"]].add(p["eixos"].get(EIXO_GORDURA))
+        gordura_por_tipo[p["eixos"][tipo_axis]].add(p["eixos"].get(EIXO_GORDURA))
 
     grupos: dict[tuple, list[dict]] = collections.defaultdict(list)
     excluidos = 0
     for p in produtos:
-        tipo = p["eixos"]["product_type"]
+        tipo = p["eixos"][tipo_axis]
         usados = usados_por_tipo[tipo]
         if any(e not in p["eixos"] for e in usados):
             excluidos += 1
@@ -172,7 +187,7 @@ def agrupar(produtos: list[dict], eixos: list[str]) -> list[dict]:
             continue
         familias.append({
             "label": rotulo,
-            "eixos": dict(zip(usados, valores), product_type=tipo),
+            "eixos": dict(zip(usados, valores), **{tipo_axis: tipo}),
             "membros": sorted(membros, key=lambda m: (m["marca"] or "", m["nome"])),
         })
     return sorted(familias, key=lambda f: (-len(f["membros"]), f["label"])), excluidos
