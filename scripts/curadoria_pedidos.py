@@ -116,7 +116,7 @@ def criar(conn, plano: list[dict], religar_consolidadas: bool = False) -> dict:
             cur.execute("SELECT set_config('app.user_id', %s, true)", (AT0R,))
             for entrada in plano:
                 item = entrada["item"]
-                ap = entrada["apresentacao"]
+                ap = item["apresentacao"]
                 base_unit = "G" if ap["sale_unit"] == "KG" else "UN"
                 produto = str(uuid.uuid4())
                 apresentacao = str(uuid.uuid4())
