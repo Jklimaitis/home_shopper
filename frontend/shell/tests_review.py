@@ -408,6 +408,34 @@ class ReviewDetailTests(SimpleTestCase):
         self.assertContains(response, "A API não manda nome de produto no candidato")
         self.assertContains(response, "mais de uma descrição compatível no catálogo")
 
+    def test_the_suggestion_shows_the_product_name_and_not_the_uuid(self):
+        # O matcher já deixou o vínculo na linha. O card mostrava só
+        # "produto <uuid>", então quem revisava não sabia que a linha já vinha
+        # casada com "mexerica morgot kg" -- e refazia a busca à mão.
+        payload = lines_payload([line(
+            LINE_PENDING,
+            product_id=PRODUCT,
+            presentation_id=PRESENTATION,
+            match_source="DESCRIPTION",
+            match_note='{"reason": "description", "confidence": 0.9}',
+            match_note_parsed={"reason": "description", "confidence": 0.9},
+            product_name="mexerica morgot kg",
+            product_brand=None,
+            presentation_label="peso (KG)",
+            match_confidence=0.9,
+        )])
+        response = self._detail(payload=payload)
+        self.assertContains(response, "Parece ser:")
+        self.assertContains(response, "mexerica morgot kg")
+        self.assertContains(response, "confiança 90%")
+        # O UUID sai da vista e vai para o campo oculto que o botão envia.
+        self.assertNotContains(response, f"produto {PRODUCT}")
+        self.assertContains(response, f'name="product_id" value="{PRODUCT}"')
+
+    def test_a_line_without_suggestion_says_the_catalog_has_no_match(self):
+        response = self._detail()
+        self.assertContains(response, "Sem sugestão do matcher")
+
     def test_no_api_url_bearer_or_script_reaches_the_browser(self):
         with self.settings(API_BASE_URL="http://127.0.0.1:9999", API_TOKEN="token-secreto-de-teste"):
             response = self._detail()

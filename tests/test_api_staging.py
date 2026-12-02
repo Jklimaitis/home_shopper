@@ -371,6 +371,42 @@ class StagingQueryIntegrationTests(unittest.TestCase):
         self.assertEqual(primeira["match_note"], '{"reason":"no_match"}')
         self.assertEqual(primeira["match_note_parsed"], {"reason": "no_match"})
 
+    def test_the_suggested_link_comes_with_name_and_confidence(self):
+        # O card mostrava "produto <uuid>": quem revisava não sabia que a linha
+        # já vinha casada com o catálogo. A resposta agora traz o NOME, o rótulo
+        # da embalagem e a confiança declarada pelo matcher.
+        categoria = str(uuid.uuid4())
+        produto = str(uuid.uuid4())
+        apresentacao = str(uuid.uuid4())
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("INSERT INTO categories (id, name) VALUES (%s, 'Synthetic Frutas')",
+                            (categoria,))
+                cur.execute("INSERT INTO products (id, name, brand, category_id, base_unit) "
+                            "VALUES (%s, 'mexerica morgot kg', NULL, %s, 'G')",
+                            (produto, categoria))
+                cur.execute("INSERT INTO presentations (id, product_id, factor_base, content_kind, "
+                            "  sale_unit_recognized) VALUES (%s, %s, 1000, 'VARIABLE', 'KG')",
+                            (apresentacao, produto))
+                cur.execute("""UPDATE staging_lines
+                                  SET product_id = %s, presentation_id = %s,
+                                      match_source = 'DESCRIPTION',
+                                      match_note = '{"reason": "description", "confidence": 0.9}'
+                                WHERE id = (SELECT id FROM staging_lines WHERE receipt_id = %s
+                                             ORDER BY line_no LIMIT 1)""",
+                            (produto, apresentacao, self.receipt_a))
+        body = self.app.list_staging_lines(receipt_id=self.receipt_a, user_id=self.a)
+        primeira = body["lines"][0]
+        self.assertEqual(primeira["product_name"], "mexerica morgot kg")
+        self.assertEqual(primeira["presentation_label"], "conteúdo não declarado")
+        self.assertEqual(primeira["match_confidence"], 0.9)
+
+    def test_a_line_without_link_has_no_suggested_name(self):
+        body = self.app.list_staging_lines(receipt_id=self.receipt_a, user_id=self.a)
+        primeira = body["lines"][0]
+        self.assertIsNone(primeira["product_name"])
+        self.assertIsNone(primeira["match_confidence"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -223,6 +223,28 @@ def _reason_block(parsed: object, raw_note: str | None) -> dict:
     return {"code": None, "known": False, "text": "a linha não registra motivo da pendência"}
 
 
+def _suggested(line: dict) -> dict | None:
+    """O vínculo que o matcher já deixou na linha, com NOME.
+
+    Antes a tela mostrava `produto <uuid>` e nada mais: quem revisava não tinha
+    como saber que a linha já vinha casada com "mexerica morgot kg". Aqui o par
+    de ids vira o que a pessoa lê, mais a confiança quando o matcher a declarou.
+    """
+    if not line.get("product_id"):
+        return None
+    confianca = line.get("match_confidence")
+    return {
+        "product_id": str(line.get("product_id")),
+        "presentation_id": str(line.get("presentation_id") or ""),
+        "product_name": (line.get("product_name") or "").strip() or "produto sem nome na resposta",
+        "product_brand": (line.get("product_brand") or "").strip(),
+        "presentation_label": (line.get("presentation_label") or "").strip() or "conteúdo não declarado",
+        "confidence_text": (
+            f"{round(float(confianca) * 100)}%" if isinstance(confianca, (int, float)) else None
+        ),
+    }
+
+
 def _candidates(parsed: object) -> list[dict]:
     """Candidatos do matcher — só o par de ids, que é tudo o que a resposta dá."""
     parsed_dict = parsed if isinstance(parsed, dict) else None
@@ -304,6 +326,7 @@ def line_rows(lines: list[dict], *, receipt_in_review: bool = True) -> list[dict
                 "line_total": brl_total(line.get("line_total")),
                 "product_id": line.get("product_id") or "",
                 "presentation_id": line.get("presentation_id") or "",
+                "suggested": _suggested(line),
                 "has_link": bool(line.get("product_id") or line.get("presentation_id")),
                 "match_source": line.get("match_source") or "",
                 "match_source_text": SOURCE_LABELS.get(

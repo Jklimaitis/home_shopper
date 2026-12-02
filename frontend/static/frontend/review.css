@@ -399,3 +399,27 @@
     justify-content: space-between;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Sugestão do matcher, no card da linha.
+
+   A linha pode já vir casada com o catálogo (`match_source` + confiança). A
+   borda marca isso; o texto diz por quê e o que o botão vai gravar. Sem cor de
+   fundo e sem depender de cor: o contraste do WCAG fica no texto.
+--------------------------------------------------------------------------- */
+.review-suggestion {
+  border-left: var(--space-xxs) solid var(--color-charcoal);
+  padding-left: var(--space-md);
+}
+
+.review-suggestion p {
+  margin: 0;
+}
+
+.review-suggestion p + p {
+  margin-top: var(--space-xxs);
+}
+
+.review-no-suggestion {
+  margin: 0;
+}

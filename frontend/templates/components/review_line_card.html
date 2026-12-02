@@ -49,9 +49,21 @@
     <span class="t-caption-bold">Por que está pendente:</span> {{ line.reason.text }}
   </p>
 
-  {% if line.has_link %}
-    <p class="t-body-sm t-steel">
-      Vínculo atual: produto {{ line.product_id }} · apresentação {{ line.presentation_id }}.
+  {% if line.suggested %}
+    <div class="review-suggestion">
+      <p class="t-body-sm t-ink-deep">
+        <span class="t-caption-bold">Parece ser:</span>
+        <strong>{{ line.suggested.product_name }}</strong>{% if line.suggested.product_brand %} · {{ line.suggested.product_brand }}{% endif %}
+        — {{ line.suggested.presentation_label }}
+      </p>
+      <p class="t-body-sm t-steel">
+        Sugestão do matcher{% if line.match_source_text %} por {{ line.match_source_text|lower }}{% endif %}{% if line.suggested.confidence_text %} · confiança {{ line.suggested.confidence_text }}{% endif %}.
+        “Confirmar seleção” grava este vínculo; para trocar, use a busca abaixo.
+      </p>
+    </div>
+  {% else %}
+    <p class="t-body-sm t-steel review-no-suggestion">
+      Sem sugestão do matcher para esta linha: o produto não está no catálogo (ou está com outro nome). Use a busca abaixo.
     </p>
   {% endif %}
 
@@ -105,10 +117,20 @@
         </fieldset>
       {% else %}
         <p class="t-body-sm t-steel">
-          Sem candidato na resposta: escolha um par de identificadores ou registre outra decisão.
+          Nenhum candidato veio na resposta: busque pelo nome abaixo ou vincule por identificadores.
         </p>
       {% endif %}
 
+      {% if line.suggested %}
+        {% comment %}
+          A sugestão vai em campos ocultos: o botão principal "Confirmar
+          seleção" passa a gravar o par sugerido em um clique. Antes, a tela
+          pedia o UUID digitado à mão -- e a sugestão que o matcher já tinha
+          feito ficava invisível.
+        {% endcomment %}
+        <input type="hidden" name="product_id" value="{{ line.suggested.product_id }}">
+        <input type="hidden" name="presentation_id" value="{{ line.suggested.presentation_id }}">
+      {% else %}
       <details class="review-manual">
         <summary class="t-body-sm">Vincular com identificadores</summary>
         <p class="t-body-sm t-steel">
@@ -122,6 +144,7 @@
         <input class="text-input" id="presentation-{{ line.id }}" name="presentation_id" type="text"
                autocomplete="off" spellcheck="false">
       </details>
+      {% endif %}
 
       <div class="row review-actions">
         <button class="btn-primary review-action" type="submit" name="decision" value="CONFIRMED">

@@ -1812,6 +1812,14 @@ class StagingLine(BaseModel):
     # "pendente".
     discarded: bool
     match_note: str | None = None
+    # O vínculo sugerido, com NOME: o card mostrava o UUID do produto e o usuário
+    # não sabia que a linha já vinha casada com o catálogo. `presentation_label`
+    # é o que identifica a embalagem ("300 g", "1 L"); `match_confidence` vem do
+    # JSON do matcher (0.9 em match por descrição).
+    product_name: str | None = None
+    product_brand: str | None = None
+    presentation_label: str | None = None
+    match_confidence: float | None = None
     # `match_note` é texto do banco: o matcher grava JSON com o motivo e, na
     # ambiguidade, a lista de candidatos. Vai cru E interpretado, para a tela não
     # reimplementar o parsing e para o texto legado continuar legível.
@@ -1848,12 +1856,22 @@ STAGING_QUEUE_SQL = """
              sr.issued_at DESC NULLS LAST
 """
 
+# O vínculo sugerido vai com NOME: a tela mostrava o UUID, e o usuário não tinha
+# como saber que a linha já vinha com "mexerica morgot kg" ao lado. O LEFT JOIN
+# é pela chave (product_id, presentation_id) -- apresentação de outro produto não
+# empresta rótulo.
 STAGING_LINES_SQL = """
     SELECT sl.id, sl.line_no, sl.description_raw, sl.store_code, sl.sale_unit,
            sl.quantity, sl.unit_price, sl.discount_line, sl.line_total,
            sl.product_id, sl.presentation_id, sl.match_source, sl.review_state,
-           sl.reviewed, sl.discarded, sl.match_note
+           sl.reviewed, sl.discarded, sl.match_note,
+           p.name AS product_name, p.brand AS product_brand,
+           pr.content_quantity, pr.content_unit, pr.factor_base,
+           pr.multipack_quantity
     FROM staging_lines sl
+    LEFT JOIN products p ON p.id = sl.product_id
+    LEFT JOIN presentations pr
+           ON pr.id = sl.presentation_id AND pr.product_id = sl.product_id
     WHERE sl.receipt_id = %s
     ORDER BY sl.line_no
 """
@@ -1950,7 +1968,18 @@ def _staging_detail(conn, receipt_id: str) -> dict:
     finally:
         cur.close()
 
-    lines = [{**row, "match_note_parsed": _match_note_parsed(row.get("match_note"))} for row in rows]
+    lines = []
+    for row in rows:
+        parsed = _match_note_parsed(row.get("match_note"))
+        confianca = (parsed or {}).get("confidence")
+        linha = dict(row)
+        linha["presentation_label"] = _presentation_label(
+            linha.pop("content_quantity", None), linha.pop("content_unit", None)
+        )
+        linha["match_confidence"] = (
+            float(confianca) if isinstance(confianca, (int, float)) else None
+        )
+        lines.append({**linha, "match_note_parsed": parsed})
     # A linha descartada sai da conta do progresso -- a MESMA regra que a view da
     # fila usa (`NOT discarded`), senão a lista e o detalhe discordariam. Ela
     # continua na resposta, marcada, para a tela distinguir "fora da revisão" de
