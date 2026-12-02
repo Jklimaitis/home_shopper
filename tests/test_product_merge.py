@@ -370,10 +370,15 @@ class MergeFixture(unittest.TestCase):
 
     def make_product(self, name, *, base_unit="G", brand=None, category="__default__"):
         category = self.category if category == "__default__" else category
+        # `db/039`: marca exige status e origem; a fixture declara procedencia
+        # sintetica quando informa marca.
         row = self._write(
-            "INSERT INTO products (name, base_unit, brand, category_id) "
-            "VALUES (%s, %s, %s, %s) RETURNING id",
-            (name, base_unit, brand, category),
+            "INSERT INTO products (name, base_unit, brand, brand_status, brand_origem, category_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            (name, base_unit, brand,
+             "com_marca" if brand else None,
+             "informado" if brand else None,
+             category),
         )
         return row[0][0]
 
