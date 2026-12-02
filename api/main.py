@@ -1083,7 +1083,7 @@ def get_product_prices(
             # este titular, em qualquer data. A janela é aplicada depois.
             cur.execute(
                 """
-                SELECT s.id, s.name
+                SELECT s.id, COALESCE(s.trade_name, s.name) AS name
                   FROM stores s
                  WHERE EXISTS (
                        SELECT 1 FROM price_refs pr
@@ -1091,7 +1091,7 @@ def get_product_prices(
                           AND pr.product_id = %s
                           AND pr.store_id = s.id
                  )
-                 ORDER BY s.name
+                 ORDER BY name
                 """,
                 (user_id, product_id),
             )
@@ -1239,11 +1239,11 @@ def _member_price_rows(
         store_mode = "EXPLICIT"
     else:
         cur.execute(
-            "SELECT s.id, s.name FROM stores s "
+            "SELECT s.id, COALESCE(s.trade_name, s.name) AS name FROM stores s "
             " WHERE EXISTS (SELECT 1 FROM price_refs pr "
             "                WHERE pr.user_id = %s AND pr.product_id = %s "
             "                  AND pr.store_id = s.id) "
-            " ORDER BY s.name",
+            " ORDER BY name",
             (user_id, product_id),
         )
         cut = [{"store_id": str(row["id"]), "store_name": row["name"]}
@@ -3141,7 +3141,7 @@ ALERT_COLUMNS = """
         a.id, a.product_id, p.name AS product_name,
         a.alert_type, a.var_pct, a.message, a.read, a.channel,
         a.delivered_at, a.created_at, a.price_ref_id,
-        pr.store_id, s.name AS store_name,
+        pr.store_id, COALESCE(s.trade_name, s.name) AS store_name,
         pr.base_price, pr.base_unit, pr.ref_date AS observed_at
 """
 
@@ -3862,7 +3862,7 @@ MOVEMENTS_CTES = """
 
 MOVEMENTS_SQL = MOVEMENTS_CTES + """
     SELECT l.product_id, p.name AS product_name,
-           l.store_id, s.name AS store_name,
+           l.store_id, COALESCE(s.trade_name, s.name) AS store_name,
            l.base_unit, l.base_price AS price, l.ref_date AS observed_at,
            l.prev_date AS previous_observed_at, l.prev_price AS previous_price,
            l.var_pct, l.samples, l.gap_days, u.pair_unit_count
@@ -3871,7 +3871,7 @@ MOVEMENTS_SQL = MOVEMENTS_CTES + """
       JOIN stores   s ON s.id = l.store_id
       JOIN units    u ON u.product_id = l.product_id
                      AND u.store_id   = l.store_id
-     ORDER BY l.ref_date DESC, p.name ASC, s.name ASC, l.base_unit ASC,
+     ORDER BY l.ref_date DESC, p.name ASC, store_name ASC, l.base_unit ASC,
               l.product_id ASC, l.store_id ASC
      LIMIT %(limit)s
 """
