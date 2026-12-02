@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "producer": "python-jose 3.5.0",
+  "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  "payload": {
+    "sub": "11111111-1111-4111-8111-111111111111",
+    "exp": 4102444800,
+    "type": "access"
+  },
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJleHAiOjQxMDI0NDQ4MDAsInR5cGUiOiJhY2Nlc3MifQ.Zg5LNGPBX8xR_VANwJLPuxoXMMhQx2q0fKkRKDfBGy0"
+}

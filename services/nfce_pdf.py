@@ -31,6 +31,12 @@ O que ele não faz
 from __future__ import annotations
 
 import re
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -54,6 +60,14 @@ _ISSUED_RE = re.compile(r"Emiss[ãa]o:\s*(\d{2})/(\d{2})/(\d{4})")
 _NUMBER_RE = re.compile(r"^-?[0-9]+(?:[.,][0-9]+)?$")
 
 TOLERANCE = Decimal("0.01")
+MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_PDF_PAGES = 20
+MAX_TEXT_CHARS = 1_000_000
+MAX_PAGE_WORDS = 10_000
+MAX_PAGE_ROWS = 2_000
+MAX_RECEIPT_ITEMS = 1_000
+PDF_TIMEOUT_SECONDS = 8
+_PDF_READER_SLOT = threading.BoundedSemaphore(1)
 
 
 class NfcePdfError(ValueError):
@@ -106,12 +120,17 @@ def _access_key_is_valid(value: str) -> bool:
 def _rows(page) -> list[tuple[float, list[tuple[float, str]]]]:
     """Agrupa palavras por linha visual (mesmo `y`, tolerância de 2.5 pt)."""
     buckets: list[list[tuple[float, float, str]]] = []
-    for x0, y0, _x1, _y1, word, *_ in page.get_text("words"):
+    words = page.get_text("words")
+    if len(words) > MAX_PAGE_WORDS:
+        raise NfcePdfError("Página acima do limite de palavras (10000)")
+    for x0, y0, _x1, _y1, word, *_ in words:
         for bucket in buckets:
             if abs(bucket[0][1] - y0) <= 2.5:
                 bucket.append((x0, y0, word))
                 break
         else:
+            if len(buckets) >= MAX_PAGE_ROWS:
+                raise NfcePdfError("Página acima do limite de linhas (2000)")
             buckets.append([(x0, y0, word)])
     return [(min(y for _, y, _ in bucket), sorted((x, w) for x, _, w in bucket)) for bucket in buckets]
 
@@ -164,16 +183,75 @@ def _summary(doc) -> dict[str, Decimal | None]:
 
 
 def _text_of(doc) -> str:
-    return "\n".join(page.get_text() for page in doc)
+    chunks = []
+    total = 0
+    for page in doc:
+        text = page.get_text()
+        total += len(text) + 1
+        if total > MAX_TEXT_CHARS:
+            raise NfcePdfError("PDF acima do limite de texto extraído")
+        chunks.append(text)
+    return "\n".join(chunks)
+
+
+def _worker_command() -> list[str]:
+    return [sys.executable, "-m", "services.nfce_pdf_worker"]
+
+
+class NfcePdfBusyError(NfcePdfError):
+    """Há uma leitura nativa em andamento; o chamador pode tentar depois."""
 
 
 def parse_nfce_pdf(data: bytes) -> ParsedReceipt:
+    """Leitura isolada: nenhum PDF hostil roda o parser nativo no processo da API."""
+    if len(data) > MAX_PDF_BYTES:
+        raise NfcePdfError("PDF acima do limite de bytes (10 MiB)")
+    if not _PDF_READER_SLOT.acquire(blocking=False):
+        raise NfcePdfBusyError("Leitor de PDF ocupado. Tente novamente em instantes.")
+    try:
+        try:
+            result = subprocess.run(
+                _worker_command(), input=data, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=PDF_TIMEOUT_SECONDS,
+                cwd=Path(__file__).resolve().parents[1], close_fds=True,
+                env={"PATH": os.defpath, "LANG": "C.UTF-8", "PYTHONNOUSERSITE": "1"},
+            )
+        except subprocess.TimeoutExpired:
+            # run() mata e aguarda o filho antes de devolver TimeoutExpired.
+            raise NfcePdfError("PDF excedeu o tempo limite de leitura") from None
+        except OSError:
+            raise NfcePdfError("Leitura isolada de PDF indisponível") from None
+        if result.returncode != 0:
+            raise NfcePdfError("PDF excedeu o orçamento de leitura ou não pôde ser processado")
+        try:
+            response = json.loads(result.stdout)
+            if not isinstance(response, dict):
+                raise ValueError
+            if isinstance(response.get("error"), str):
+                raise NfcePdfError(response["error"])
+            payload = response["payload"]
+            checks, warnings = response["checks"], response["warnings"]
+            if (not isinstance(payload, dict) or not isinstance(checks, list)
+                    or not isinstance(warnings, list)):
+                raise ValueError
+            return ParsedReceipt(payload=payload, checks=checks, warnings=warnings)
+        except (ValueError, TypeError, KeyError) as exc:
+            if isinstance(exc, NfcePdfError):
+                raise
+            raise NfcePdfError("Resposta inválida do leitor isolado de PDF") from None
+    finally:
+        _PDF_READER_SLOT.release()
+
+
+def _parse_nfce_pdf_in_process(data: bytes) -> ParsedReceipt:
     """Lê o PDF e devolve o payload de staging já conferido.
 
     Levanta `NfcePdfError` quando o documento não é uma NFC-e legível, quando a
     chave não fecha, quando nenhum item foi reconhecido ou quando as contas não
     batem. Nunca devolve payload parcial silencioso.
     """
+    if len(data) > MAX_PDF_BYTES:
+        raise NfcePdfError("PDF acima do limite de bytes (10 MiB)")
     try:
         import pymupdf  # import tardio: a API não depende da lib na subida
     except ImportError as exc:  # pragma: no cover - ambiente sem a lib
@@ -184,6 +262,15 @@ def parse_nfce_pdf(data: bytes) -> ParsedReceipt:
     except Exception as exc:  # noqa: BLE001 - PDF corrompido é entrada inválida
         raise NfcePdfError("arquivo não é um PDF legível") from exc
 
+    try:
+        if doc.page_count > MAX_PDF_PAGES:
+            raise NfcePdfError("PDF acima do limite de páginas (20)")
+        return _parse_document(doc)
+    finally:
+        doc.close()
+
+
+def _parse_document(doc) -> ParsedReceipt:
     text = _text_of(doc)
     if len(text.strip()) < 200:
         raise NfcePdfError("sem camada de texto: este PDF é imagem, não a consulta da SEFAZ")
@@ -222,6 +309,8 @@ def parse_nfce_pdf(data: bytes) -> ParsedReceipt:
 
     items: list[dict[str, Any]] = []
     for number, match in enumerate(_ITEM_RE.finditer(text), start=1):
+        if number > MAX_RECEIPT_ITEMS:
+            raise NfcePdfError("Quantidade de itens acima do limite (1000)")
         quantity = _decimal(match.group("qty"))
         unit_price = _decimal(match.group("unit_price"))
         line_total = _decimal(match.group("line_total"))

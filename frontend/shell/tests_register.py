@@ -84,7 +84,7 @@ class RegistrationViewTests(SimpleTestCase):
                  "password_confirm": PASSWORD, "invite": INVITE},
             )
         register.assert_called_once_with(
-            name="Fulano", email=EMAIL, password=PASSWORD, invite=INVITE
+            name="Fulano", email=EMAIL, password=PASSWORD, invite=INVITE, client_ip="127.0.0.1"
         )
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
@@ -171,7 +171,7 @@ class RegistrationViewTests(SimpleTestCase):
     def test_resend_posts_and_answers_generically(self):
         with mock.patch.object(api_client, "resend_verification", return_value={"status": "pending_verification"}) as resend:
             response = self.client.post(reverse("shell:resend_verification"), {"email": EMAIL})
-        resend.assert_called_once_with(email=EMAIL)
+        resend.assert_called_once_with(email=EMAIL, client_ip="127.0.0.1")
         self.assertEqual(response.status_code, 200)
         self.assertIn(auth_views.GENERIC_REGISTER_SENT, response.content.decode())
 

@@ -538,7 +538,16 @@ class LoginSourceTests(unittest.TestCase):
         self.assertEqual(self._source("192.168.68.50", "203.0.113.7"), "192.168.68.50")
 
     def test_forwarded_header_from_the_local_proxy_wins(self):
-        self.assertEqual(self._source("127.0.0.1", "203.0.113.7, 10.0.0.1"), "203.0.113.7")
+        self.assertEqual(self._source("127.0.0.1", "203.0.113.7"), "203.0.113.7")
+
+    def test_invalid_or_multivalued_headers_do_not_choose_the_bucket(self):
+        for value in ("not-an-ip", "203.0.113.7, 10.0.0.1", "203.0.113.9:42", "2001:db8::1%arbitrary"):
+            with self.subTest(value=value):
+                self.assertEqual(self._source("127.0.0.1", value), "127.0.0.1")
+
+    def test_ipv6_and_mapped_ipv4_are_canonicalized(self):
+        self.assertEqual(self._source("::1", "2001:0db8:0:0::1"), "2001:db8::1")
+        self.assertEqual(self._source("::ffff:198.51.100.21"), "198.51.100.21")
 
     def test_loopback_without_forwarded_header_keeps_the_peer(self):
         self.assertEqual(self._source("127.0.0.1"), "127.0.0.1")
@@ -559,9 +568,9 @@ class TokenValidationTests(unittest.TestCase):
 
     def test_unconfigured_signing_algorithm_is_rejected(self):
         from fastapi import HTTPException
-        from jose import jwt
+        import jwt
         auth = load_auth()
-        payload = jwt.get_unverified_claims(auth.create_access_token(USER_ID))
+        payload = jwt.decode(auth.create_access_token(USER_ID), options={"verify_signature": False})
         token = jwt.encode(payload, auth.SECRET_KEY, algorithm="HS384")
         with self.assertRaises(HTTPException) as raised:
             auth.verify_access_token(token)
@@ -569,11 +578,11 @@ class TokenValidationTests(unittest.TestCase):
 
     def test_invalid_claim_types_are_rejected(self):
         from fastapi import HTTPException
-        from jose import jwt
+        import jwt
         auth = load_auth()
         for claim, value in (("sub", []), ("exp", None), ("exp", "not-a-timestamp")):
             with self.subTest(claim=claim, invalid_type=type(value).__name__):
-                payload = jwt.get_unverified_claims(auth.create_access_token(USER_ID))
+                payload = jwt.decode(auth.create_access_token(USER_ID), options={"verify_signature": False})
                 payload[claim] = value
                 token = jwt.encode(payload, auth.SECRET_KEY, algorithm=auth.ALGORITHM)
                 with self.assertRaises(HTTPException) as raised:
@@ -589,7 +598,7 @@ class TokenValidationTests(unittest.TestCase):
 
     def test_access_and_refresh_require_expiration_and_subject(self):
         from fastapi import HTTPException
-        from jose import jwt
+        import jwt
         auth = load_auth()
         for kind, create, verify in (
             ("access", auth.create_access_token, auth.verify_access_token),
@@ -597,7 +606,7 @@ class TokenValidationTests(unittest.TestCase):
         ):
             for claim in ("exp", "sub"):
                 with self.subTest(kind=kind, missing=claim):
-                    payload = jwt.get_unverified_claims(create(USER_ID))
+                    payload = jwt.decode(create(USER_ID), options={"verify_signature": False})
                     payload.pop(claim)
                     token = jwt.encode(payload, auth.SECRET_KEY, algorithm=auth.ALGORITHM)
                     try:
@@ -620,7 +629,7 @@ class TokenValidationTests(unittest.TestCase):
 
     def test_expired_or_wrong_token_type_is_rejected(self):
         from fastapi import HTTPException
-        from jose import jwt
+        import jwt
         auth = load_auth()
         expired = jwt.encode({"sub": USER_ID, "exp": 1, "type": "access"},
                              auth.SECRET_KEY, algorithm=auth.ALGORITHM)

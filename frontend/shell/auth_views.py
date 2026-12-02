@@ -31,6 +31,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from . import api_client, session_store, token_envelope
 from .session_middleware import safe_next_path
+from .client_origin import request_client_ip
 
 __all__ = ["login_view", "logout_view", "register_view", "resend_view", "verify_view"]
 
@@ -133,7 +134,7 @@ def login_view(request):
         return _render_login(request, error=GENERIC_LOGIN_ERROR)
 
     try:
-        tokens = api_client.login(email=email, password=password)
+        tokens = api_client.login(email=email, password=password, client_ip=request_client_ip(request))
     except api_client.ApiUnauthorized:
         rotate_token(request)
         return _render_login(request, error=GENERIC_LOGIN_ERROR)
@@ -273,7 +274,8 @@ def register_view(request):
         return _render_register(request, error="As senhas não conferem.")
 
     try:
-        api_client.register(name=name, email=email, password=password, invite=invite)
+        api_client.register(name=name, email=email, password=password, invite=invite,
+                            client_ip=request_client_ip(request))
     except api_client.ApiForbidden as exc:
         # 403 é convite ausente, vencido, usado ou de outro e-mail — mesma
         # mensagem de propósito. O texto do servidor já explica o caminho.
@@ -317,7 +319,7 @@ def resend_view(request):
         return _no_store(response)
 
     try:
-        api_client.resend_verification(email=email)
+        api_client.resend_verification(email=email, client_ip=request_client_ip(request))
     except api_client.ApiThrottled as exc:
         message = "Muitos reenvios deste endereço. Tente novamente em instantes."
         if exc.retry_after:

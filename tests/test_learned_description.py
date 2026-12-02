@@ -16,6 +16,7 @@ Dados sintéticos apenas.
 import os
 import unittest
 import uuid
+from unittest.mock import patch
 
 import psycopg2
 
@@ -73,6 +74,9 @@ class LearnedDescriptionTests(unittest.TestCase):
     def setUp(self):
         self.conn = psycopg2.connect(self.dsn)
         self.user = str(uuid.uuid4())
+        admin = patch.dict(os.environ, {"CATALOG_ADMIN_USER_IDS": self.user})
+        admin.start()
+        self.addCleanup(admin.stop)
         with self.conn:
             with self.conn.cursor() as cur:
                 cur.execute("INSERT INTO users (id, name, email) VALUES (%s, 'Aprende', %s)",

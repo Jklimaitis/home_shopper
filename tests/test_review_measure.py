@@ -3,6 +3,8 @@
 Só usa o PostgreSQL descartável do gate. Nenhum acesso ao .env privado.
 """
 import unittest
+import os
+from unittest.mock import patch
 from decimal import Decimal
 
 from services.presentation import validate_receipt_measure
@@ -15,6 +17,12 @@ from services.consolidation import apply_review_decision
 class ReviewMeasureTests(ConsolidationTestBase):
     PRODUCT = "33333333-3333-3333-3333-333333333333"
     PRESENTATION = "55555555-5555-5555-5555-555555555555"  # 5000 G
+
+    def setUp(self):
+        super().setUp()
+        admin = patch.dict(os.environ, {"CATALOG_ADMIN_USER_IDS": self.user})
+        admin.start()
+        self.addCleanup(admin.stop)
 
     def test_vigor_style_400g_cannot_point_to_200g(self):
         import uuid
@@ -31,7 +39,7 @@ class ReviewMeasureTests(ConsolidationTestBase):
                 )
             with self.assertRaisesRegex(ValueError, "400 G.*200 G"):
                 apply_review_decision(self.conn, line, "CONFIRMED", product_id=self.PRODUCT,
-                                      presentation_id=presentation)
+                                      presentation_id=presentation, actor_user_id=self.user)
             self.assertEqual(self.fetch_line(line)[0], "PENDING")
         finally:
             self.conn.rollback()
@@ -44,7 +52,7 @@ class ReviewMeasureTests(ConsolidationTestBase):
         try:
             result = apply_review_decision(
                 self.conn, line, "CONFIRMED", product_id=self.PRODUCT,
-                presentation_id=self.PRESENTATION,
+                presentation_id=self.PRESENTATION, actor_user_id=self.user,
             )
             self.assertEqual(result["review_state"], "CONFIRMED")
             self.assertTrue(result["description_learned"])
@@ -63,7 +71,7 @@ class ReviewMeasureTests(ConsolidationTestBase):
             with self.assertRaisesRegex(ValueError, "medida.*1000 G.*5000 G"):
                 apply_review_decision(
                     self.conn, line, "CONFIRMED", product_id=self.PRODUCT,
-                    presentation_id=self.PRESENTATION,
+                    presentation_id=self.PRESENTATION, actor_user_id=self.user,
                 )
         # A recusa ocorre ANTES de escrever, mesmo quando o chamador captura
         # ValueError e confirma sua transação (como o script de curadoria).

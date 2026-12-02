@@ -1,3 +1,15 @@
+import sys
+from pathlib import Path
+
+# `services/` vive na raiz do repositorio, mas a API roda com `api/` como
+# diretorio de trabalho (unidade systemd: `uvicorn main:app`, sem PYTHONPATH).
+# A raiz entra no sys.path ANTES do primeiro import local -- `auth` ja consulta
+# `services.catalog_access`, e a ordem errada derrubava o boot com
+# ModuleNotFoundError: No module named 'services'.
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 from fastapi import (
     FastAPI, HTTPException, Query, Depends, Request, BackgroundTasks, File, UploadFile,
 )
@@ -19,21 +31,12 @@ import hashlib
 import os
 import re
 import secrets
-import sys
-from pathlib import Path
 import psycopg2
 import psycopg2.errors
 import uuid
 from decimal import Decimal
 
-# `services/` vive na raiz do repositório, mas a API roda com `api/` como
-# diretório de trabalho (unidade systemd: `uvicorn main:app`, PYTHONPATH=api).
-# A raiz entra no sys.path explicitamente para que a rota de escrita chame o
-# serviço de consolidação que já existe -- e não uma segunda cópia da regra.
-_ROOT = Path(__file__).resolve().parents[1]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-
+# Serviços compartilhados: a raiz já está no sys.path desde o topo do módulo.
 from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
     apply_review_decision, consolidate_receipt, get_receipt_progress,
     header_blockers, reopen_review_line,
@@ -41,7 +44,9 @@ from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
 from services.mailer import (  # noqa: E402
     send_account_exists_email, send_verification_email,
 )
-from services.nfce_pdf import NfcePdfError, parse_nfce_pdf  # noqa: E402
+from services.nfce_pdf import (  # noqa: E402
+    MAX_PDF_BYTES, NfcePdfBusyError, NfcePdfError, parse_nfce_pdf,
+)
 from services.presentation import PresentationMeasureConflict  # noqa: E402
 from scripts.ingest_receipt import (  # noqa: E402
     insert_staging_lines, insert_staging_receipt, parse_note,
@@ -1433,6 +1438,17 @@ class LoginRequest(BaseModel):
     password: SecretStr = Field(min_length=1)
 
 
+def _normalized_client_ip(value: object) -> str | None:
+    from ipaddress import ip_address
+    if not isinstance(value, str) or len(value) > 64 or "%" in value:
+        return None
+    try:
+        address = ip_address(value.strip())
+    except ValueError:
+        return None
+    return str(getattr(address, "ipv4_mapped", None) or address)
+
+
 def _login_source(request: Request) -> str:
     """Origem usada no limite de tentativas do login.
 
@@ -1442,12 +1458,13 @@ def _login_source(request: Request) -> str:
     quando o par é loopback — hoje o único caminho que faz isso é o proxy deste
     host.
     """
-    peer = request.client.host if request.client is not None else ""
+    peer = _normalized_client_ip(request.client.host if request.client is not None else None)
     if peer in {"127.0.0.1", "::1"}:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
+        # Caddy/BFF sobrescrevem com UM IP validado; não confiar no primeiro
+        # elemento de uma cadeia arbitrária enviada por cliente.
+        forwarded = _normalized_client_ip(request.headers.get("x-forwarded-for"))
+        if forwarded is not None:
+            return forwarded
     return peer or "unknown"
 
 @app.post("/login")
@@ -1707,7 +1724,10 @@ RECEIPT_PDF_DIR = Path(
     os.getenv("HS_RECEIPT_PDF_DIR")
     or (Path.home() / ".local/share/home_shopper/private/receipt-audit/pdfs")
 )
-MAX_RECEIPT_BYTES = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
+# O teto do upload nunca pode ser mais frouxo que o orçamento do parser: acima
+# dele o arquivo passaria do 413 e viraria 422 com mensagem que contradiz a
+# configuração do servidor. `MAX_PDF_BYTES` é a fonte do número.
+MAX_RECEIPT_BYTES = min(int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024, MAX_PDF_BYTES)
 
 
 class ReceiptUploadResult(BaseModel):
@@ -1744,6 +1764,8 @@ def upload_receipt(file: UploadFile = File(...), user_id: str = Depends(get_curr
 
     try:
         parsed = parse_nfce_pdf(data)
+    except NfcePdfBusyError as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "2"}) from None
     except NfcePdfError as exc:
         # A mensagem já é a razão, sem dado pessoal do consumidor.
         raise HTTPException(status_code=422, detail=str(exc)) from None

@@ -90,6 +90,12 @@ def upload(request):
                 status=409,
             )
         )
+    except api_client.ApiThrottled as exc:
+        reason = exc.detail if isinstance(exc.detail, str) else "Leitor ocupado. Tente novamente."
+        response = _no_store(render(request, "pages/upload_receipt.html", _context(error=reason), status=429))
+        if exc.retry_after:
+            response["Retry-After"] = str(exc.retry_after)
+        return response
     except api_client.ApiError:
         return _no_store(
             render(

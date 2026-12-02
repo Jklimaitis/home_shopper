@@ -44,6 +44,7 @@ from typing import Optional
 import psycopg2.extensions
 
 from services.cursors import tuple_cursor
+from services.catalog_access import is_catalog_admin
 
 # ----------------------------------------------------------------------------
 # The review path (piece 1)
@@ -227,7 +228,8 @@ def apply_review_decision(
         # A frase do cupom vira vínculo aprendido: a próxima nota do mesmo
         # mercado com a mesma frase casa sozinha.
         aprendido = False
-        if decision == DECISION_CONFIRMED and pres_id is not None:
+        if (decision == DECISION_CONFIRMED and pres_id is not None
+                and is_catalog_admin(actor_user_id)):
             aprendido = _aprender_descricao(cur, line_id, str(pres_id))
         result = {
             "line_id": line_id,
@@ -304,7 +306,7 @@ def reopen_review_line(
         # Desfazer a decisão desfaz o aprendizado: se a frase desta linha virou
         # mapeamento por ESTA confirmação, ela sai — senão a próxima nota
         # casaria de novo com o vínculo que a pessoa acabou de desfazer.
-        if presentation_id is not None:
+        if presentation_id is not None and is_catalog_admin(actor_user_id):
             _esquecer_descricao(cur, line_id, str(presentation_id))
 
         # O pedido que a linha abriu deixa de valer: encerra com o motivo, não

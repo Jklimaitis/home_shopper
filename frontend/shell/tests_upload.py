@@ -96,6 +96,14 @@ class UploadReceiptViewTests(SimpleTestCase):
         self.assertIn("já está na fila", body)
         self.assertIn(reverse("shell:review"), body)
 
+    def test_busy_reader_is_retryable_429_not_service_failure(self):
+        error = api_client.ApiThrottled("429", detail="Leitor de PDF ocupado.", retry_after=2)
+        with mock.patch.object(api_client, "upload_receipt", side_effect=error):
+            response = self.client.post(reverse("shell:upload"), {"pdf": self._file()})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response["Retry-After"], "2")
+        self.assertIn("Leitor de PDF ocupado", response.content.decode())
+
     def test_api_down_is_503(self):
         with mock.patch.object(
             api_client, "upload_receipt", side_effect=api_client.ApiUnavailable("fora")

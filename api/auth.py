@@ -4,7 +4,8 @@ from uuid import UUID
 
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 import bcrypt
 
 # ─── Configurações ───────────────────────────────────────────────────────────
@@ -26,17 +27,18 @@ if len(PEPPER.encode("utf-8")) >= 72:
 ALGORITHM = "HS256"
 
 
-def _configured_catalog_admins() -> frozenset[str]:
-    raw = os.environ.get("CATALOG_ADMIN_USER_IDS", "")
-    if not raw.strip():
-        return frozenset()
-    try:
-        return frozenset(str(UUID(value.strip())) for value in raw.split(","))
-    except ValueError:
-        raise RuntimeError("CATALOG_ADMIN_USER_IDS deve conter UUIDs separados por virgula") from None
+def _catalog_admin_ids() -> frozenset[str]:
+    # Import tardio de proposito: `services/` vive na raiz do repositorio e a
+    # API roda com `api/` como diretorio de trabalho. A raiz entra em sys.path
+    # por `api/main.py` ANTES deste import; quando ela entrava depois, o boot
+    # morria com ModuleNotFoundError: No module named 'services'.
+    from services.catalog_access import configured_catalog_admin_ids
+    return configured_catalog_admin_ids()
 
 
-CATALOG_ADMIN_IDS = _configured_catalog_admins()
+# Lido no import de proposito: allowlist invalida tem de abortar a subida,
+# nao falhar so na primeira escrita (fail-closed).
+CATALOG_ADMIN_IDS = _catalog_admin_ids()
 
 # Durações
 #
@@ -109,12 +111,12 @@ def _verify_token(token: str, expected_type: str) -> str:
     try:
         payload = jwt.decode(
             token, SECRET_KEY, algorithms=[ALGORITHM],
-            options={"require_exp": True, "require_sub": True},
+            options={"require": ["exp", "sub"]},
         )
         if payload.get("type") != expected_type:
-            raise JWTError("Unexpected token type")
+            raise InvalidTokenError("Unexpected token type")
         return str(UUID(payload["sub"]))
-    except (JWTError, ValueError, TypeError):
+    except (InvalidTokenError, ValueError, TypeError, OverflowError):
         raise HTTPException(
             status_code=401, detail="Token invalido ou expirado",
             headers={"WWW-Authenticate": "Bearer"},

@@ -28,7 +28,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from jose import jwt  # noqa: E402
+import jwt  # noqa: E402
 
 from services import session_expiry  # noqa: E402
 
@@ -103,7 +103,7 @@ class AccessTokenTtlTests(unittest.TestCase):
 
     def test_access_token_exp_is_thirty_minutes(self):
         before = datetime.now(timezone.utc)
-        claims = jwt.get_unverified_claims(self.auth.create_access_token(USER_ID))
+        claims = jwt.decode(self.auth.create_access_token(USER_ID), options={"verify_signature": False})
         after = datetime.now(timezone.utc)
 
         self.assertEqual(claims["type"], "access")
@@ -118,7 +118,7 @@ class AccessTokenTtlTests(unittest.TestCase):
         self.assertLessEqual(exp, after + timedelta(minutes=30))
 
     def test_refresh_token_is_not_shortened_by_the_access_ttl(self):
-        claims = jwt.get_unverified_claims(self.auth.create_refresh_token(USER_ID))
+        claims = jwt.decode(self.auth.create_refresh_token(USER_ID), options={"verify_signature": False})
         exp = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
         self.assertGreater(exp, datetime.now(timezone.utc) + timedelta(days=29))
 

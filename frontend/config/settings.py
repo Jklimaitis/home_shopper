@@ -99,8 +99,10 @@ API_TOKEN = os.environ.get("HOME_SHOPPER_API_TOKEN", "")
 API_TIMEOUT_SECONDS = float(os.environ.get("HOME_SHOPPER_API_TIMEOUT_SECONDS", "5"))
 # Envio de nota: ler e casar 70+ linhas leva mais que uma leitura de catálogo.
 API_UPLOAD_TIMEOUT_SECONDS = float(os.environ.get("HOME_SHOPPER_API_UPLOAD_TIMEOUT_SECONDS", "30"))
-# Teto do PDF aceito na tela de envio (a API tem o mesmo limite, via MAX_UPLOAD_MB).
-RECEIPT_MAX_MB = int(os.environ.get("HOME_SHOPPER_RECEIPT_MAX_MB", "10"))
+# Teto do PDF aceito na tela de envio. A API aceita no maximo
+# min(MAX_UPLOAD_MB, MAX_PDF_BYTES) = 10 MiB (services/nfce_pdf.py); anunciar
+# mais que isso faria o formulario prometer o que a API recusa.
+RECEIPT_MAX_MB = min(int(os.environ.get("HOME_SHOPPER_RECEIPT_MAX_MB", "10")), 10)
 # Presets de janela da decisão D10 — a API recusa qualquer outro valor (422).
 COMPARISON_WINDOW_PRESETS = (7, 30, 90, 180, 365)
 

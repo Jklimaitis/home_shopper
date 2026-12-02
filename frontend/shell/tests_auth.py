@@ -113,7 +113,7 @@ class LoginSessionTests(SimpleTestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response["Location"], "/review/")
         self.assertEqual(response["Cache-Control"], "no-store")
-        login.assert_called_once_with(email="jonas@example.com", password="segredo")
+        login.assert_called_once_with(email="jonas@example.com", password="segredo", client_ip="127.0.0.1")
         create.assert_called_once()
         key, user_id, ciphertext, deadline = create.call_args.args
         self.assertEqual(user_id, USER_ID)

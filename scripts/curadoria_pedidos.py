@@ -36,7 +36,31 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services.consolidation import apply_review_decision, reopen_review_line  # noqa: E402
 
 JSON = os.path.expanduser("~/.local/share/home_shopper/catalogo/curadoria-pedidos-2026-12-01.json")
-AT0R = "00000000-0000-0000-0000-000000000001"
+
+
+def catalogo_admin() -> str:
+    """Ator administrativo que assina o aprendizado.
+
+    Desde o P3 o aprendizado de descricao e global e exige admin do catalogo;
+    um UUID sintetico faria a religacao acontecer sem ensinar nada, em
+    silencio. Entao o ator vem da mesma allowlist da API, do .env do servidor.
+    """
+    env = dict(
+        line.strip().split("=", 1)
+        for line in open(os.path.expanduser("~/projects/home_shopper/.env"))
+        if "=" in line and not line.strip().startswith("#")
+    )
+    bruto = env.get("CATALOG_ADMIN_USER_IDS", "").strip()
+    primeiro = bruto.split(",")[0].strip().strip('"').strip("'")
+    if not primeiro:
+        raise SystemExit(
+            "CATALOG_ADMIN_USER_IDS vazio no .env: a curadoria religa linhas mas nao "
+            "tem admin para assinar o aprendizado. Configure o UUID e repita."
+        )
+    try:
+        return str(uuid.UUID(primeiro))
+    except ValueError:
+        raise SystemExit("CATALOG_ADMIN_USER_IDS invalido no .env: esperado UUID") from None
 
 
 def conectar(readonly: bool = False):
@@ -113,7 +137,7 @@ def criar(conn, plano: list[dict], religar_consolidadas: bool = False) -> dict:
               "puladas": [], "falhas": []}
     with conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT set_config('app.user_id', %s, true)", (AT0R,))
+            cur.execute("SELECT set_config('app.user_id', %s, true)", (catalogo_admin(),))
             for entrada in plano:
                 item = entrada["item"]
                 ap = item["apresentacao"]
@@ -155,7 +179,7 @@ def criar(conn, plano: list[dict], religar_consolidadas: bool = False) -> dict:
                         "UPDATE catalog_write_requests SET status='APPROVED', reviewed_by=%s, "
                         "       decided_at=now(), review_note=%s "
                         " WHERE id = %s AND status = 'OPEN'",
-                        (AT0R, f"criado no catalogo como {item['nome']} (curadoria 2026-12-01)",
+                        (catalogo_admin(), f"criado no catalogo como {item['nome']} (curadoria 2026-12-01)",
                          pedido["id"]),
                     )
                     resumo["pedidos"] += 1
@@ -184,10 +208,10 @@ def criar(conn, plano: list[dict], religar_consolidadas: bool = False) -> dict:
                         resumo["consolidadas"] += 1
                     try:
                         if linha["review_state"] == "NO_MATCH":
-                            reopen_review_line(conn, str(linha["id"]), actor_user_id=AT0R)
+                            reopen_review_line(conn, str(linha["id"]), actor_user_id=catalogo_admin())
                         apply_review_decision(conn, str(linha["id"]), "CONFIRMED",
                                               product_id=produto, presentation_id=apresentacao,
-                                              actor_user_id=AT0R)
+                                              actor_user_id=catalogo_admin())
                         resumo["religadas"] += 1
                     except ValueError as exc:
                         resumo["falhas"].append(f"{pedido['nome']}: {exc}")

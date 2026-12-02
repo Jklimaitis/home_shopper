@@ -22,6 +22,7 @@ import uuid
 from django.conf import settings
 
 from . import session_context
+from .client_origin import normalized_ip
 
 __all__ = [
     "ApiConflict",
@@ -170,6 +171,7 @@ def _request(
     content_type: str | None = None,
     timeout: float | None = None,
     token: object = _UNSET,
+    client_ip: str | None = None,
 ) -> object:
     """Uma requisição à API. GET, PATCH e POST passam por aqui.
 
@@ -182,6 +184,9 @@ def _request(
     if params:
         url = f"{url}?{urllib.parse.urlencode(params, doseq=True)}"
     headers = {"Accept": "application/json"}
+    origin = normalized_ip(client_ip)
+    if origin is not None:
+        headers["X-Forwarded-For"] = origin
     body = None
     if payload is not None:
         body = json.dumps(payload).encode("utf-8")
@@ -506,20 +511,22 @@ def consolidate_receipt(receipt_id: str) -> dict:
 # `whoami` é a confirmação do titular do access token recém-emitido.
 
 
-def login(*, email: str, password: str) -> dict:
+def login(*, email: str, password: str, client_ip: str | None = None) -> dict:
     """`POST /login` — troca e-mail/senha pelos tokens. Nunca loga a senha."""
     payload = _request(
         "POST",
         "/login",
         payload={"email": email, "password": password},
         token=None,          # login não leva bearer de sessão
+        client_ip=client_ip,
     )
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /login")
     return payload
 
 
-def register(*, name: str, email: str, password: str, invite: str | None = None) -> dict:
+def register(*, name: str, email: str, password: str, invite: str | None = None,
+             client_ip: str | None = None) -> dict:
     """`POST /register` — cria a conta pendente de confirmação (202).
 
     A resposta é a mesma exista ou não conta com esse e-mail: a tela não é
@@ -536,19 +543,21 @@ def register(*, name: str, email: str, password: str, invite: str | None = None)
         "/register",
         payload=body,
         token=None,
+        client_ip=client_ip,
     )
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /register")
     return payload
 
 
-def resend_verification(*, email: str) -> dict:
+def resend_verification(*, email: str, client_ip: str | None = None) -> dict:
     """`POST /register/resend` — novo link de confirmação (202, resposta opaca)."""
     payload = _request(
         "POST",
         "/register/resend",
         payload={"email": email},
         token=None,
+        client_ip=client_ip,
     )
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /register/resend")
