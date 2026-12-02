@@ -448,6 +448,23 @@ LIMIT %(limit)s OFFSET %(offset)s
 """
 
 
+def _staging_presentation_label(row: dict) -> str:
+    """Rótulo da embalagem sugerida, na leitura de quem revisa.
+
+    Item vendido por peso não tem conteúdo declarado, e "conteúdo não
+    declarado" não ajuda: o que interessa é que a apresentação é por quilo.
+    """
+    quantidade, unidade = row.get("content_quantity"), row.get("content_unit")
+    if quantidade is not None and unidade is not None:
+        return _presentation_label(quantidade, unidade)
+    if (row.get("sale_unit") or "").upper() == "KG":
+        return "vendido por peso (kg)"
+    multipack = row.get("multipack_quantity")
+    if multipack:
+        return f"{int(multipack)} unidades"
+    return "conteúdo não declarado"
+
+
 def _presentation_label(content_quantity: object, content_unit: object) -> str:
     """`1000 ML` quando o conteúdo foi medido; senão a ausência, em texto."""
     if content_quantity is None or content_unit is None:
@@ -1973,9 +1990,7 @@ def _staging_detail(conn, receipt_id: str) -> dict:
         parsed = _match_note_parsed(row.get("match_note"))
         confianca = (parsed or {}).get("confidence")
         linha = dict(row)
-        linha["presentation_label"] = _presentation_label(
-            linha.pop("content_quantity", None), linha.pop("content_unit", None)
-        )
+        linha["presentation_label"] = _staging_presentation_label(linha)
         linha["match_confidence"] = (
             float(confianca) if isinstance(confianca, (int, float)) else None
         )
