@@ -32,6 +32,9 @@ from services.matcher import match_staging_line, normalize_text  # noqa: E402
 
 
 class FakeCursor:
+    def close(self):
+        """`tuple_cursor` fecha o cursor no fim do bloco, como o psycopg2 real."""
+
     """A minimal psycopg2 cursor mock.
 
     The matcher issues at most two queries per call: first the GTIN lookup,
