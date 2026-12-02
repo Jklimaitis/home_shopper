@@ -205,6 +205,11 @@ def apply_review_decision(
 
         out = cur.fetchone()
         state, reviewed, pid, pres_id, source, note = out
+        # A frase do cupom vira vínculo aprendido: a próxima nota do mesmo
+        # mercado com a mesma frase casa sozinha.
+        aprendido = False
+        if decision == DECISION_CONFIRMED and pres_id is not None:
+            aprendido = _aprender_descricao(cur, line_id, str(pres_id))
         result = {
             "line_id": line_id,
             "review_state": state,
@@ -216,6 +221,8 @@ def apply_review_decision(
         }
         if decision == DECISION_NO_MATCH:
             result["catalog_request"] = catalog_request
+        if aprendido:
+            result["description_learned"] = True
         return result
 
 
@@ -274,6 +281,12 @@ def reopen_review_line(
                 f"staging line {line_id} is already consolidated "
                 f"(receipt {receipt_id}, line {line_no})"
             )
+
+        # Desfazer a decisão desfaz o aprendizado: se a frase desta linha virou
+        # mapeamento por ESTA confirmação, ela sai — senão a próxima nota
+        # casaria de novo com o vínculo que a pessoa acabou de desfazer.
+        if presentation_id is not None:
+            _esquecer_descricao(cur, line_id, str(presentation_id))
 
         # O pedido que a linha abriu deixa de valer: encerra com o motivo, não
         # apaga -- o histórico do pedido é o que explica a decisão original.
@@ -359,6 +372,93 @@ def reopen_review_line(
         "receipt_reopened": nota_reaberta,
         "receipt_status": status_nota,
     }
+
+
+def _aprender_descricao(cur, line_id: str, presentation_id: str) -> bool:
+    """Grava a frase do cupom como vínculo aprendido, no escopo da loja.
+
+    O matcher casa descrição por igualdade contra `presentation_sources`. Sem
+    gravar a confirmação humana aqui, a mesma frase ("PAD/PAO FRANCES kg
+    FAB.PROPRIA") volta a pedir validação em toda nota seguinte — foi o que o
+    Jonas apontou com o pão francês.
+
+    Regras, todas de segurança do aprendizado:
+      * só grava quando NÃO existe mapeamento para a frase nesta loja — se já
+        existe e aponta para OUTRA apresentação, duas frases iguais com dois
+        destinos é exatamente o caso ambíguo, e a revisão não escolhe escondido;
+      * `match_source = 'MANUAL'` e `reviewed = TRUE` marcam a linha como
+        aprendida na revisão, para o "Reabrir" poder desfazê-la sem tocar no
+        que veio do carregador legado.
+    """
+    from services.matcher import normalize_text
+
+    cur.execute(
+        "SELECT sl.description_raw, sl.sale_unit, sr.store_id "
+        "  FROM staging_lines sl JOIN staging_receipts sr ON sr.id = sl.receipt_id "
+        " WHERE sl.id = %s",
+        (line_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return False
+    descricao, unidade, loja = row
+    if not descricao or not str(descricao).strip() or loja is None:
+        return False
+    busca = normalize_text(descricao)
+    if not busca:
+        return False
+    if not unidade or not str(unidade).strip():
+        return False
+
+    cur.execute(
+        "SELECT presentation_id FROM presentation_sources "
+        " WHERE store_id = %s AND match_key = %s",
+        (loja, busca),
+    )
+    existentes = {str(r[0]) for r in cur.fetchall()}
+    if existentes:
+        # Já aprendido (ou conflitante): não sobrescreve.
+        return False
+
+    cur.execute(
+        "INSERT INTO presentation_sources "
+        "  (presentation_id, store_id, sale_unit, description_raw, description_search, "
+        "   match_key, match_source, reviewed) "
+        "VALUES (%s, %s, %s, %s, %s, %s, 'MANUAL', TRUE) "
+        "ON CONFLICT ON CONSTRAINT uk_presentation_sources_store_key DO NOTHING",
+        (presentation_id, loja, unidade, descricao, busca, busca),
+    )
+    return cur.rowcount == 1
+
+
+def _esquecer_descricao(cur, line_id: str, presentation_id: str) -> bool:
+    """Desfaz o aprendizado quando a confirmação é desfeita.
+
+    Só apaga o mapeamento que a própria revisão gravou (`match_source =
+    'MANUAL'` + `reviewed`), e só o que aponta para esta apresentação com esta
+    frase. O que veio do carregador legado fica.
+    """
+    from services.matcher import normalize_text
+
+    cur.execute(
+        "SELECT sl.description_raw, sr.store_id "
+        "  FROM staging_lines sl JOIN staging_receipts sr ON sr.id = sl.receipt_id "
+        " WHERE sl.id = %s",
+        (line_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return False
+    descricao, loja = row
+    if not descricao or loja is None:
+        return False
+    cur.execute(
+        "DELETE FROM presentation_sources "
+        " WHERE store_id = %s AND match_key = %s AND presentation_id = %s "
+        "   AND match_source = 'MANUAL' AND reviewed",
+        (loja, normalize_text(descricao), presentation_id),
+    )
+    return cur.rowcount == 1
 
 
 # ----------------------------------------------------------------------------
