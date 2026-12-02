@@ -48,6 +48,10 @@ SELECT p.id,
    AND p.brand_status IS NULL
    AND p.brand_origem IS NULL;
 
+-- Leitura pela aplicação segue a regra da base: objeto novo lido pela API leva
+-- GRANT explícito; sem isso a rota dá 500 no fio enquanto o teste com dublê passa.
+GRANT SELECT ON v_products_brand_undeclared TO hs_app;
+
 COMMENT ON VIEW v_products_brand_undeclared IS
     'Produtos com marca preenchida e sem procedencia declarada (catálogo anterior '
     'à db/026 ou escrita que não informou origem). Alvo de curadoria: enquanto houver '
@@ -60,6 +64,10 @@ DECLARE
 BEGIN
     IF to_regclass('public.v_products_brand_undeclared') IS NULL THEN
         RAISE EXCEPTION 'v_products_brand_undeclared ausente';
+    END IF;
+
+    IF NOT has_table_privilege('hs_app', 'public.v_products_brand_undeclared', 'SELECT') THEN
+        RAISE EXCEPTION 'hs_app sem SELECT em v_products_brand_undeclared';
     END IF;
 
     SELECT count(*) INTO n FROM v_products_brand_undeclared;
