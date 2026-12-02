@@ -1,6 +1,16 @@
 import os
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import UUID
+
+# `services/` vive na raiz do repositorio. A API entra por `main.py`, que já
+# ajusta o caminho, mas scripts e sondas importam `auth` direto a partir de
+# `api/`; sem esta linha o import de `services.catalog_access` falha e o módulo
+# deixa de ser utilizável fora do servidor HTTP.
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials

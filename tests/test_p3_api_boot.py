@@ -36,3 +36,24 @@ class ApiBootTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         self.assertIn("BOOT OK", result.stdout)
+
+
+class AuthModuleBootTests(unittest.TestCase):
+    def test_auth_imports_from_api_directory_without_the_app(self):
+        env = {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "HOME": os.environ.get("HOME", "/tmp"),
+            "AUTH_PEPPER": "pepper-sintetico-de-teste",
+            "JWT_SECRET_KEY": "0123456789abcdef0123456789abcdef",
+            "CATALOG_ADMIN_USER_IDS": "11111111-1111-4111-8111-111111111111",
+            "PYTHONPATH": "",
+        }
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import sys; sys.path.insert(0, ''); import auth; "
+             "print('ADMIN', sorted(auth.CATALOG_ADMIN_IDS))"],
+            cwd=str(ROOT / "api"),
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertIn("ADMIN ['11111111-1111-4111-8111-111111111111']", result.stdout)
