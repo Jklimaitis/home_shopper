@@ -77,7 +77,8 @@ class FakeConnection:
         self._desc_rows = desc_rows
         self.closed = closed
 
-    def cursor(self):
+    def cursor(self, **kwargs):
+        # psycopg2 real aceita `cursor_factory`; o serviço pede tuplas.
         if self.closed:
             raise RuntimeError("connection closed")
         return FakeCursor(self._gtin_row, self._desc_rows)
