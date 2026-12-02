@@ -412,7 +412,7 @@ def _aprender_descricao(cur, line_id: str, presentation_id: str) -> bool:
 
     cur.execute(
         "SELECT presentation_id FROM presentation_sources "
-        " WHERE store_id = %s AND match_key = %s",
+        " WHERE store_id = %s AND description_search = %s",
         (loja, busca),
     )
     existentes = {str(r[0]) for r in cur.fetchall()}
@@ -420,13 +420,14 @@ def _aprender_descricao(cur, line_id: str, presentation_id: str) -> bool:
         # Já aprendido (ou conflitante): não sobrescreve.
         return False
 
+    # `match_key` é coluna GERADA (regex da descrição): não entra no INSERT.
     cur.execute(
         "INSERT INTO presentation_sources "
         "  (presentation_id, store_id, sale_unit, description_raw, description_search, "
-        "   match_key, match_source, reviewed) "
-        "VALUES (%s, %s, %s, %s, %s, %s, 'MANUAL', TRUE) "
+        "   match_source, reviewed) "
+        "VALUES (%s, %s, %s, %s, %s, 'MANUAL', TRUE) "
         "ON CONFLICT ON CONSTRAINT uk_presentation_sources_store_key DO NOTHING",
-        (presentation_id, loja, unidade, descricao, busca, busca),
+        (presentation_id, loja, unidade, descricao, busca),
     )
     return cur.rowcount == 1
 
@@ -454,7 +455,7 @@ def _esquecer_descricao(cur, line_id: str, presentation_id: str) -> bool:
         return False
     cur.execute(
         "DELETE FROM presentation_sources "
-        " WHERE store_id = %s AND match_key = %s AND presentation_id = %s "
+        " WHERE store_id = %s AND description_search = %s AND presentation_id = %s "
         "   AND match_source = 'MANUAL' AND reviewed",
         (loja, normalize_text(descricao), presentation_id),
     )

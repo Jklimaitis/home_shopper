@@ -159,9 +159,9 @@ class LearnedDescriptionTests(unittest.TestCase):
             with self.conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO presentation_sources (presentation_id, store_id, sale_unit, "
-                    "  description_raw, description_search, match_key) "
+                    "  description_raw, description_search) "
                     "VALUES (%s, %s, 'KG', 'PAD/PAO FRANCES kg FAB.PROPRIA', "
-                    "        'pad/pao frances kg fab.propria', 'pad/pao frances kg fab.propria')",
+                    "        'pad/pao frances kg fab.propria')",
                     (PRESENTATION_ID, STORE_ID))
         with self.conn:
             apply_review_decision(self.conn, self.line, "CONFIRMED",
@@ -179,10 +179,9 @@ class LearnedDescriptionTests(unittest.TestCase):
             with self.conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO presentation_sources (presentation_id, store_id, sale_unit, "
-                    "  description_raw, description_search, match_key, match_source, reviewed) "
+                    "  description_raw, description_search, match_source, reviewed) "
                     "VALUES (%s, %s, 'KG', 'PAD/PAO FRANCES kg FAB.PROPRIA', "
-                    "        'pad/pao frances kg fab.propria', 'pad/pao frances kg fab.propria', "
-                    "        'MANUAL', TRUE)",
+                    "        'pad/pao frances kg fab.propria', 'MANUAL', TRUE)",
                     (OUTRA_APRESENTACAO, STORE_ID))
         with self.conn:
             apply_review_decision(self.conn, self.line, "CONFIRMED",
