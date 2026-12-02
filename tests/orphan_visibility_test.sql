@@ -64,7 +64,7 @@ INSERT INTO products (name, brand, brand_status, brand_origem, base_unit) VALUES
     ('Produto Orfao',      'Marca X', 'com_marca', 'derivado', 'UN'),
     ('Produto Comparavel', 'Marca Y', 'com_marca', 'derivado', 'UN'),
     ('Produto So Preco',   'Marca Z', 'com_marca', 'derivado', 'UN'),
-    ('Produto So Staging', 'Marca W', 'UN');
+    ('Produto So Staging', 'Marca W', 'com_marca', 'derivado', 'UN');
 
 INSERT INTO presentations
     (product_id, sale_unit_recognized, content_kind, content_quantity,
