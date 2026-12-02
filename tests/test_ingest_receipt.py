@@ -87,9 +87,12 @@ class IngestIdempotencyTests(unittest.TestCase):
                     barrier.wait(timeout=5)
                 return self.cur.execute(sql,args)
             def fetchone(self): return self.cur.fetchone()
+            def close(self): return self.cur.close()
         class ConnectionGate:
             def __init__(self,conn): self.conn=conn
-            def cursor(self): return CursorGate(self.conn.cursor())
+            # O contrato real aceita `cursor_factory`; `services.cursors.tuple_cursor`
+            # depende disso para forcar tuplas quando a conexao e RealDictCursor.
+            def cursor(self,**kwargs): return CursorGate(self.conn.cursor(**kwargs))
         def worker():
             c=psycopg2.connect(self.dsn)
             try:

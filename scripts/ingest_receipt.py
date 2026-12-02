@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import psycopg2
 from dotenv import load_dotenv
+from services.cursors import tuple_cursor
 from services.matcher import MatchResult, match_staging_line
 # Reuso do crivo que o loader histórico já aplica ao código observado, em vez de
 # uma segunda regra para a mesma coluna.
@@ -226,7 +227,10 @@ def resolve_or_create_store(conn, cnpj: Optional[str], store_name: str) -> Optio
     if not cnpj:
         return None
 
-    with conn.cursor() as cur:
+    # `tuple_cursor` e obrigatorio aqui: a API entrega conexao com RealDictCursor
+    # e o retorno e lido por posicao (`row[0]`). Com a fabrica padrao o fetch
+    # devolve dict e a leitura levanta KeyError: 0 -- o upload pela API morria.
+    with tuple_cursor(conn) as cur:
         cur.execute("""
             INSERT INTO stores (name, cnpj)
             VALUES (%s, %s)
@@ -253,7 +257,7 @@ def insert_staging_receipt(
     source: str,
     file_path: Optional[str] = None
 ) -> uuid.UUID: # Insere em staging_receipts e retorna o receipt_id (UUID).
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         # O índice decide a duplicata atomicamente por usuário, origem e
         # referência normalizada; não consultar referências de outros titulares.
         store_id = resolve_or_create_store(conn, note.get("store_cnpj"), note.get("store_name"))
@@ -289,7 +293,7 @@ def insert_staging_lines(conn, receipt_id: uuid.UUID, items: list[dict]) -> dict
     """Insere em staging_lines rodando o matcher para cada linha."""
     stats = {"BARCODE": 0, "DESCRIPTION": 0, "ALIAS": 0, "NONE": 0}
 
-    with conn.cursor() as cur:
+    with tuple_cursor(conn) as cur:
         cur.execute("SELECT store_id FROM staging_receipts WHERE id = %s", (str(receipt_id),))
         receipt = cur.fetchone()
         if receipt is None:
