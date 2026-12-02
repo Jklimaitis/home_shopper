@@ -1,69 +1,72 @@
 -- ============================================================================
--- 039 -- P4: coerência de marca vale para toda escrita nova
+-- 039 -- P4: marca sem procedência fica visível (não proibida)
 -- ============================================================================
 --
 -- O QUE MUDA
---   `ck_products_brand_coerente` passa a exigir que marca, status e origem
---   andem juntos: não existe mais produto com `brand` preenchida e as duas
---   colunas de procedência nulas sendo criado por engano.
+--   Cria `v_products_brand_undeclared`: produtos com `brand` preenchida e as
+--   colunas de procedência (`brand_status`, `brand_origem`) nulas. Nada de DML,
+--   nada de constraint nova.
 --
--- POR QUE `NOT VALID`
---   Medido no banco vivo em 2026-12-02: **28 produtos** têm `brand` preenchida
---   com `brand_status` e `brand_origem` nulos — catálogo anterior à `db/026`,
---   cuja procedência real é desconhecida. Reclassificá-los seria inventar
---   origem ("derivado" ou "informado") sem evidência; apagá-los seria perder
---   dado curado. `NOT VALID` fecha a porta para escrita nova e deixa os 28
---   legados intactos, visíveis e pendentes de curadoria:
+-- POR QUE NÃO UMA CONSTRAINT MAIS DURA
+--   A revisão sugeria apertar `ck_products_brand_coerente` para exigir
+--   status/origem sempre que houver `brand`. Medido no banco vivo em
+--   2026-12-02 antes de decidir:
 --
---     SELECT count(*) FROM products
---      WHERE brand IS NOT NULL AND brand_status IS NULL AND brand_origem IS NULL;
+--     * `brand_origem` preenchida com `brand_status` nula: **0 linhas** -- a
+--       constraint atual (db/026) já recusa essa combinação; o achado, nesse
+--       ponto, não se reproduz.
+--     * `brand` preenchida com status e origem nulas: **28 produtos** do
+--       catálogo anterior à db/026. É o estado "herdado, sem procedência".
 --
---   Quando a curadoria terminar, `ALTER TABLE products VALIDATE CONSTRAINT
---   ck_products_brand_coerente;` promove a constrição sem reescrever a tabela
---   (só uma varredura com lock fraco).
+--   Proibir essa forma tornaria o legado inescrevível (inclusive em teste, que
+--   precisa representá-lo) e forçaria a inventar procedência -- "derivado" ou
+--   "informado" -- para 28 produtos cuja origem ninguém registrou. Fechar o
+--   achado por **visibilidade** preserva a verdade do dado e mantém a lacuna
+--   mensurável até a curadoria.
+--
+--   A escrita que sabe a procedência passa a declará-la em vez de deixar nulo:
+--   `POST /products` e `scripts/curadoria_pedidos.py` gravam
+--   `brand_status = 'com_marca'` e `brand_origem = 'informado'` quando a marca
+--   é informada por quem cuida do catálogo.
+--
+-- USO
+--   SELECT count(*) FROM v_products_brand_undeclared;            -- tamanho
+--   SELECT id, name, brand FROM v_products_brand_undeclared;     -- curadoria
 --
 -- ORDEM
---   Depois da `db/026`. Não altera dados. Recria a constraint a cada execução
---   (o resultado é o mesmo texto), então reaplicar é no-op de estrutura.
+--   Depois da `db/026`. Idempotente: `CREATE OR REPLACE VIEW`.
 -- ============================================================================
 BEGIN;
 
--- Troca incondicional: a definição antiga (db/026) também contém
--- "brand_origem IS NOT NULL" e qualquer detecção por substring a confundiria
--- com a nova. Recriar é idempotente por construção -- o resultado é o mesmo
--- texto de constraint -- e roda numa transação só.
-ALTER TABLE products DROP CONSTRAINT IF EXISTS ck_products_brand_coerente;
-ALTER TABLE products ADD CONSTRAINT ck_products_brand_coerente CHECK (
-    (brand_status IS NULL AND brand_origem IS NULL AND brand IS NULL)
-    OR (brand_status = 'com_marca' AND brand IS NOT NULL AND brand_origem IS NOT NULL)
-    OR (brand_status = 'sem_marca' AND brand IS NULL AND brand_origem IS NULL)
-    OR (brand_status = 'pendente' AND brand IS NULL AND brand_origem IS NULL)
-) NOT VALID;
+CREATE OR REPLACE VIEW v_products_brand_undeclared AS
+SELECT p.id,
+       p.name,
+       p.brand,
+       p.created_at
+  FROM products p
+ WHERE p.brand IS NOT NULL
+   AND p.brand_status IS NULL
+   AND p.brand_origem IS NULL;
+
+COMMENT ON VIEW v_products_brand_undeclared IS
+    'Produtos com marca preenchida e sem procedencia declarada (catálogo anterior '
+    'à db/026 ou escrita que não informou origem). Alvo de curadoria: enquanto houver '
+    'linha aqui, o rótulo de marca não tem procedência.';
 
 DO $$
 DECLARE
-    v_def TEXT;
-    v_legado INTEGER;
-    v_marcados INTEGER;
+    n INTEGER;
+    total INTEGER;
 BEGIN
-    SELECT pg_get_constraintdef(oid) INTO v_def
-      FROM pg_constraint
-     WHERE conname = 'ck_products_brand_coerente';
-
-    IF v_def IS NULL
-       OR position('brand_origem IS NOT NULL' IN v_def) = 0
-       OR position('brand_origem IS NULL' IN v_def) = 0
-       OR position('brand IS NULL' IN v_def) = 0 THEN
-        RAISE EXCEPTION 'ck_products_brand_coerente ausente ou sem as clausulas de coerencia';
+    IF to_regclass('public.v_products_brand_undeclared') IS NULL THEN
+        RAISE EXCEPTION 'v_products_brand_undeclared ausente';
     END IF;
 
-    SELECT count(*) INTO v_marcados FROM products WHERE brand IS NOT NULL;
-    SELECT count(*) INTO v_legado
-      FROM products
-     WHERE brand IS NOT NULL AND brand_status IS NULL AND brand_origem IS NULL;
+    SELECT count(*) INTO n FROM v_products_brand_undeclared;
+    SELECT count(*) INTO total FROM products WHERE brand IS NOT NULL;
 
-    RAISE NOTICE 'RESULT: PASS -- marca exige status+origem em escrita nova; % produto(s) com marca, % legado(s) pendente(s) de curadoria',
-        v_marcados, v_legado;
+    RAISE NOTICE 'RESULT: PASS -- % produto(s) com marca, % sem procedencia visivel em v_products_brand_undeclared',
+        total, n;
 END $$;
 
 COMMIT;

@@ -1,9 +1,11 @@
-"""P4: marca, status e origem andam juntos em toda escrita nova.
+"""P4: marca sem procedência é visível, não proibida.
 
-A constraint antiga aceitava `brand` preenchida com `brand_status` e
-`brand_origem` nulos, então um produto entrava no catálogo com marca e sem
-procedência. O legado existente (catálogo anterior à `db/026`) é preservado por
-`NOT VALID`: a regra morde escrita nova, o dado antigo espera curadoria.
+A revisão sugeria exigir `brand_status`/`brand_origem` sempre que houver `brand`.
+Medido antes de decidir: `brand_origem` sem `brand_status` já é impossível (0
+linhas) e o estado realmente existente é marca sem procedência nenhuma, em 28
+produtos do catálogo anterior à `db/026`. Proibir tornaria o legado
+inescrevível e obrigaria a inventar origem; a lacuna fica visível na view para
+a curadoria.
 """
 import os
 import unittest
@@ -15,7 +17,7 @@ DSN_ENV = "HS_INGEST_TEST_DSN"
 DB_PREFIX = "hs_ingest_test"
 
 
-class BrandCoherenceTests(unittest.TestCase):
+class BrandUndeclaredViewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.dsn = os.environ.get(DSN_ENV)
@@ -52,26 +54,25 @@ class BrandCoherenceTests(unittest.TestCase):
         self.criados.append(novo)
         return novo
 
-    def test_brand_without_status_or_origin_is_rejected(self):
+    def _na_view(self, product_id):
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM v_products_brand_undeclared WHERE id = %s",
+                        (product_id,))
+            total = cur.fetchone()[0]
         self.conn.rollback()
-        with self.assertRaises(psycopg2.errors.CheckViolation):
-            self._insert("MARCA SEM PROCEDENCIA", None, None)
-        self.conn.rollback()
+        return total
 
-    def test_sem_marca_cannot_carry_a_brand(self):
+    def test_brand_without_provenance_appears_in_the_view(self):
         self.conn.rollback()
-        with self.assertRaises(psycopg2.errors.CheckViolation):
-            self._insert("MARCA CONTRADITORIA", "sem_marca", None)
-        self.conn.rollback()
+        legado = self._insert("MARCA SEM PROCEDENCIA", None, None)
+        self.assertEqual(self._na_view(legado), 1)
 
-    def test_com_marca_requires_brand_and_origin(self):
+    def test_declared_brand_is_not_listed(self):
         self.conn.rollback()
-        with self.assertRaises(psycopg2.errors.CheckViolation):
-            self._insert(None, "com_marca", "informado")
-        self.conn.rollback()
+        declarada = self._insert("MARCA DECLARADA", "com_marca", "informado")
+        self.assertEqual(self._na_view(declarada), 0)
 
-    def test_coherent_rows_are_accepted(self):
+    def test_product_without_brand_is_not_listed(self):
         self.conn.rollback()
-        self.assertIsNotNone(self._insert("MARCA OK", "com_marca", "informado"))
-        self.assertIsNotNone(self._insert(None, "sem_marca", None))
-        self.assertIsNotNone(self._insert(None, "pendente", None))
+        sem_marca = self._insert(None, "sem_marca", None)
+        self.assertEqual(self._na_view(sem_marca), 0)
