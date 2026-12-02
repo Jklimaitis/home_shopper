@@ -150,6 +150,25 @@ def apply_review_decision(
                 raise ValueError(
                     "CONFIRMED requires the full link: product_id and presentation_id"
                 )
+            # Confira o conteúdo ANTES de gravar a decisão e aprender a frase.
+            # A chave composta evita ler a apresentação de outro produto.
+            cur.execute(
+                "SELECT sl.description_raw, pr.content_kind, pr.content_quantity, pr.content_unit, "
+                "pr.multipack_quantity "
+                "FROM staging_lines sl CROSS JOIN presentations pr "
+                "WHERE sl.id = %s AND pr.id = %s AND pr.product_id = %s "
+                "FOR SHARE OF pr",
+                (line_id, presentation_id, product_id),
+            )
+            presentation = cur.fetchone()
+            if presentation is None:
+                raise ValueError("Apresentação não encontrada para o produto selecionado")
+            from services.presentation import validate_receipt_measure
+            description, kind, quantity, unit, multipack = presentation
+            validate_receipt_measure(
+                description, content_kind=kind, content_quantity=quantity, content_unit=unit,
+                multipack_quantity=multipack,
+            )
             # Provenance of the LINK: a proposal the matcher found keeps the
             # match_source that explains it (db/008: match_source is the
             # provenance, not the review decision); a line nobody linked is

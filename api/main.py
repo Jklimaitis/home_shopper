@@ -42,6 +42,7 @@ from services.mailer import (  # noqa: E402
     send_account_exists_email, send_verification_email,
 )
 from services.nfce_pdf import NfcePdfError, parse_nfce_pdf  # noqa: E402
+from services.presentation import PresentationMeasureConflict  # noqa: E402
 from scripts.ingest_receipt import (  # noqa: E402
     insert_staging_lines, insert_staging_receipt, parse_note,
 )
@@ -438,7 +439,8 @@ class CatalogOptions(BaseModel):
 CATALOG_OPTIONS_SQL = """
 SELECT p.id AS product_id, p.name AS product_name, p.brand, p.base_unit,
        pr.id AS presentation_id, pr.content_quantity, pr.content_unit,
-       pr.factor_base, count(*) OVER () AS total_matched
+       pr.factor_base, pr.multipack_quantity, pr.sale_unit_recognized,
+       count(*) OVER () AS total_matched
 FROM products p
 JOIN presentations pr ON pr.product_id = p.id
 WHERE p.merged_into IS NULL
@@ -449,30 +451,31 @@ LIMIT %(limit)s OFFSET %(offset)s
 
 
 def _staging_presentation_label(row: dict) -> str:
-    """Rótulo da embalagem sugerida, na leitura de quem revisa.
-
-    Item vendido por peso não tem conteúdo declarado, e "conteúdo não
-    declarado" não ajuda: o que interessa é que a apresentação é por quilo.
-    """
-    quantidade, unidade = row.get("content_quantity"), row.get("content_unit")
-    if quantidade is not None and unidade is not None:
-        return _presentation_label(quantidade, unidade)
-    if (row.get("sale_unit") or "").upper() == "KG":
-        return "vendido por peso (kg)"
-    multipack = row.get("multipack_quantity")
-    if multipack:
-        return f"{int(multipack)} unidades"
-    return "conteúdo não declarado"
+    """Mesmo rótulo na sugestão e na busca; unidade da forma, não alias fiscal."""
+    return _presentation_label(
+        row.get("content_quantity"), row.get("content_unit"),
+        multipack_quantity=row.get("multipack_quantity"),
+        sale_unit=row.get("sale_unit_recognized"),
+    )
 
 
-def _presentation_label(content_quantity: object, content_unit: object) -> str:
-    """`1000 ML` quando o conteúdo foi medido; senão a ausência, em texto."""
+def _presentation_label(content_quantity: object, content_unit: object, *,
+                        multipack_quantity=None, sale_unit=None) -> str:
+    """Conteúdo individual, quantidade do pack, total e unidade de venda."""
     if content_quantity is None or content_unit is None:
-        return "conteúdo não declarado"
-    quantity = Decimal(str(content_quantity)).normalize()
-    # 500.000000 -> "500" ; 1000.000000 -> "1E+3" precisa de formato fixo.
-    text = format(quantity, "f")
-    return f"{text} {content_unit}"
+        if sale_unit == "KG":
+            return "vendido por peso (kg)"
+        label = (f"{multipack_quantity} unidades · conteúdo individual não declarado"
+                 if multipack_quantity else "conteúdo não declarado")
+    else:
+        quantity = Decimal(str(content_quantity)).normalize()
+        label = f"{quantity:f} {content_unit}"
+        if multipack_quantity:
+            total = (quantity * multipack_quantity).normalize()
+            label = f"{multipack_quantity} × {label} (total {total:f} {content_unit})"
+    if sale_unit:
+        label += f" · venda: {sale_unit}"
+    return label
 
 
 @app.get("/catalog/options", response_model=CatalogOptions)
@@ -512,9 +515,7 @@ def catalog_options(
             "brand": row["brand"],
             "base_unit": row["base_unit"],
             "presentation_id": row["presentation_id"],
-            "presentation_label": _presentation_label(
-                row["content_quantity"], row["content_unit"]
-            ),
+            "presentation_label": _staging_presentation_label(row),
             "content_quantity": row["content_quantity"],
             "content_unit": row["content_unit"],
             "factor_base": row["factor_base"],
@@ -1884,7 +1885,7 @@ STAGING_LINES_SQL = """
            sl.reviewed, sl.discarded, sl.match_note,
            p.name AS product_name, p.brand AS product_brand,
            pr.content_quantity, pr.content_unit, pr.factor_base,
-           pr.multipack_quantity
+           pr.multipack_quantity, pr.sale_unit_recognized
     FROM staging_lines sl
     LEFT JOIN products p ON p.id = sl.product_id
     LEFT JOIN presentations pr
@@ -2194,6 +2195,9 @@ def decide_staging_line(
                     match_note=reason,
                     actor_user_id=user_id,
                 )
+        except PresentationMeasureConflict as exc:
+            # Mensagem de domínio controlada, sem descrição privada nem SQL.
+            raise HTTPException(status_code=409, detail=str(exc))
         except ValueError:
             # O pydantic já barrou payload inválido (422); o que o serviço
             # recusa além disso é conflito com o estado da linha.

@@ -398,7 +398,8 @@ class StagingQueryIntegrationTests(unittest.TestCase):
         body = self.app.list_staging_lines(receipt_id=self.receipt_a, user_id=self.a)
         primeira = body["lines"][0]
         self.assertEqual(primeira["product_name"], "mexerica morgot kg")
-        self.assertEqual(primeira["presentation_label"], "conteúdo não declarado")
+        # P2: a forma é KG; o alias fiscal da linha não apaga esse dado.
+        self.assertEqual(primeira["presentation_label"], "vendido por peso (kg)")
         self.assertEqual(primeira["match_confidence"], 0.9)
 
     def test_a_line_without_link_has_no_suggested_name(self):

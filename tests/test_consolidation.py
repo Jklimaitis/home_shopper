@@ -289,7 +289,7 @@ class TestApplyReviewDecision(ConsolidationTestBase):
 
         rid = self.make_receipt()
         lid = self.make_line(
-            rid, 1,
+            rid, 1, description="LEITE UHT INTEGRAL 1L",
             product_id="44444444-4444-4444-4444-444444444444",
             presentation_id="66666666-6666-6666-6666-666666666666",
             match_source="DESCRIPTION",

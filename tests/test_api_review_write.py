@@ -479,6 +479,18 @@ class StagingWriteIntegrationTests(unittest.TestCase):
 
     # -- decisão por linha ---------------------------------------------------
 
+    def test_measure_conflict_returns_actionable_409_without_writing(self):
+        rid = self._receipt(self.a)
+        line = self._line(rid, 1, description="ARROZ SINTETICO 1KG")
+        before = self._state(line)
+        error = self._assert_status(409, lambda: self._decide(
+            rid, line, "CONFIRMED", product_id=PROD_RICE, presentation_id=PRES_RICE,
+        ))
+        self.assertIn("1000 G", error.detail)
+        self.assertIn("5000 G", error.detail)
+        self.assertIn("Selecione", error.detail)
+        self.assertEqual(self._state(line), before)
+
     def test_confirm_decision_persists_and_leaves_the_global_catalogue_alone(self):
         rid, rice, _ = self._pair()
         before = self._counts()
