@@ -43,10 +43,13 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- Produtos e apresentações (necessários para line_items e price_refs)
-INSERT INTO products (id, name, brand, base_unit)
+-- Marca com procedência declarada: desde `db/039` produto com `brand` exige
+-- `brand_status = 'com_marca'` e `brand_origem`. Fixture antiga gravava só a
+-- marca e passou a violar `ck_products_brand_coerente`.
+INSERT INTO products (id, name, brand, brand_status, brand_origem, base_unit)
 VALUES
-  ('88888888-8888-8888-8888-888888888888', 'Produto Teste A', 'Marca A', 'UN'),
-  ('99999999-9999-9999-9999-999999999999', 'Produto Teste B', 'Marca B', 'G')
+  ('88888888-8888-8888-8888-888888888888', 'Produto Teste A', 'Marca A', 'com_marca', 'derivado', 'UN'),
+  ('99999999-9999-9999-9999-999999999999', 'Produto Teste B', 'Marca B', 'com_marca', 'derivado', 'G')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO presentations (id, product_id, factor_base, content_kind, content_quantity, content_unit, sale_unit_recognized)

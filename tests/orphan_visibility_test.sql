@@ -60,10 +60,10 @@ INSERT INTO stores (name, cnpj, ibge_code, trade_name) VALUES
     ('Store One', '11111111111111', '3550308', 'ONE'),
     ('Store Two', '22222222222222', '3550308', 'TWO');
 
-INSERT INTO products (name, brand, base_unit) VALUES
-    ('Produto Orfao',      'Marca X', 'UN'),
-    ('Produto Comparavel', 'Marca Y', 'UN'),
-    ('Produto So Preco',   'Marca Z', 'UN'),
+INSERT INTO products (name, brand, brand_status, brand_origem, base_unit) VALUES
+    ('Produto Orfao',      'Marca X', 'com_marca', 'derivado', 'UN'),
+    ('Produto Comparavel', 'Marca Y', 'com_marca', 'derivado', 'UN'),
+    ('Produto So Preco',   'Marca Z', 'com_marca', 'derivado', 'UN'),
     ('Produto So Staging', 'Marca W', 'UN');
 
 INSERT INTO presentations

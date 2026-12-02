@@ -572,9 +572,16 @@ def create_product(product: ProductCreate):
     conn = get_connection()
     cur = conn.cursor()
     try:
+        # `db/039`: marca exige status e origem. Quem informa a marca é o admin,
+        # então a procedência é "informado"; sem marca, nada é declarado.
+        marca = (product.brand or "").strip() or None
         cur.execute(
-            "INSERT INTO products (name, brand, base_unit) VALUES (%s, %s, %s) RETURNING id, name, brand, base_unit",
-            (product.name, product.brand, base_unit),
+            "INSERT INTO products (name, brand, brand_status, brand_origem, base_unit) "
+            "VALUES (%s, %s, %s, %s, %s) RETURNING id, name, brand, base_unit",
+            (product.name, marca,
+             "com_marca" if marca else None,
+             "informado" if marca else None,
+             base_unit),
         )
         new_product = cur.fetchone()
         conn.commit() # SALVA NO BANCO!

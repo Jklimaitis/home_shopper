@@ -32,11 +32,11 @@ INSERT INTO categories (name) VALUES ('Meat and cold cuts')
     RETURNING id AS fx_category \gset
 
 -- Base unit G: the whole receipt is mass.
-INSERT INTO products (name, category_id, brand, base_unit) VALUES
-    ('Chicken leg Swift',   :'fx_category'::uuid, 'Swift', 'G'),
-    ('Surimi sticks Swift', :'fx_category'::uuid, 'Swift', 'G'),
-    ('Minced beef Combo',   :'fx_category'::uuid, 'Combo', 'G'),
-    ('Beef tripe Combo',    :'fx_category'::uuid, 'Combo', 'G');
+INSERT INTO products (name, category_id, brand, brand_status, brand_origem, base_unit) VALUES
+    ('Chicken leg Swift',   :'fx_category'::uuid, 'Swift', 'com_marca', 'derivado', 'G'),
+    ('Surimi sticks Swift', :'fx_category'::uuid, 'Swift', 'com_marca', 'derivado', 'G'),
+    ('Minced beef Combo',   :'fx_category'::uuid, 'Combo', 'com_marca', 'derivado', 'G'),
+    ('Beef tripe Combo',    :'fx_category'::uuid, 'Combo', 'com_marca', 'derivado', 'G');
 
 INSERT INTO synonyms (term, expands_to) VALUES
     ('herc',  'hercules'),
@@ -323,8 +323,8 @@ DO $$
 DECLARE v_blocked BOOLEAN := false;
 BEGIN
     BEGIN
-        INSERT INTO products (name, category_id, brand, base_unit)
-        SELECT 'Surimi sticks Swift', id, 'Swift', 'G'
+        INSERT INTO products (name, category_id, brand, brand_status, brand_origem, base_unit)
+        SELECT 'Surimi sticks Swift', id, 'Swift', 'com_marca', 'derivado', 'G'
           FROM categories WHERE name = 'Meat and cold cuts';
     EXCEPTION WHEN unique_violation THEN v_blocked := true;
     END;
@@ -397,8 +397,8 @@ END $$;
 DO $$
 DECLARE v_product UUID; v_no_col BOOLEAN; v_code_in_staging BOOLEAN;
 BEGIN
-    INSERT INTO products (name, category_id, brand, base_unit)
-        SELECT 'Ground coffee', id, 'Cafe', 'G'
+    INSERT INTO products (name, category_id, brand, brand_status, brand_origem, base_unit)
+        SELECT 'Ground coffee', id, 'Cafe', 'com_marca', 'derivado', 'G'
           FROM categories WHERE name = 'Meat and cold cuts'
         RETURNING id INTO v_product;
     INSERT INTO presentations (product_id, sale_unit_recognized, content_kind,
@@ -1209,8 +1209,8 @@ BEGIN
     INSERT INTO stores (name, cnpj, ibge_code, trade_name)
         VALUES ('Window Store', '00000000000002', '3550308', 'WSTORE')
         RETURNING id INTO v_store;
-    INSERT INTO products (name, category_id, brand, base_unit)
-        SELECT 'Window test product', id, 'WinB', 'G' FROM categories LIMIT 1
+    INSERT INTO products (name, category_id, brand, brand_status, brand_origem, base_unit)
+        SELECT 'Window test product', id, 'WinB', 'com_marca', 'derivado', 'G' FROM categories LIMIT 1
         RETURNING id INTO v_prod;
 
     INSERT INTO price_refs (user_id, product_id, store_id, ref_date, base_unit,

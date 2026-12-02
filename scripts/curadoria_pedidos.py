@@ -145,9 +145,15 @@ def criar(conn, plano: list[dict], religar_consolidadas: bool = False) -> dict:
                 produto = str(uuid.uuid4())
                 apresentacao = str(uuid.uuid4())
                 cur.execute(
-                    "INSERT INTO products (id, name, brand, category_id, base_unit, store_made) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (produto, item["nome"], item["marca"], entrada["categoria_id"], base_unit,
+                    # `db/039`: marca exige status e origem; a curadoria informa
+                    # a marca, então a procedência é "informado".
+                    "INSERT INTO products (id, name, brand, brand_status, brand_origem, "
+                    "                      category_id, base_unit, store_made) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (produto, item["nome"], item["marca"],
+                     "com_marca" if item.get("marca") else None,
+                     "informado" if item.get("marca") else None,
+                     entrada["categoria_id"], base_unit,
                      bool(item.get("store_made", False))),
                 )
                 cur.execute(

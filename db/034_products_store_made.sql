@@ -33,7 +33,25 @@
 
 BEGIN;
 
-ALTER TABLE products ADD COLUMN IF NOT EXISTS store_made BOOLEAN NOT NULL DEFAULT FALSE;
+DO $$
+DECLARE
+    v_existia BOOLEAN;
+BEGIN
+    SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'store_made'
+    ) INTO v_existia;
+
+    IF NOT v_existia THEN
+        ALTER TABLE products ADD COLUMN store_made BOOLEAN NOT NULL DEFAULT FALSE;
+    END IF;
+
+    -- Guardado na transação: a prova "nenhum produto marcado" só faz sentido
+    -- quando a coluna nasce agora. Depois do primeiro uso legítimo do recurso
+    -- existem produtos marcados, e reaplicar a migração não pode falhar por
+    -- isso.
+    PERFORM set_config('hs.store_made_criada_agora', CASE WHEN v_existia THEN '0' ELSE '1' END, true);
+END $$;
 
 DO $$
 BEGIN
@@ -52,7 +70,10 @@ CREATE INDEX IF NOT EXISTS ix_products_store_made ON products (id)
 -- Self-check
 -- -----------------------------------------------------------------------------
 DO $$
-DECLARE n INTEGER;
+DECLARE
+    n INTEGER;
+    v_marcados INTEGER;
+    v_criada_agora BOOLEAN := coalesce(current_setting('hs.store_made_criada_agora', true), '0') = '1';
 BEGIN
     SELECT count(*) INTO n
       FROM information_schema.columns
@@ -61,12 +82,17 @@ BEGIN
         RAISE EXCEPTION 'products.store_made ausente ou nulável';
     END IF;
 
-    SELECT count(*) INTO n FROM products WHERE store_made;
-    IF n > 0 THEN
-        RAISE EXCEPTION 'a migracao nao marca produto; encontrados % marcados', n;
+    SELECT count(*) INTO v_marcados FROM products WHERE store_made;
+
+    IF v_criada_agora AND v_marcados > 0 THEN
+        -- Na criação a coluna nasce FALSE para todo mundo: se já houver marca,
+        -- a migração mexeu em dado que não era dela.
+        RAISE EXCEPTION 'a migracao nao marca produto; encontrados % marcados', v_marcados;
     END IF;
 
-    RAISE NOTICE 'RESULT: PASS -- products.store_made existe, default FALSE, nenhum produto marcado';
+    RAISE NOTICE 'RESULT: PASS -- products.store_made existe, NOT NULL DEFAULT FALSE; coluna %; % produto(s) marcado(s) por uso legítimo',
+        CASE WHEN v_criada_agora THEN 'criada nesta execução' ELSE 'já existia' END,
+        v_marcados;
 END $$;
 
 COMMIT;
