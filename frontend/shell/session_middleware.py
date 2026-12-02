@@ -69,6 +69,33 @@ def _clear_session_cookie(response) -> None:
     )
 
 
+def _sets_session_cookie(response) -> bool:
+    """A view já entregou um cookie de sessão novo nesta resposta?"""
+    try:
+        return settings.SESSION_COOKIE_NAME in response.cookies
+    except (AttributeError, TypeError):
+        # Resposta sem `cookies` (dublê de teste) não declara sessão nova.
+        return False
+
+
+def terminate_streaming_session() -> None:
+    """Encerra a sessão quando o 401 chega DEPOIS de o corpo começar.
+
+    Na renderização progressiva o `get_response` do middleware termina antes de
+    o gerador chamar a API; um 401 ali não consegue mais trocar o status nem
+    apagar o cookie. Apagar a linha do depósito é o que dá para fazer, e é o que
+    importa: a próxima requisição resolve a chave como inexistente e manda para
+    o login em vez de insistir numa sessão morta.
+    """
+    session = session_context.current()
+    if session is None:
+        return
+    try:
+        session_store.destroy(session.key)
+    except session_store.SessionStoreError:
+        pass
+
+
 def _login_redirect(request) -> HttpResponseRedirect:
     target = settings.LOGIN_PATH
     wanted = request.get_full_path() if request.method in ("GET", "HEAD") else ""
@@ -154,6 +181,11 @@ class BffSessionMiddleware:
                     session_store.destroy(key)
                 except session_store.SessionStoreError:
                     pass
+            # O POST de login chega com a chave ANTIGA no cookie e a view cria a
+            # nova na mesma resposta. Limpar aqui apagaria justamente o cookie
+            # recém-criado, e a pessoa cairia de volta no formulário.
+            if _sets_session_cookie(response):
+                return response
             _clear_session_cookie(response)
             if session_context.reauth_requested() and response.status_code < 400:
                 response = _login_redirect(request)

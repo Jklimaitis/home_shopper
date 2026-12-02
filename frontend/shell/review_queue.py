@@ -349,11 +349,14 @@ def line_rows(lines: list[dict], *, receipt_in_review: bool = True) -> list[dict
                 "skip_hint": (
                     "Pular grava o adiamento e a linha continua na fila de revisão."
                 ),
-                # Reabrir só existe onde há decisão a desfazer: linha decidida,
-                # não descartada, em nota que ainda está na revisão.
+                # Reabrir desfaz uma decisão. Em nota já fechada (DONE) a API
+                # aceita reabrir enquanto a linha não foi consolidada; o
+                # `consolidated` vem da rota justamente para a tela não oferecer
+                # o que o servidor recusaria com 409.
                 "can_reopen": bool(
-                    receipt_in_review and not discarded
+                    not discarded
                     and state in ("CONFIRMED", "NO_MATCH")
+                    and (receipt_in_review or not bool(line.get("consolidated")))
                 ),
                 # Preenchido só quando `?buscar=<id>` abre a busca nesta linha.
                 "search": None,

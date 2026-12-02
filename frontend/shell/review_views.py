@@ -30,7 +30,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_POST, require_safe
 
-from . import api_client, review_queue
+from . import api_client, review_queue, session_context, session_middleware
 from .views import SCREENS
 
 DECISIONS = ("CONFIRMED", "NO_MATCH", "SKIPPED")
@@ -398,6 +398,10 @@ def _stream_detail(request, receipt_id):
         built, kind = _load_detail(receipt_id)
     except Exception:  # noqa: BLE001 — a resposta já começou; nunca deixar o documento pela metade
         built, kind = None, "unavailable"
+    # O 401 pode chegar depois de o cabeçalho ter saído: encerra a sessão no
+    # depósito para a próxima requisição pedir login em vez de repetir a falha.
+    if session_context.reauth_requested():
+        session_middleware.terminate_streaming_session()
     if built is None:
         body = {"state": "error", "error": _error_state(kind or "unavailable", _queue_url())}
         yield render_to_string("components/review_error.html", body, request=request)

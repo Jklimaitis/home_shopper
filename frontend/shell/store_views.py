@@ -23,7 +23,7 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_safe
 
-from . import api_client, brand as brand_mod, store_detail
+from . import api_client, session_context, session_middleware, brand as brand_mod, store_detail
 from .store_detail import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from .views import SCREENS
 
@@ -354,6 +354,8 @@ def _stream_index(request):
         built = {"state": "error", "error": _error_state(_kind_for(exc), request.get_full_path())}
     except Exception:  # noqa: BLE001 — a resposta já começou; nunca deixar o documento pela metade
         built = {"state": "error", "error": _error_state("unavailable", request.get_full_path())}
+    if session_context.reauth_requested():
+        session_middleware.terminate_streaming_session()
     yield render_to_string("components/stores_index_body.html", built, request=request)
     yield render_to_string("components/store_body_close.html", context, request=request)
     yield render_to_string("components/document_main_close.html", context, request=request)
@@ -405,6 +407,9 @@ def _stream_detail(request, store_id, params):
         built, error = _load(store_id, params, request.path)
     except Exception:  # noqa: BLE001 — a resposta já começou; nunca deixar o documento pela metade
         built, error = None, "unavailable"
+    # 401 depois do cabeçalho: encerra a sessão no depósito (ver middleware).
+    if session_context.reauth_requested():
+        session_middleware.terminate_streaming_session()
     if error is not None:
         body = {"error": _error_state(error, request.get_full_path()), "state": "error"}
         yield render_to_string("components/store_error.html", body, request=request)

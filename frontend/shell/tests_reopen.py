@@ -98,6 +98,16 @@ class ReopenTests(SimpleTestCase):
                                        match_source="NONE")])
         self.assertNotContains(pendente, "Reabrir linha")
 
+    def test_done_note_offers_reopen_only_while_the_line_is_not_consolidated(self):
+        """Nota fora da fila (DONE) só reabre linha cujo preço não foi consolidado."""
+        from .review_queue import line_rows
+
+        livre = line_rows([linha(LINE_CONFIRMED, consolidated=False)], receipt_in_review=False)
+        self.assertTrue(livre[0]["can_reopen"])
+
+        consolidada = line_rows([linha(LINE_CONFIRMED, consolidated=True)], receipt_in_review=False)
+        self.assertFalse(consolidada[0]["can_reopen"])
+
     def test_a_discarded_line_gets_no_reopen(self):
         pagina = self._render([linha(LINE_CONFIRMED, discarded=True)])
         self.assertNotContains(pagina, "Reabrir linha")

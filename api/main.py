@@ -1864,6 +1864,9 @@ class StagingLine(BaseModel):
     # ambiguidade, a lista de candidatos. Vai cru E interpretado, para a tela não
     # reimplementar o parsing e para o texto legado continuar legível.
     match_note_parsed: dict | None = None
+    # Verdadeiro quando o preço desta linha já está em `line_items`: reabrir é
+    # recusado com 409, então a tela não deve oferecer a ação.
+    consolidated: bool = False
 
 
 class StagingReviewProgress(BaseModel):
@@ -1907,7 +1910,15 @@ STAGING_LINES_SQL = """
            sl.reviewed, sl.discarded, sl.match_note,
            p.name AS product_name, p.brand AS product_brand,
            pr.content_quantity, pr.content_unit, pr.factor_base,
-           pr.multipack_quantity, pr.sale_unit_recognized
+           pr.multipack_quantity, pr.sale_unit_recognized,
+           -- Consolidada = o preço desta linha já vive em `line_items`; a
+           -- reabertura recusa com 409 nesse caso (services/consolidation.py).
+           EXISTS (
+               SELECT 1 FROM line_items li
+                 JOIN purchase_notes pn ON pn.id = li.note_id
+                WHERE pn.staging_receipt_id = sl.receipt_id
+                  AND li.line_no = sl.line_no
+           ) AS consolidated
     FROM staging_lines sl
     LEFT JOIN products p ON p.id = sl.product_id
     LEFT JOIN presentations pr

@@ -279,6 +279,44 @@ class PersonalPageGateTests(SimpleTestCase):
         # próximo `clear()` do middleware é quem garante o isolamento.
         session_context.clear()
 
+    def test_login_post_keeps_the_new_cookie_with_an_expired_old_key(self):
+        """Q1: a chave velha no POST de login não pode apagar o cookie novo."""
+        from django.conf import settings as dj_settings
+        from django.http import HttpResponse
+
+        def view(request):
+            response = HttpResponse("ok", status=303)
+            response.set_cookie(dj_settings.SESSION_COOKIE_NAME, "chave-nova-0123456789abcdef",
+                                secure=True, httponly=True, samesite="Lax")
+            return response
+
+        middleware = BffSessionMiddleware(view)
+        request = mock.Mock()
+        request.COOKIES = {dj_settings.SESSION_COOKIE_NAME: "chave-velha-0123456789abcdef"}
+        request.path = "/auth/login/"
+        request.path_info = "/auth/login/"
+        request.method = "POST"
+        request.get_full_path.return_value = "/auth/login/"
+        with mock.patch.object(session_store, "resolve", return_value=None), \
+             mock.patch.object(session_store, "destroy") as destroy:
+            response = middleware(request)
+
+        self.assertEqual(response.cookies[dj_settings.SESSION_COOKIE_NAME].value,
+                         "chave-nova-0123456789abcdef")
+        destroy.assert_called_once_with("chave-velha-0123456789abcdef")
+        session_context.clear()
+
+    def test_streaming_reauth_ends_the_session_in_the_store(self):
+        """Q2: 401 na renderização progressiva encerra a sessão sem cabeçalho."""
+        from . import session_middleware as middleware_module
+        session_context.bind(session_context.BffSession(
+            key="chave-progressiva-0123456789abcdef", user_id=USER_ID, token=ACCESS,
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5)))
+        with mock.patch.object(session_store, "destroy") as destroy:
+            middleware_module.terminate_streaming_session()
+        destroy.assert_called_once_with("chave-progressiva-0123456789abcdef")
+        session_context.clear()
+
     def test_reauth_from_api_ends_session_and_redirects(self):
         def view(request):
             session_context.request_reauth()
