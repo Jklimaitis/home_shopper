@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from typing import Optional
 import psycopg2.extensions
 
+from services.cursors import tuple_cursor
+
 
 @dataclass
 class MatchResult:
@@ -46,7 +48,9 @@ def match_staging_line(
     sale_unit: Optional[str] = None,
     barcode_source: str = "gtin",
 ) -> MatchResult:
-    with conn.cursor() as cur:
+    # `tuple_cursor`: a função indexa por posição, e um cursor de dicionário
+    # (`RealDictCursor`, o do `api/database.py`) quebraria com KeyError 0.
+    with tuple_cursor(conn) as cur:
         # 1. Match por GTIN / Codigo de barra em presentation_identifiers
         if barcode and barcode.strip():
             cur.execute("""
