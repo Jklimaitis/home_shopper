@@ -109,7 +109,7 @@ Deixar bots/grupos como canal complementar ou distribuição posterior. O valor 
 
 Não foi criado ou executado um coletor de preços. Não houve seleção de CEP, leitura de grupos, autenticação, postagem, agendamento, instalação de OCR/framework, mudança de código funcional/banco, criação de cards, acionamento do time ou push. Houve leitura de documentação/páginas públicas, confirmação de links e pesquisa auxiliar de folhetos/grupos. Nenhum preço novo foi homologado ou importado. A sonda Mambo citada é do estudo anterior, não execução atual.
 
-Evidências literais e IDs usados neste relatório: `evidence/2026-10-19-coleta-piloto-citacoes.json`. Artefatos de trabalho e relatórios auxiliares: `/home/jonask/.hermes/cache/scratch/hs-coleta-piloto-20261019/`. Sucesso de verificação de citações é prova documental, não ensaio de um coletor ou parecer jurídico.
+Evidências literais e IDs usados neste relatório: `evidence/2026-10-19-coleta-piloto-citacoes.json`. Artefatos de trabalho e relatórios auxiliares: diretório privado, fora do repositório. Sucesso de verificação de citações é prova documental, não ensaio de um coletor ou parecer jurídico.
 
 ## Sources
 

@@ -62,7 +62,7 @@ def conectar(readonly: bool = False):
         for line in open(os.path.expanduser("~/projects/home_shopper/.env"))
         if "=" in line and not line.strip().startswith("#")
     )
-    conn = psycopg2.connect(host="/home/hermes", dbname="home_shopper",
+    conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper",
                             user="home_shopper", password=env["DB_PASSWORD"].strip('"'))
     if readonly:
         conn.set_session(readonly=True, autocommit=True)

@@ -2,7 +2,7 @@
 
 - **Autor:** Jonas Klimaitis.
 - **Estado:** decisões de produto aceitas; ensaio isolado autorizado; produção não autorizada.
-- **Fonte:** aprovação explícita na conversa com o Hermes default WSL em 2026-10-17.
+- **Fonte:** decisão minha, tomada e registrada em 2026-10-17.
 - **Registro:** DEC-HS-PRODUTO-ENSAIO-20261017-01, revisão 1.
 
 ## 1. Alertas de preço — decisão aceita

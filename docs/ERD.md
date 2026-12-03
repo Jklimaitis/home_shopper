@@ -20,7 +20,7 @@ D10) — are integrated into that chain.
 `price_refs` holding only the observation, and the aggregation over a window became a
 query: `v_price_window` (one row per observation × screen preset) and `price_window()`
 (one row per product/store pair, window as a parameter). See
-`docs/operations/price-refs-batch.md` §3 for the contract and the measurements.
+`registro interno (price-refs-batch.md)` §3 for the contract and the measurements.
 
 ```mermaid
 erDiagram

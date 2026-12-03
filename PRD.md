@@ -10,8 +10,7 @@
 > existir às 01:56 de 2026-10-05, depois da v2.1). Permanecem abertos: **C-2, C-4, A-1, A-2, A-3** e
 > os bloqueios do parecer de UX. Editar invalidou o hash pinado pelos dois pareceres — eles valem
 > para a v2.0.
-> **Substitui:** PRD.md v1.0 (11 seções), commit `374c9ba`. O original está preservado no git e em
-> `~/.hermes/profiles/tails/cache/scratch/prd-backup/PRD-v1.md`.
+> **Substitui:** PRD.md v1.0 (11 seções), commit `374c9ba`. O original está preservado no git.
 > **Compatibilidade de citações:** os âncoras `PRD §x.y` usados por 6 ADRs e 3 specs são preservados
 > em blocos rotulados. Crosswalk completo no **Anexo A**.
 
@@ -123,7 +122,7 @@ produto — não funciona.
 
 #### 1.4.4 Dados reais disponíveis para teste
 
-Números auditados em `docs/operations/receipt-source-inventory.md` (revisão de 2026-10-05):
+Números auditados em `registro interno (receipt-source-inventory.md)` (revisão de 2026-10-05):
 
 | Métrica | Valor verificado |
 |---|---|

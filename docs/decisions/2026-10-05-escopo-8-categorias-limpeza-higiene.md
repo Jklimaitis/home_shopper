@@ -167,8 +167,8 @@ Container descartável `hs-d7v` (`postgres:16-alpine`), canônico só lido:
   (linha 30).
 - Canônico `home_shopper-db` intocado: 16 tabelas / 53 índices / `categories` 0 linhas /
   `category_attributes` ausente.
-- Logs e scripts: `~/.local/share/hermes-ops/t_0d928c8c/` (`validation.log`, `smoke.log`,
-  `validate_seed.sh`, `validate_ci_order.sh`).
+- Logs e scripts da validação ficaram em diretório privado, fora do repositório
+  (`validation.log`, `smoke.log`, `validate_seed.sh`, `validate_ci_order.sh`).
 
 **Nota de rastreio (por que este registro não está commitado por este card):** o artefato do seed
 nasceu no branch do `TASK-DM-013` (`b096824`) e foi revisado no `TASK-DM-014` (`f92d60c`); **nenhum

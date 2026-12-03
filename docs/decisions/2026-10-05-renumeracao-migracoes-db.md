@@ -70,6 +70,6 @@ e deixar o `price_refs` no `007`. Rejeitada:
   comentário do card `t_21ea9537`.
 - O conteúdo de `db/013_price_refs_sample_count.sql` é byte a byte o do branch de origem;
   a única alteração é o nome do arquivo e as referências de caminho em
-  `docs/operations/price-refs-batch.md`, `scripts/load_price_refs.py` e
+  `registro interno (price-refs-batch.md)`, `scripts/load_price_refs.py` e
   `tests/test_load_price_refs.py`.
 - Popular `price_refs` no canônico continua passo separado (`t_84eb57e7`, exige go do Jonas).

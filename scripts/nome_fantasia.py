@@ -44,7 +44,7 @@ def conectar():
         if "=" in line and not line.strip().startswith("#")
     )
     return psycopg2.connect(
-        host="/home/hermes", dbname="home_shopper", user="home_shopper",
+        host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper", user="home_shopper",
         password=env["DB_PASSWORD"].strip('"'),
         cursor_factory=psycopg2.extras.RealDictCursor,
     )

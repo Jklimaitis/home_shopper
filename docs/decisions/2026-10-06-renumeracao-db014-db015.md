@@ -49,8 +49,8 @@ enquanto a variação de preço não depende de nada disso.
 | 1 | `db/015_staging_presentation_requires_product.sql` (era `db/014_staging_…`) | só rótulos: cabeçalho `part 14` → `part 15`, o parágrafo que justifica a numeração e as duas mensagens de runtime (`RAISE EXCEPTION` da guarda e `RAISE NOTICE` da limpeza: `'db/014: …'` → `'db/015: …'`) |
 | 2 | `tests/smoke_test.sql` | comentário do bloco `N7` (`db/014` → `db/015`) |
 | 3 | `docs/decisions/2026-10-05-renumeracao-migracoes-db.md` | nota de renumeração no hotspot `db/009`; o registro histórico anterior fica |
-| 4 | `docs/operations/2026-10-05-integracao-migracoes-dm026.md` | ledger (§6, linha do 8º PR) e hotspot (§7) apontando para esta decisão |
-| 5 | `docs/operations/2026-10-06-integracao-db014-conserto-orfao.md` | nota de renumeração no topo + a linha da tabela do §1; o corpo do relatório é **histórico** e ficou intacto |
+| 4 | `registro interno (2026-10-05-integracao-migracoes-dm026.md)` | ledger (§6, linha do 8º PR) e hotspot (§7) apontando para esta decisão |
+| 5 | `registro interno (2026-10-06-integracao-db014-conserto-orfao.md)` | nota de renumeração no topo + a linha da tabela do §1; o corpo do relatório é **histórico** e ficou intacto |
 | 6 | `docs/decisions/2026-10-06-renumeracao-db014-db015.md` | este documento |
 
 O DDL **não** mudou: comparadas as duas versões do arquivo, o corpo é idêntico linha a linha

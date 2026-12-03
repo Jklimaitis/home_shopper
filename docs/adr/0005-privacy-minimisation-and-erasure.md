@@ -115,8 +115,8 @@ próprio titular — nesse caso funciona como identificador individual.
 
 ### 6. Localização dos dados de teste: fora do repositório
 
-Os dados reais das 11 notas (descrições, quantidades, preços) vivem em
-`hermes/cache/scratch/`, fora do git, e não têm identidade do comprador — a chave de acesso e
+Os dados reais das 11 notas (descrições, quantidades, preços) vivem em diretório
+privado, fora do git, e não têm identidade do comprador — a chave de acesso e
 o CPF foram removidos e substituídos por zeros preservando o formato. As asserções testam a
 lógica, não o dado.
 

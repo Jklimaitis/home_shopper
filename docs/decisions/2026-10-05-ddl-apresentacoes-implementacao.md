@@ -161,6 +161,6 @@ container.
    aceite, e é forçada por `uk_presentations_form`.
 2. Commit do `db/005`, do `tests/smoke_test.sql` e deste documento (o card reserva o commit
    ao coordenador, com verificação). **Não varrer o checkout**: há mudança de outro card na
-   árvore (ex.: `docs/operations/durable-pilot-verification.md`).
+   árvore (ex.: `registro interno (durable-pilot-verification.md)`).
 3. Abrir card de ETL para `scripts/load_receipts.py` no modelo separado (§4).
 4. Atualizar `docs/DECISIONS.md` com o link deste documento e do `db/005`.

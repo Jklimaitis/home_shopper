@@ -145,7 +145,7 @@ O card pede verificar, antes de prometer filtro útil, a afirmação de que
 |---|---|
 | `seeds/2026-10-06-product-category-classification.sql` (TASK-DM-034, aplicado ao canônico em 2026-10-06, PR #9) | mapeamento de **384 nomes únicos** → 8 categorias (Hortifruti 80, Laticínios 50, Carnes 22, Padaria 14, Mercearia 118, Bebidas 42, Limpeza 44, Higiene 14) — contado nesta entrega sobre o próprio seed |
 | Auto-check do mesmo seed | aborta se qualquer produto ficar sem categoria, se a contagem não for 384 ou se um nome do mapeamento não casar com exatamente um produto |
-| `docs/operations/2026-10-06-classificacao-catalogo-384.md` | "384 com categoria, 0 sem categoria", aplicado ao canônico |
+| `registro interno (2026-10-06-classificacao-catalogo-384.md)` | "384 com categoria, 0 sem categoria", aplicado ao canônico |
 
 O banco canônico **não é alcançável deste host** (o container `home_shopper-db`
 não existe aqui; só há bancos de demonstração das telas), então a verificação é a

@@ -139,10 +139,12 @@ As conclusões são estudo de viabilidade; nenhum provedor foi escolhido pelo Jo
 - [Resposta resumida da sonda anônima do Mambo](evidence/2026-10-18-fontes-precos-online-sonda-mambo.json), sem cookies, credenciais ou endereço pessoal. O JSON preserva os valores observados; não representa preço físico validado.
 - A verificação das citações exige que cada fonte citada exista no ledger e tenha evidência. O ledger entregue preserva os IDs originais, incluindo apenas as fontes usadas no relatório.
 
+A verificação roda com o script de conferência de fontes citadas, mantido fora deste
+repositório:
+
 ```bash
-python3 /home/jonask/.hermes/skills/research/grounded-citations/scripts/sources.py \
+python3 sources.py verify docs/reviews/2026-10-18-viabilidade-fontes-precos-online.md \
   --ledger docs/reviews/evidence/2026-10-18-fontes-precos-online-citacoes.json \
-  verify docs/reviews/2026-10-18-viabilidade-fontes-precos-online.md \
   --strict --evidence
 ```
 

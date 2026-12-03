@@ -4,7 +4,7 @@
 **Decisão de:** **Jonas** (dono da decisão) · **execução:** knuckles
 **Registrada em:** 2026-10-05 02:25 (-03), comentário do Jonas no card `t_799ba50e`
 **Referência:** histórico do card `t_799ba50e` (`TASK-DB-005`), template PILOT-B,
-`docs/operations/receipt-source-inventory.md`, `PRD.md` §1.4.4
+`registro interno (receipt-source-inventory.md)`, `PRD.md` §1.4.4
 
 ---
 

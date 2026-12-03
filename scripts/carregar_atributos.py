@@ -41,7 +41,7 @@ EIXO_BOOLEANO = "lactose_free"
 
 
 def connect(readonly: bool = False):
-    conn = psycopg2.connect(host="/home/hermes", port=5432,
+    conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), port=5432,
                             dbname="home_shopper", user="home_shopper")
     if readonly:
         conn.set_session(readonly=True, autocommit=True)
