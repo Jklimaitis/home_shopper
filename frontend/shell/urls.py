@@ -1,6 +1,7 @@
 from django.urls import path
 
-from . import compare_views, dashboard_views, review_views, store_views, upload_views
+from . import (catalog_views, compare_views, dashboard_views, review_views,
+               store_views, upload_views)
 from .auth_views import login_view, logout_view, register_view, resend_view, verify_view
 from .views import page
 
@@ -19,6 +20,12 @@ urlpatterns = [
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.
     path("stores/", store_views.index, name="stores"),
     path("stores/<str:store_id>/", store_views.detail, name="store_detail"),
+    # Curadoria do catálogo — só admin (a API decide; a página não guarda lista).
+    path("catalog/requests/", catalog_views.index, name="catalog_requests"),
+    path("catalog/requests/<str:request_id>/apply/", catalog_views.apply,
+         name="catalog_request_apply"),
+    path("catalog/requests/<str:request_id>/reject/", catalog_views.reject,
+         name="catalog_request_reject"),
     # Tela 4 — revisão (staging): fila por nota, revisão e confirmação no detalhe.
     path("review/", review_views.queue, name="review"),
     # Envio do PDF da nota — declarado antes de `review/<id>/` para não ser

@@ -1,0 +1,253 @@
+"""Curadoria do catálogo — tela restrita ao admin (SSR, sem JS).
+
+O que esta tela resolve: a linha da nota foi marcada "não é nenhum", o pedido
+de catálogo abriu (db/009) e **parou ali** — sem produto criado, a linha nunca
+vira aprovada e a nota nunca consolida. Aqui o admin do catálogo diz o que o
+item é e a escrita acontece numa transação (produto, apresentação, eixos,
+pedido fechado e linha religada).
+
+Fronteira: o navegador nunca fala com a API. A página é renderizada pelo BFF,
+os formulários são POST com CSRF e a resposta é 303 (PRG) voltando para a lista
+com o desfecho na query — recarregar não repete a escrita.
+
+Autoridade: quem decide é a API (`require_catalog_admin`). O BFF não mantém
+lista de admin; um 403 da API vira a tela "fora da autoridade".
+
+Dois passos, sem JS: escolher a categoria e carregar os eixos (GET), depois
+preencher e gravar (POST). Os eixos que aparecem são os que a categoria declara
+em `category_attributes` — a tela não inventa eixo.
+"""
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
+
+from django.http import HttpResponseRedirect
+from django.shortcuts import render
+from django.urls import reverse
+from django.views.decorators.http import require_POST, require_safe
+
+from . import api_client
+from .views import SCREENS
+
+# As unidades que a API reconhece (`sale_unit_recognized`, db/001). A tela do
+# BFF não importa o serviço da API: são venvs separados, e o contrato de fio já
+# está replicado aqui em `api_client`.
+SALE_UNITS = ("UN", "KG", "G", "ML", "L", "PC", "CX", "PCT", "SC", "LT", "FD", "DZ")
+MAX_TEXTO = 200
+
+
+def _dynamic_url(**params) -> str:
+    base = reverse("shell:catalog_requests")
+    limpo = {k: v for k, v in params.items() if v not in (None, "")}
+    return f"{base}?{urlencode(limpo)}" if limpo else base
+
+
+def _context(request, **extra) -> dict:
+    contexto = {
+        "page": {"label": "Curadoria do catálogo"},
+        "screens": SCREENS,
+        "current_screen": "",
+        "query": "",
+        "connected": True,
+        "sale_units": SALE_UNITS,
+    }
+    contexto.update(extra)
+    return contexto
+
+
+def _mensagem(exc: Exception) -> str:
+    """O motivo que a API deu, não o status.
+
+    `str(ApiError)` é o código ("409"); o que a pessoa precisa ler é o `detail`
+    ("produto ja existe: ..."). Sem isso a tela mostraria um número.
+    """
+    detalhe = getattr(exc, "detail", None)
+    return str(detalhe or exc)
+
+
+def _canonical_uuid(valor: str | None) -> str | None:
+    try:
+        return str(uuid.UUID(valor or ""))
+    except (ValueError, AttributeError):
+        return None
+
+
+def _categoria_escolhida(categorias: list[dict], nome: str | None) -> dict | None:
+    alvo = (nome or "").strip().lower()
+    if not alvo:
+        return None
+    for categoria in categorias:
+        if (categoria.get("name") or "").strip().lower() == alvo:
+            return categoria
+    return None
+
+
+def _eixos_da_categoria(categoria: dict | None) -> list[dict]:
+    if not categoria:
+        return []
+    return [eixo for eixo in categoria.get("eixos") or [] if eixo.get("attribute")]
+
+
+def _render_estado(request, estado: str, status: int, **extra):
+    return render(request, "pages/catalog_requests.html",
+                  _context(request, state=estado, **extra), status=status)
+
+
+@require_safe
+def index(request):
+    """Lista os pedidos abertos; com `?pedido=`, abre o formulário daquele item."""
+    # Sem sessão o middleware já manda para o login, e no preview o cliente da
+    # API usa o token de ambiente: aqui só resta tratar o que a API responder.
+    try:
+        pedidos = api_client.list_catalog_requests("OPEN")
+        categorias = api_client.list_catalog_categories()
+    except api_client.ApiUnauthorized:
+        return _render_estado(request, "unauthorized", 401)
+    except api_client.ApiForbidden:
+        return _render_estado(request, "forbidden", 403)
+    except api_client.ApiError:
+        return _render_estado(request, "unavailable", 503)
+
+    pedido_id = _canonical_uuid(request.GET.get("pedido"))
+    selecionado = None
+    if pedido_id:
+        selecionado = next(
+            (p for p in pedidos if _canonical_uuid(p.get("request_id")) == pedido_id), None
+        )
+        if selecionado is None:
+            return _render_estado(request, "pedido_sumiu", 404, pedidos=pedidos)
+
+    categoria = _categoria_escolhida(categorias, request.GET.get("categoria"))
+    valores = {
+        chave[5:]: valor
+        for chave, valor in request.GET.items()
+        if chave.startswith("eixo_") and valor != ""
+    }
+    # O template não indexa dicionário por variável: os eixos já saem com o
+    # valor que veio do passo anterior, na forma que o formulário consome.
+    campos_eixo = [
+        {"attribute": eixo["attribute"], "kind": eixo.get("kind", "TEXT"),
+         "value": valores.get(eixo["attribute"], "")}
+        for eixo in _eixos_da_categoria(categoria)
+    ]
+
+    return render(request, "pages/catalog_requests.html", _context(
+        request,
+        state="listing",
+        pedidos=pedidos,
+        categorias=categorias,
+        selecionado=selecionado,
+        categoria=categoria,
+        eixos=campos_eixo,
+        valores=valores,
+        total=len(pedidos),
+        ok=request.GET.get("ok", ""),
+        erro=request.GET.get("erro", ""),
+    ))
+
+
+def _curation_payload(request) -> dict:
+    """Traduz o formulário para o contrato da API. Nada é inferido aqui."""
+    nome = (request.POST.get("nome") or "").strip()
+    if not nome or len(nome) > MAX_TEXTO:
+        raise ValueError("nome canonico obrigatorio (ate 200 caracteres)")
+    categoria = (request.POST.get("categoria") or "").strip()
+    if not categoria:
+        raise ValueError("escolha a categoria")
+
+    eixos: dict[str, object] = {}
+    for campo in request.POST:
+        if campo.startswith("eixo_booleano_"):
+            eixos[campo[len("eixo_booleano_"):]] = request.POST.get(campo) == "true"
+        elif campo.startswith("eixo_"):
+            valor = (request.POST.get(campo) or "").strip()
+            if valor:
+                eixos[campo[len("eixo_"):]] = valor
+
+    quantidade = (request.POST.get("content_quantity") or "").strip()
+    try:
+        quantidade_valor = Decimal(quantidade) if quantidade else None
+    except InvalidOperation:
+        raise ValueError("quantidade de conteudo invalida") from None
+    multipack = (request.POST.get("multipack_quantity") or "").strip()
+
+    return {
+        "nome": nome,
+        "marca": (request.POST.get("marca") or "").strip() or None,
+        "categoria": categoria,
+        "eixos": eixos,
+        "apresentacao": {
+            "sale_unit": (request.POST.get("sale_unit") or "UN").strip(),
+            "content_kind": (request.POST.get("content_kind") or "FIXED").strip(),
+            "content_quantity": str(quantidade_valor) if quantidade_valor is not None else None,
+            "content_unit": (request.POST.get("content_unit") or "").strip() or None,
+            "multipack_quantity": int(multipack) if multipack.isdigit() else None,
+        },
+        "allow_consolidated": request.POST.get("allow_consolidated") == "on",
+    }
+
+
+@require_POST
+def apply(request, request_id):
+    """Cria o produto do pedido e religa a linha. Responde 303 (PRG)."""
+    canonical = _canonical_uuid(request_id)
+    if canonical is None:
+        return _render_estado(request, "pedido_sumiu", 404, pedidos=[])
+
+    try:
+        payload = _curation_payload(request)
+    except ValueError as exc:
+        return redirect_303(_dynamic_url(
+            pedido=canonical, categoria=request.POST.get("categoria"), erro=str(exc)
+        ))
+
+    try:
+        resultado = api_client.apply_catalog_request(canonical, payload)
+    except api_client.ApiUnauthorized:
+        return _render_estado(request, "unauthorized", 401)
+    except api_client.ApiForbidden:
+        return _render_estado(request, "forbidden", 403)
+    except (api_client.ApiConflict, api_client.ApiInvalidRequest) as exc:
+        return redirect_303(_dynamic_url(
+            pedido=canonical, categoria=payload["categoria"], erro=_mensagem(exc)
+        ))
+    except api_client.ApiError:
+        return _render_estado(request, "unavailable", 503)
+
+    aviso = "produto criado" if resultado.get("relinked") else (
+        "produto criado, linha nao religada"
+    )
+    return redirect_303(_dynamic_url(ok=f"{payload['nome']} — {aviso}"))
+
+
+@require_POST
+def reject(request, request_id):
+    """Fecha o pedido como recusado, com motivo. Responde 303 (PRG)."""
+    canonical = _canonical_uuid(request_id)
+    motivo = (request.POST.get("motivo") or "").strip()
+    if canonical is None:
+        return _render_estado(request, "pedido_sumiu", 404, pedidos=[])
+    if not motivo:
+        return redirect_303(_dynamic_url(pedido=canonical, erro="motivo da recusa obrigatorio"))
+
+    try:
+        api_client.reject_catalog_request(canonical, motivo[:500])
+    except api_client.ApiUnauthorized:
+        return _render_estado(request, "unauthorized", 401)
+    except api_client.ApiForbidden:
+        return _render_estado(request, "forbidden", 403)
+    except (api_client.ApiConflict, api_client.ApiInvalidRequest) as exc:
+        return redirect_303(_dynamic_url(pedido=canonical, erro=_mensagem(exc)))
+    except api_client.ApiError:
+        return _render_estado(request, "unavailable", 503)
+
+    return redirect_303(_dynamic_url(ok="pedido recusado"))
+
+
+def redirect_303(url: str) -> HttpResponseRedirect:
+    """PRG com 303: o navegador troca o POST por um GET e recarregar não grava."""
+    resposta = HttpResponseRedirect(url)
+    resposta.status_code = 303
+    return resposta
