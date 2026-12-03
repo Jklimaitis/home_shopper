@@ -3,8 +3,10 @@
 Supermarket price monitor: canonical catalogue, cross-store price comparison,
 and an analytics dashboard.
 
-> **Status:** data modelling phase. The schema and the domain tests are done
-> and verified; the API does not exist yet.
+> **Status:** working system. A FastAPI backend (33 routes), a Django BFF that
+> holds the session cookie, and a PostgreSQL 16 schema of 28 tables, 14 views
+> and 39 migrations. The gate runs 735 Python tests and 267 shell tests against
+> a throwaway database before any change ships.
 
 ---
 
@@ -317,6 +319,30 @@ Real secrets live in `.env` (see `.env.example`), never in code.
 - [`docs/lgpd/titular-rights.md`](docs/lgpd/titular-rights.md) — data-subject channel,
   response deadlines and the erasure procedure (order matters)
 - `docs/DECISIONS.md` — ADRs (planned)
+
+---
+
+## Citation
+
+If this project helps your work, cite it. The file
+[`CITATION.cff`](CITATION.cff) is what GitHub reads to show the **"Cite this
+repository"** button:
+
+```bibtex
+@software{klimaitis_home_shopper,
+  author  = {Klimaitis Moreira da Silva, Jonas},
+  title   = {home_shopper: supermarket price monitor with NFC-e ingestion},
+  year    = {2026},
+  url     = {https://github.com/Jklimaitis/home_shopper},
+  license = {MIT}
+}
+```
+
+## License
+
+MIT. You may use, modify and redistribute this code, including commercially,
+**as long as the copyright notice in [`LICENSE`](LICENSE) stays with it** —
+keeping the author's name is the condition, not a request. There is no warranty.
 
 ---
 

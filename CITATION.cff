@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software in academic work, a product or a service, please cite it as below."
+title: "home_shopper"
+abstract: >-
+  Supermarket price monitor: a canonical product catalogue, cross-store price
+  comparison in a single base unit, and an ingestion pipeline that reads
+  Brazilian electronic receipts (NFC-e) from PDF and refuses any note whose
+  items do not add up.
+authors:
+  - family-names: "Klimaitis Moreira da Silva"
+    given-names: "Jonas"
+    website: "https://jklimaitis.github.io"
+type: software
+license: MIT
+repository-code: "https://github.com/Jklimaitis/home_shopper"
+url: "https://jklimaitis.github.io"
+keywords:
+  - price comparison
+  - nfce
+  - postgresql
+  - fastapi
+  - django
+  - python
+  - data engineering
+date-released: "2026-12-03"
