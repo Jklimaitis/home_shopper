@@ -304,7 +304,7 @@ def apply_product_request(
     """Cria o produto do pedido, fecha o pedido e religa a linha de origem."""
     plano = _validate_curation(conn, curation)
     with conn:
-        with conn.cursor() as cur:
+        with tuple_cursor(conn) as cur:
             _earmark(cur, actor_user_id)
             pedido = _request_row(cur, request_id)
             if pedido["kind"] != REQUEST_KIND:
@@ -339,7 +339,7 @@ def reject_request(
     if not motivo:
         raise ValueError("motivo da recusa obrigatorio")
     with conn:
-        with conn.cursor() as cur:
+        with tuple_cursor(conn) as cur:
             _earmark(cur, actor_user_id)
             pedido = _request_row(cur, request_id)
             if pedido["status"] != "OPEN":
@@ -359,7 +359,7 @@ def link_existing_product(
 ) -> dict:
     """O produto já existia: fecha o pedido e religa a linha no par informado."""
     with conn:
-        with conn.cursor() as cur:
+        with tuple_cursor(conn) as cur:
             _earmark(cur, actor_user_id)
             pedido = _request_row(cur, request_id)
             if pedido["kind"] != REQUEST_KIND:

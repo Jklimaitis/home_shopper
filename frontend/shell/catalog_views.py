@@ -107,8 +107,8 @@ def index(request):
         return _render_estado(request, "unauthorized", 401)
     except api_client.ApiForbidden:
         return _render_estado(request, "forbidden", 403)
-    except api_client.ApiError:
-        return _render_estado(request, "unavailable", 503)
+    except api_client.ApiError as exc:
+        return _render_estado(request, "unavailable", 503, erro_detalhe=_mensagem(exc))
 
     pedido_id = _canonical_uuid(request.GET.get("pedido"))
     selecionado = None

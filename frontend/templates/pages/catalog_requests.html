@@ -40,6 +40,9 @@
     <div class="card-stat stack tw:gap-xs">
       <p class="t-body-md">A API não respondeu.</p>
       <p class="t-body-sm t-steel">Nada foi escrito. Recarregue em alguns instantes.</p>
+      {% if erro_detalhe %}
+        <p class="t-body-sm review-warning-text" role="alert">Detalhe técnico: {{ erro_detalhe }}</p>
+      {% endif %}
     </div>
   {% elif state == 'pedido_sumiu' %}
     <div class="card-stat stack tw:gap-xs">

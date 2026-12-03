@@ -120,7 +120,8 @@ class CatalogCurationIntegration(unittest.TestCase):
                 cur.execute("DELETE FROM catalog_write_requests WHERE requested_by = %s", (USER_ID,))
                 cur.execute("DELETE FROM users WHERE id = %s", (USER_ID,))
                 cur.execute("DELETE FROM products WHERE name IN "
-                            "('biscoito salgado cassini 200g', 'PRODUTO QUE JA EXISTE 2')")
+                            "('biscoito salgado cassini 200g', 'PRODUTO QUE JA EXISTE 2', "
+                            "'pipoca yoki 100g natural sem sal')")
         self.conn.close()
 
     # -- fixtures ------------------------------------------------------------
@@ -264,6 +265,28 @@ class CatalogCurationIntegration(unittest.TestCase):
             cur.execute("SELECT 1 FROM presentations WHERE product_id = %s",
                         (resultado["product_id"],))
             self.assertIsNotNone(cur.fetchone())
+
+    def test_apply_works_with_the_api_cursor_factory(self):
+        """A rota real conecta com `RealDictCursor`; `row[0]` ali é `KeyError: 0`.
+
+        Este teste existe porque a suíte passou inteira com o cursor de tuplas e
+        a primeira curadoria de verdade na tela devolveu 500 no fio. Simular a
+        fábrica da API é o único arranjo em que o defeito aparece no teste.
+        """
+        from psycopg2.extras import RealDictCursor
+
+        api_conn = psycopg2.connect(self.dsn, cursor_factory=RealDictCursor)
+        self.addCleanup(api_conn.close)
+        receipt = self._receipt()
+        line = self._no_match_line(receipt)
+        request = self._request(receipt, line)
+        # O conteúdo tem de casar com a medida que o cupom declara (200 G na
+        # descrição): apresentação de 100 G é recusada pelo próprio domínio, e
+        # aqui o alvo do teste é o cursor, não a medida.
+        curadoria = _curation()
+        resultado = apply_product_request(api_conn, request, curadoria, actor_user_id=USER_ID)
+        self.assertTrue(resultado["relinked"], resultado["note"])
+        self.assertEqual(self._line_state(line)[0], "CONFIRMED")
 
     # -- recusar e vincular --------------------------------------------------
 
