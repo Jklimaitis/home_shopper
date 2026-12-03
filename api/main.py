@@ -754,6 +754,203 @@ def merge_products_route(
     finally:
         conn.close()
 
+
+# ─── Curadoria dos pedidos de catálogo ──────────────────────────────────────
+#
+# A linha da nota disse "não é nenhum" e deixou um pedido em
+# `catalog_write_requests` (db/009). Sem esta rota o pedido ficava esperando um
+# script de lote: o produto nunca existia, a linha nunca era aprovada e a nota
+# nunca consolidava. Quem decide o que o item é continua sendo o admin do
+# catálogo (`require_catalog_admin`); aqui só há contrato de fio e tradução de
+# erro. O trabalho vive em `services/catalog_curation.py`.
+
+class CurationPresentation(BaseModel):
+    sale_unit: str = "UN"
+    content_kind: str = "FIXED"
+    content_quantity: Decimal | None = None
+    content_unit: str | None = None
+    container_type: str | None = None
+    multipack_quantity: int | None = None
+
+
+class CurationRequest(BaseModel):
+    # `min_length=1`: nome/categoria vazios são 422 do Pydantic, antes da conexão.
+    nome: str = Field(..., min_length=1, max_length=200)
+    marca: str | None = None
+    categoria: str = Field(..., min_length=1)
+    eixos: dict[str, str | bool] = Field(default_factory=dict)
+    apresentacao: CurationPresentation = Field(default_factory=CurationPresentation)
+    # Só com decisão explícita: religa linha de nota já consolidada.
+    allow_consolidated: bool = False
+
+
+class CurationResult(BaseModel):
+    request_id: str
+    product_id: str | None = None
+    presentation_id: str | None = None
+    relinked: bool
+    note: str
+
+
+class CatalogRequestRow(BaseModel):
+    request_id: str
+    kind: str
+    status: str
+    created_at: datetime
+    raw_name: str
+    sale_unit: str | None = None
+    line_id: str | None = None
+    receipt_id: str | None = None
+    line_no: int | None = None
+    description_raw: str | None = None
+    quantity: Decimal | None = None
+    unit_price: Decimal | None = None
+    line_total: Decimal | None = None
+    review_state: str | None = None
+    receipt_status: str | None = None
+    issued_at: date | None = None
+    store_name: str | None = None
+    existing_product_category: str | None = None
+
+
+class CatalogCategory(BaseModel):
+    id: str
+    name: str
+    eixos: list[dict]
+
+
+class LinkExistingRequest(BaseModel):
+    product_id: UUID
+    presentation_id: UUID
+    allow_consolidated: bool = False
+
+
+class RejectRequestBody(BaseModel):
+    note: str = Field(..., min_length=1, max_length=500)
+
+
+def _curation_error(exc: Exception) -> HTTPException:
+    """Traduz o domínio para status: 409 é estado, 422 é pedido incoerente."""
+    mensagem = str(exc)
+    if mensagem.startswith(("pedido de catalogo nao encontrado",)):
+        return HTTPException(status_code=404, detail=mensagem)
+    if mensagem.startswith(("categoria inexistente", "eixo(s) nao declarados",
+                            "unidade de venda nao reconhecida", "unidade de conteudo invalida",
+                            "tipo de conteudo invalido", "apresentacao FIXED exige",
+                            "content_quantity precisa", "multipack_quantity precisa",
+                            "nome canonico obrigatorio", "categoria obrigatoria",
+                            "motivo da recusa obrigatorio")):
+        return HTTPException(status_code=422, detail=mensagem)
+    return HTTPException(status_code=409, detail=mensagem)
+
+
+@app.get("/catalog/requests", response_model=list[CatalogRequestRow],
+         dependencies=[Depends(require_catalog_admin)])
+def list_catalog_requests(status: str = "OPEN"):
+    """Pedidos de catálogo, com a linha que os originou.
+
+    401 sem token, 403 fora do admin do catálogo. A lista é a mesma para quem
+    tem a autoridade: não há recorte por titular porque criar produto no
+    catálogo é ato sobre o catálogo inteiro, não sobre a nota de alguém.
+    """
+    from database import get_admin_connection
+    from services.catalog_curation import open_requests
+
+    conn = get_admin_connection()
+    try:
+        return open_requests(conn, status=status.upper())
+    finally:
+        conn.close()
+
+
+@app.get("/catalog/categories", response_model=list[CatalogCategory],
+         dependencies=[Depends(require_catalog_admin)])
+def list_catalog_categories():
+    """Categorias e os eixos que cada uma declara: o formulário não inventa eixo."""
+    from database import get_admin_connection
+    from services.catalog_curation import list_categories
+
+    conn = get_admin_connection()
+    try:
+        return list_categories(conn)
+    finally:
+        conn.close()
+
+
+@app.post("/catalog/requests/{request_id}/apply", response_model=CurationResult)
+def apply_catalog_request(
+    request_id: str,
+    payload: CurationRequest,
+    actor_user_id: str = Depends(require_catalog_admin),
+):
+    """Cria o produto do pedido, fecha o pedido e religa a linha de origem.
+
+    Erros: 401 sem token, 403 fora do admin, 404 pedido desconhecido, 409 pedido
+    já decidido / produto já existente / linha já vinculada, 422 curadoria
+    incoerente (categoria, eixo, unidade).
+    """
+    from database import get_admin_connection
+    from services.catalog_curation import apply_product_request
+
+    conn = get_admin_connection()
+    try:
+        return apply_product_request(
+            conn, request_id, payload.model_dump(), actor_user_id=actor_user_id,
+        )
+    except ValueError as exc:
+        raise _curation_error(exc) from None
+    except psycopg2.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Estado do catalogo impede a curadoria ({exc.diag.constraint_name or 'constraint'})",
+        ) from None
+    finally:
+        conn.close()
+
+
+@app.post("/catalog/requests/{request_id}/reject", response_model=CurationResult)
+def reject_catalog_request(
+    request_id: str,
+    payload: RejectRequestBody,
+    actor_user_id: str = Depends(require_catalog_admin),
+):
+    """Fecha o pedido como REJECTED, com o motivo. Não cria produto e não mexe na linha."""
+    from database import get_admin_connection
+    from services.catalog_curation import reject_request
+
+    conn = get_admin_connection()
+    try:
+        return reject_request(conn, request_id, actor_user_id=actor_user_id, note=payload.note)
+    except ValueError as exc:
+        raise _curation_error(exc) from None
+    finally:
+        conn.close()
+
+
+@app.post("/catalog/requests/{request_id}/link", response_model=CurationResult)
+def link_catalog_request(
+    request_id: str,
+    payload: LinkExistingRequest,
+    actor_user_id: str = Depends(require_catalog_admin),
+):
+    """O produto já existia: fecha o pedido e religa a linha no par informado."""
+    from database import get_admin_connection
+    from services.catalog_curation import link_existing_product
+
+    conn = get_admin_connection()
+    try:
+        return link_existing_product(
+            conn, request_id, product_id=str(payload.product_id),
+            presentation_id=str(payload.presentation_id),
+            actor_user_id=actor_user_id,
+            allow_consolidated=payload.allow_consolidated,
+        )
+    except ValueError as exc:
+        raise _curation_error(exc) from None
+    finally:
+        conn.close()
+
+
 class Store(BaseModel):
     # UUID, nao str: a coluna e UUID e o psycopg2 entrega `uuid.UUID`. Anotado
     # como `str` o pydantic v2 RECUSA o valor (nao ha coerção UUID->str) e a

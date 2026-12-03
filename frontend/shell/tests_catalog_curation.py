@@ -1,0 +1,222 @@
+"""Tela de curadoria do catálogo (admin) contra uma API falsa, sem banco e sem rede.
+
+Critérios que estes testes prendem:
+
+* a lista mostra o pedido com o contexto da linha e um link para curar;
+* escolher a categoria carrega SÓ os eixos que a categoria declara (texto e
+  booleano), sem JS — dois passos por GET;
+* o formulário vira um payload explícito para a API (nada é inferido no BFF);
+* toda escrita responde 303 (PRG): recarregar não repete a criação;
+* 401, 403 e 503 têm textos distintos, e erro de API nunca vira tela vazia;
+* GET não aceita POST e as rotas de escrita não aceitam GET.
+"""
+from unittest import mock
+
+from django.test import Client, SimpleTestCase, override_settings
+from django.urls import reverse
+
+from . import api_client
+
+REQUEST_ID = "aaaaaaaa-0000-4000-8000-0000000000a1"
+REQUEST_B = "aaaaaaaa-0000-4000-8000-0000000000a2"
+PRODUCT_ID = "bbbbbbbb-0000-4000-8000-0000000000b1"
+
+CATEGORIES = [
+    {"id": "cccccccc-0000-4000-8000-0000000000c1", "name": "Mercearia",
+     "eixos": [{"attribute": "product_type", "kind": "TEXT"},
+               {"attribute": "variant", "kind": "TEXT"}]},
+    {"id": "cccccccc-0000-4000-8000-0000000000c2", "name": "Laticínios",
+     "eixos": [{"attribute": "product_type", "kind": "TEXT"},
+               {"attribute": "lactose_free", "kind": "BOOLEAN"}]},
+]
+
+
+def pedido(request_id=REQUEST_ID, **overrides):
+    base = {
+        "request_id": request_id,
+        "kind": "PRODUCT",
+        "status": "OPEN",
+        "created_at": "2026-12-03T14:10:31-03:00",
+        "raw_name": "BALA LUA CHEIA FRUTAS",
+        "sale_unit": "UN",
+        "line_id": "dddddddd-0000-4000-8000-0000000000d1",
+        "receipt_id": "eeeeeeee-0000-4000-8000-0000000000e1",
+        "line_no": 1,
+        "description_raw": "BALA LUA CHEIA FRUTAS",
+        "quantity": "1.000",
+        "unit_price": "11.3000",
+        "line_total": "11.30",
+        "review_state": "NO_MATCH",
+        "receipt_status": "PENDING",
+        "issued_at": "2026-10-31",
+        "store_name": "Pirueta Comercial Ltda",
+        "existing_product_category": None,
+    }
+    base.update(overrides)
+    return base
+
+
+@override_settings(SESSION_ENABLED=False, ALLOWED_HOSTS=["testserver"])
+class CatalogCurationPageTests(SimpleTestCase):
+    def setUp(self):
+        self.client = Client()
+
+    def _listing(self, *, pedidos=None, error=None):
+        pedidos = pedidos if pedidos is not None else [pedido(), pedido(REQUEST_B)]
+        patches = [mock.patch.object(api_client, "list_catalog_requests", return_value=pedidos),
+                   mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES)]
+        if error is not None:
+            patches[0] = mock.patch.object(api_client, "list_catalog_requests", side_effect=error)
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return self.client.get(reverse("shell:catalog_requests"))
+
+    def test_listing_shows_the_request_with_its_line_context(self):
+        response = self._listing()
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn("BALA LUA CHEIA FRUTAS", content)
+        self.assertIn("Pirueta Comercial Ltda", content)
+        self.assertIn("2 pedido(s) aberto(s)", content)
+        self.assertIn(f"?pedido={REQUEST_ID}", content)
+
+    def test_curation_form_renders_only_the_axes_the_category_declares(self):
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(
+            reverse("shell:catalog_requests"),
+            {"pedido": REQUEST_ID, "categoria": "Laticínios"},
+        )
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('name="eixo_product_type"', content)
+        self.assertIn('name="eixo_booleano_lactose_free"', content)
+        # O eixo de Mercearia não aparece numa categoria que não o declara.
+        self.assertNotIn('name="eixo_variant"', content)
+
+    def test_unknown_request_id_is_reported_as_gone(self):
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(reverse("shell:catalog_requests"), {"pedido": REQUEST_B})
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("não está mais aberto", response.content.decode())
+
+    def test_forbidden_says_it_is_outside_the_catalogue_authority(self):
+        response = self._listing(error=api_client.ApiForbidden("403", detail="fora"))
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Fora da autoridade do catálogo.", response.content.decode())
+
+    def test_unavailable_is_503_and_does_not_invent_a_list(self):
+        response = self._listing(error=api_client.ApiUnavailable("sem API"))
+        self.assertEqual(response.status_code, 503)
+        content = response.content.decode()
+        self.assertIn("A API não respondeu.", content)
+        self.assertNotIn("BALA LUA CHEIA", content)
+
+    def test_unauthorized_sends_the_person_to_the_login(self):
+        response = self._listing(error=api_client.ApiUnauthorized("401"))
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("Sessão encerrada.", response.content.decode())
+
+    def test_read_route_does_not_accept_post(self):
+        self.assertEqual(self.client.post(reverse("shell:catalog_requests")).status_code, 405)
+
+
+@override_settings(SESSION_ENABLED=False, ALLOWED_HOSTS=["testserver"])
+class CatalogCurationWriteTests(SimpleTestCase):
+    def setUp(self):
+        self.client = Client()
+        self.apply_url = reverse("shell:catalog_request_apply", args=[REQUEST_ID])
+        self.reject_url = reverse("shell:catalog_request_reject", args=[REQUEST_ID])
+
+    def _form(self, **overrides):
+        form = {
+            "nome": "bala lua cheia frutas",
+            "marca": "",
+            "categoria": "Mercearia",
+            "eixo_product_type": "bala",
+            "eixo_variant": "frutas",
+            "sale_unit": "UN",
+            "content_kind": "FIXED",
+            "content_quantity": "1",
+            "content_unit": "UN",
+        }
+        form.update(overrides)
+        return form
+
+    def test_apply_translates_the_form_and_answers_303(self):
+        with mock.patch.object(api_client, "apply_catalog_request",
+                               return_value={"request_id": REQUEST_ID, "relinked": True,
+                                             "product_id": PRODUCT_ID}) as chamada:
+            response = self.client.post(self.apply_url, self._form())
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("ok=", response["Location"])
+        enviado = chamada.call_args.args[1]
+        self.assertEqual(enviado["nome"], "bala lua cheia frutas")
+        self.assertEqual(enviado["categoria"], "Mercearia")
+        self.assertEqual(enviado["eixos"], {"product_type": "bala", "variant": "frutas"})
+        self.assertEqual(enviado["apresentacao"]["content_kind"], "FIXED")
+        self.assertEqual(enviado["apresentacao"]["content_quantity"], "1")
+        self.assertFalse(enviado["allow_consolidated"])
+
+    def test_boolean_axis_and_consolidation_flag_are_explicit(self):
+        form = {
+            "nome": "queijo minas frescal",
+            "categoria": "Laticínios",
+            "eixo_product_type": "queijo",
+            "eixo_booleano_lactose_free": "true",
+            "sale_unit": "UN",
+            "content_kind": "FIXED",
+            "content_quantity": "200",
+            "content_unit": "G",
+            "allow_consolidated": "on",
+        }
+        with mock.patch.object(api_client, "apply_catalog_request",
+                               return_value={"request_id": REQUEST_ID, "relinked": False}) as chamada:
+            response = self.client.post(self.apply_url, form)
+        self.assertEqual(response.status_code, 303)
+        enviado = chamada.call_args.args[1]
+        self.assertEqual(enviado["eixos"], {"product_type": "queijo", "lactose_free": True})
+        self.assertTrue(enviado["allow_consolidated"])
+
+    def test_missing_name_is_refused_without_calling_the_api(self):
+        with mock.patch.object(api_client, "apply_catalog_request") as chamada:
+            response = self.client.post(self.apply_url, self._form(nome="  "))
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("erro=", response["Location"])
+        chamada.assert_not_called()
+
+    def test_conflict_comes_back_as_an_error_in_the_page(self):
+        with mock.patch.object(api_client, "apply_catalog_request",
+                               side_effect=api_client.ApiConflict("409", detail="produto ja existe")):
+            response = self.client.post(self.apply_url, self._form())
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("produto+ja+existe", response["Location"])
+
+    def test_reject_requires_a_reason(self):
+        with mock.patch.object(api_client, "reject_catalog_request") as chamada:
+            response = self.client.post(self.reject_url, {"motivo": "   "})
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("erro=", response["Location"])
+        chamada.assert_not_called()
+
+    def test_reject_answers_303_and_calls_the_api(self):
+        with mock.patch.object(api_client, "reject_catalog_request",
+                               return_value={"request_id": REQUEST_ID}) as chamada:
+            response = self.client.post(self.reject_url, {"motivo": "não é produto de mercado"})
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("pedido+recusado", response["Location"])
+        chamada.assert_called_once_with(REQUEST_ID, "não é produto de mercado")
+
+    def test_write_routes_do_not_accept_get(self):
+        self.assertEqual(self.client.get(self.apply_url).status_code, 405)
+        self.assertEqual(self.client.get(self.reject_url).status_code, 405)

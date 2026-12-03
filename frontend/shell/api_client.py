@@ -25,6 +25,10 @@ from . import session_context
 from .client_origin import normalized_ip
 
 __all__ = [
+    "reject_catalog_request",
+    "list_catalog_requests",
+    "list_catalog_categories",
+    "apply_catalog_request",
     "ApiConflict",
     "ApiEmailUnverified",
     "ApiError",
@@ -624,3 +628,41 @@ def whoami(token: str) -> str:
     if not isinstance(user_id, str) or not user_id:
         raise ApiUnavailable("GET /users devolveu titular sem id")
     return user_id
+
+# ─── Curadoria do catálogo (tela de admin) ─────────────────────────────────
+#
+# Estas quatro chamadas só existem para o admin do catálogo. A autoridade é
+# decidida na API (`require_catalog_admin`): o BFF não guarda lista de admin,
+# senão haveria duas verdades sobre quem pode escrever no catálogo.
+
+def list_catalog_requests(status: str = "OPEN") -> list:
+    """`GET /catalog/requests` — pedidos abertos com a linha que os originou."""
+    payload = _request("GET", "/catalog/requests", params={"status": status})
+    if not isinstance(payload, list):
+        raise ApiUnavailable("GET /catalog/requests não devolveu lista")
+    return payload
+
+
+def list_catalog_categories() -> list:
+    """`GET /catalog/categories` — categorias e os eixos que cada uma declara."""
+    payload = _request("GET", "/catalog/categories")
+    if not isinstance(payload, list):
+        raise ApiUnavailable("GET /catalog/categories não devolveu lista")
+    return payload
+
+
+def apply_catalog_request(request_id: str, curation: dict) -> dict:
+    """`POST /catalog/requests/{id}/apply` — cria o produto e religa a linha."""
+    payload = _request("POST", f"/catalog/requests/{request_id}/apply", payload=curation)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da curadoria")
+    return payload
+
+
+def reject_catalog_request(request_id: str, note: str) -> dict:
+    """`POST /catalog/requests/{id}/reject` — fecha o pedido sem criar produto."""
+    payload = _request("POST", f"/catalog/requests/{request_id}/reject", payload={"note": note})
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da recusa de pedido")
+    return payload
+

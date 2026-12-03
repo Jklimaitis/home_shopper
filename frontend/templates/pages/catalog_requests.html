@@ -1,0 +1,224 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="container stack tw:gap-xl">
+  <div class="row row--between">
+    <h1 class="t-heading-lg">Curadoria do catálogo</h1>
+    <span class="badge badge--store">{{ total|default:0 }} pedido(s) aberto(s)</span>
+  </div>
+  <p class="t-body-md t-steel">
+    Cada pedido é uma linha de nota que ficou em “não é nenhum”. Aqui você diz o
+    que o item é: o produto nasce no catálogo, a linha é religada e a nota passa
+    a ter o que consolidar. A tela exige autoridade de admin do catálogo — a
+    decisão de quem pode escrever é da API, não desta página.
+  </p>
+
+  {% if ok %}
+    <p class="t-body-sm review-resolved-text" role="status">{{ ok }}</p>
+  {% endif %}
+  {% if erro %}
+    <p class="t-body-sm review-warning-text" role="alert">{{ erro }}</p>
+  {% endif %}
+
+  {% if state == 'unauthorized' %}
+    <div class="card-stat stack tw:gap-xs">
+      <p class="t-body-md">Sessão encerrada.</p>
+      <p class="t-body-sm t-steel">
+        A API recusou a credencial (401). Entre de novo para abrir a curadoria —
+        nada foi escrito.
+      </p>
+      <p><a class="btn-primary" href="{% url 'shell:login' %}">Entrar</a></p>
+    </div>
+  {% elif state == 'forbidden' %}
+    <div class="card-stat stack tw:gap-xs">
+      <p class="t-body-md">Fora da autoridade do catálogo.</p>
+      <p class="t-body-sm t-steel">
+        A API respondeu 403: só o admin do catálogo cura pedidos. Nenhum produto
+        foi criado e nenhuma linha foi religada.
+      </p>
+    </div>
+  {% elif state == 'unavailable' %}
+    <div class="card-stat stack tw:gap-xs">
+      <p class="t-body-md">A API não respondeu.</p>
+      <p class="t-body-sm t-steel">Nada foi escrito. Recarregue em alguns instantes.</p>
+    </div>
+  {% elif state == 'pedido_sumiu' %}
+    <div class="card-stat stack tw:gap-xs">
+      <p class="t-body-md">Este pedido não está mais aberto.</p>
+      <p class="t-body-sm t-steel">
+        Alguém já decidiu (ou a linha saiu da revisão). Nada foi escrito agora.
+      </p>
+      <p><a class="btn-secondary" href="{% url 'shell:catalog_requests' %}">Voltar à lista</a></p>
+    </div>
+  {% else %}
+    {% if selecionado %}
+      <p><a class="t-body-sm" href="{% url 'shell:catalog_requests' %}">← voltar à lista</a></p>
+
+      <div class="card-stat stack tw:gap-xs">
+        <h2 class="t-heading-sm card__title">Pedido da linha {{ selecionado.line_no|default:"?" }}</h2>
+        <dl class="review-facts">
+          <div class="review-facts__item">
+            <dt class="t-caption-bold">Cupom</dt>
+            <dd class="t-body-sm">{{ selecionado.raw_name }}</dd>
+          </div>
+          <div class="review-facts__item">
+            <dt class="t-caption-bold">Loja</dt>
+            <dd class="t-body-sm">{{ selecionado.store_name|default:"—" }}</dd>
+          </div>
+          <div class="review-facts__item">
+            <dt class="t-caption-bold">Data da nota</dt>
+            <dd class="t-body-sm">{{ selecionado.issued_at|default:"—" }}</dd>
+          </div>
+          <div class="review-facts__item">
+            <dt class="t-caption-bold">Quantidade × unitário</dt>
+            <dd class="t-body-sm">{{ selecionado.quantity|default:"—" }} × {{ selecionado.unit_price|default:"—" }}</dd>
+          </div>
+          <div class="review-facts__item">
+            <dt class="t-caption-bold">Total da linha</dt>
+            <dd class="t-body-sm t-body-sm-bold">{{ selecionado.line_total|default:"—" }}</dd>
+          </div>
+          <div class="review-facts__item">
+            <dt class="t-caption-bold">Unidade de venda</dt>
+            <dd class="t-body-sm">{{ selecionado.sale_unit|default:"—" }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <form class="row stack tw:gap-xs" method="get" action="{% url 'shell:catalog_requests' %}">
+        <input type="hidden" name="pedido" value="{{ selecionado.request_id }}">
+        <label class="t-body-sm-bold" for="categoria">Categoria</label>
+        <select class="search-pill" id="categoria" name="categoria">
+          <option value="">escolha…</option>
+          {% for c in categorias %}
+            <option value="{{ c.name }}"{% if categoria and categoria.id == c.id %} selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn-secondary" type="submit">Carregar eixos da categoria</button>
+        <p class="t-caption t-steel">
+          Os eixos abaixo são os que a categoria declara; com a categoria escolhida a
+          tela mostra só os campos que existem nela.
+        </p>
+      </form>
+
+      <form class="card-stat stack tw:gap-xs" method="post"
+            action="{% url 'shell:catalog_request_apply' selecionado.request_id %}">
+        {% csrf_token %}
+        <input type="hidden" name="categoria" value="{{ categoria.name|default:'' }}">
+
+        <label class="t-body-sm-bold" for="nome">Nome canônico</label>
+        <input class="search-pill" id="nome" name="nome" type="text" maxlength="200"
+               value="{{ selecionado.description_raw|lower }}" required>
+
+        <label class="t-body-sm-bold" for="marca">Marca (vazio = sem marca informada)</label>
+        <input class="search-pill" id="marca" name="marca" type="text" maxlength="200">
+
+        {% for eixo in eixos %}
+          {% if eixo.kind == 'BOOLEAN' %}
+            <label class="t-body-sm" for="eixo-{{ eixo.attribute }}">
+              <input id="eixo-{{ eixo.attribute }}" type="checkbox"
+                     name="eixo_booleano_{{ eixo.attribute }}" value="true"
+                     {% if eixo.value == 'true' %}checked{% endif %}>
+              {{ eixo.attribute }}
+            </label>
+          {% else %}
+            <label class="t-body-sm-bold" for="eixo-{{ eixo.attribute }}">{{ eixo.attribute }}</label>
+            <input class="search-pill" id="eixo-{{ eixo.attribute }}" type="text"
+                   name="eixo_{{ eixo.attribute }}" maxlength="120" value="{{ eixo.value }}">
+          {% endif %}
+        {% endfor %}
+
+        <fieldset class="stack tw:gap-xs">
+          <legend class="t-body-sm-bold">Apresentação</legend>
+          <label class="t-body-sm-bold" for="sale_unit">Unidade de venda no cupom</label>
+          <select class="search-pill" id="sale_unit" name="sale_unit">
+            {% for u in sale_units %}
+              <option value="{{ u }}"{% if selecionado.sale_unit == u %} selected{% endif %}>{{ u }}</option>
+            {% endfor %}
+          </select>
+
+          <label class="t-body-sm-bold" for="content_kind">Tipo de conteúdo</label>
+          <select class="search-pill" id="content_kind" name="content_kind">
+            <option value="FIXED" selected>FIXED — tamanho fixo (200 g, 500 ml, 1 un)</option>
+            <option value="VARIABLE">VARIABLE — peso variável (vendido por kg)</option>
+            <option value="UNKNOWN">UNKNOWN — desconhecido</option>
+          </select>
+
+          <label class="t-body-sm-bold" for="content_quantity">Quantidade de conteúdo</label>
+          <input class="search-pill" id="content_quantity" name="content_quantity"
+                 type="number" step="0.001" min="0">
+
+          <label class="t-body-sm-bold" for="content_unit">Unidade do conteúdo</label>
+          <select class="search-pill" id="content_unit" name="content_unit">
+            <option value="UN" selected>UN</option>
+            <option value="G">G</option>
+            <option value="ML">ML</option>
+          </select>
+
+          <label class="t-body-sm-bold" for="multipack_quantity">Unidades na embalagem (só se &gt; 1)</label>
+          <input class="search-pill" id="multipack_quantity" name="multipack_quantity"
+                 type="number" min="2">
+          <p class="t-caption t-steel">
+            A base do produto e o fator saem do conteúdo: 200 g vendido por UN vira base G
+            com fator 200. Pacote de 24 unidades vira base UN com fator 24.
+          </p>
+        </fieldset>
+
+        <label class="t-body-sm" for="allow_consolidated">
+          <input id="allow_consolidated" type="checkbox" name="allow_consolidated">
+          Religar mesmo se a nota já estiver consolidada (decisão explícita)
+        </label>
+
+        <div class="row tw:gap-xs">
+          <button class="btn-primary" type="submit">Criar produto e religar linha</button>
+        </div>
+        <p class="t-caption t-steel">
+          Se o produto já existir no catálogo, a API recusa com 409 — nesse caso vincule
+          pela revisão da nota (busca da Tela 4), que aponta para a apresentação certa.
+        </p>
+      </form>
+
+      <form class="card-stat stack tw:gap-xs" method="post"
+            action="{% url 'shell:catalog_request_reject' selecionado.request_id %}">
+        {% csrf_token %}
+        <label class="t-body-sm-bold" for="motivo">Recusar o pedido (não criar produto)</label>
+        <input class="search-pill" id="motivo" name="motivo" type="text" maxlength="500"
+               placeholder="motivo da recusa" required>
+        <button class="btn-secondary" type="submit">Recusar pedido</button>
+      </form>
+    {% else %}
+      {% if pedidos %}
+        <table class="t-body-sm">
+          <thead>
+            <tr>
+              <th scope="col" class="t-caption-bold">Linha</th>
+              <th scope="col" class="t-caption-bold">Cupom</th>
+              <th scope="col" class="t-caption-bold">Loja</th>
+              <th scope="col" class="t-caption-bold">Data</th>
+              <th scope="col" class="t-caption-bold">Total</th>
+              <th scope="col" class="t-caption-bold">Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in pedidos %}
+              <tr>
+                <td>{{ p.line_no|default:"—" }}</td>
+                <td>{{ p.raw_name }}</td>
+                <td>{{ p.store_name|default:"—" }}</td>
+                <td>{{ p.issued_at|default:"—" }}</td>
+                <td>{{ p.line_total|default:"—" }}</td>
+                <td>
+                  <a class="btn-secondary" href="{% url 'shell:catalog_requests' %}?pedido={{ p.request_id }}">Curar</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <div class="card-stat stack tw:gap-xs">
+          <p class="t-body-md">Nenhum pedido aberto.</p>
+          <p class="t-body-sm t-steel">Toda linha “não é nenhum” já foi curada ou recusada.</p>
+        </div>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
