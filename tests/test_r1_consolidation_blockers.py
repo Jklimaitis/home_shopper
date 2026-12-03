@@ -15,7 +15,10 @@ from services.consolidation import consolidate_receipt, get_receipt_progress
 PRODUTO_ARROZ = "33333333-3333-3333-3333-333333333333"
 PRODUTO_LEITE = "44444444-4444-4444-4444-444444444444"
 APRESENTACAO_ARROZ = "55555555-5555-5555-5555-555555555555"
-APRESENTACAO_LEITE = "66666666-6666-6666-6666-666666666666"
+# Mesma apresentação de arroz, mas SEM unidade de venda reconhecida: a FK
+# composta (presentation_id, product_id) impede apontar para apresentação de
+# outro produto, então a inelegibilidade real vem da unidade ausente.
+APRESENTACAO_SEM_UNIDADE = "77777777-7777-7777-7777-777777777777"
 
 
 class IneligibleApprovedLineTests(ConsolidationTestBase):
@@ -27,11 +30,11 @@ class IneligibleApprovedLineTests(ConsolidationTestBase):
             receipt, 1, product_id=PRODUTO_ARROZ, presentation_id=APRESENTACAO_ARROZ,
             review_state="CONFIRMED", reviewed=True, line_total=Decimal("20.00"),
         )
-        # Aprovada, mas apontando para apresentação de OUTRO produto: a
-        # elegibilidade recusa ("apresentação não encontrada para o produto").
+        # Aprovada, mas a apresentação não tem unidade de venda reconhecida:
+        # a elegibilidade recusa e o item não pode ir para `line_items`.
         self.make_line(
-            receipt, 2, description="LEITE SINTETICO 1L", sale_unit="UN",
-            product_id=PRODUTO_ARROZ, presentation_id=APRESENTACAO_LEITE,
+            receipt, 2, description="ARROZ SINTETICO POR PESO", sale_unit="KG",
+            product_id=PRODUTO_ARROZ, presentation_id=APRESENTACAO_SEM_UNIDADE,
             review_state="CONFIRMED", reviewed=True, line_total=Decimal("20.00"),
         )
 
@@ -42,7 +45,7 @@ class IneligibleApprovedLineTests(ConsolidationTestBase):
         self.assertTrue(result["blockers"], "a recusa tem de aparecer como bloqueio")
         texto = " ".join(result["blockers"])
         self.assertIn("linha 2", texto)
-        self.assertIn("apresenta", texto.lower())
+        self.assertIn("unidade de venda", texto.lower())
 
         # O que era elegível entrou: a nota existe e tem uma linha.
         self.assertEqual(result["consolidated_lines"], 1)
