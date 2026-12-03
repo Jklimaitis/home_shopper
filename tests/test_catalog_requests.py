@@ -502,10 +502,13 @@ class TestRejectedRequestReopens(CatalogRequestsTestBase):
         # O curador recusa a solicitação (é o que deixa o pedido REJECTED).
         with self.conn:
             with self.conn.cursor() as cur:
+                # `ck_catalog_write_requests_decided` exige revisor e data numa
+                # solicitacao decidida: a recusa tem de ser coerente.
                 cur.execute(
                     "UPDATE catalog_write_requests SET status='REJECTED',"
-                    " review_note='nao e produto novo', decided_at=now() WHERE id=%s",
-                    (req_id,),
+                    " reviewed_by=%s, reviewed_by_email=%s, review_note='nao e produto novo',"
+                    " decided_at=now() WHERE id=%s",
+                    (self.user, f"revisor-{self.user}@example.invalid", req_id),
                 )
 
         reopen_review_line(self.conn, lid, actor_user_id=self.user)
