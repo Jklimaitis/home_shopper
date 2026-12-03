@@ -29,6 +29,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.http import StreamingHttpResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_safe
 
@@ -140,7 +141,9 @@ def _preset_urls(params: dict) -> dict[int, str]:
             query.append(("end_month", params["end_month"]))
         if params["months"] != DEFAULT_MONTHS:
             query.append(("months", str(params["months"])))
-        urls[days] = "/?" + urlencode(query)
+        # `reverse` respeita o prefixo de montagem (`FORCE_SCRIPT_NAME`); "/"
+        # fixo apontava para a raiz do host quando o app vive sob um path.
+        urls[days] = reverse("shell:dashboard") + "?" + urlencode(query)
     return urls
 
 

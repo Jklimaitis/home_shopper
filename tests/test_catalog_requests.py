@@ -481,3 +481,44 @@ class TestRequestAssertsNoIdentity(CatalogRequestsTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRejectedRequestReopens(CatalogRequestsTestBase):
+    """R3: NO_MATCH novo depois da reabertura não herda a recusa antiga."""
+
+    def test_a_new_no_match_reopens_the_request_with_the_new_reason(self):
+        from services.consolidation import apply_review_decision, reopen_review_line
+
+        _, lid = self._receipt_with_pending_line()
+        apply_review_decision(
+            self.conn, lid, "NO_MATCH",
+            match_note="primeira razao", actor_user_id=self.user,
+        )
+        primeira = self.fetch_request(lid)
+        self.assertIsNotNone(primeira)
+        req_id = primeira[0]
+
+        # O curador recusa a solicitação (é o que deixa o pedido REJECTED).
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE catalog_write_requests SET status='REJECTED',"
+                    " review_note='nao e produto novo', decided_at=now() WHERE id=%s",
+                    (req_id,),
+                )
+
+        reopen_review_line(self.conn, lid, actor_user_id=self.user)
+        apply_review_decision(
+            self.conn, lid, "NO_MATCH",
+            match_note="segunda razao, produto diferente", actor_user_id=self.user,
+        )
+
+        depois = self.fetch_request(lid)
+        self.assertIsNotNone(depois)
+        (req_id2, _by, _email, _kind, _payload, justification,
+         status, _created) = depois
+        self.assertEqual(str(req_id2), str(req_id), "não pode criar um segundo pedido")
+        self.assertEqual(self.count_requests(), 1)
+        self.assertEqual(status, "OPEN", "pedido recusado tem de voltar a OPEN")
+        self.assertIn("segunda razao", justification)
+        self.assertNotIn("primeira razao", justification)

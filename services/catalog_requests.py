@@ -147,6 +147,28 @@ def open_no_match_request(
                 (REQUEST_KIND, SOURCE_LINE_KEY, str(line_id)),
             )
             inserted = cur.fetchone()
+            if inserted is not None and inserted[6] == "REJECTED":
+                # Um NO_MATCH novo depois da reabertura não herda a recusa
+                # antiga: o pedido volta a OPEN com a razão atual. Sem isso, a
+                # justificativa nova nunca chega a quem cuida do catálogo.
+                cur.execute(
+                    """
+                    UPDATE catalog_write_requests
+                       SET status = 'OPEN',
+                           justification = %s,
+                           requested_by = %s,
+                           requested_by_email = %s,
+                           decided_at = NULL,
+                           reviewed_by = NULL,
+                           reviewed_by_email = NULL,
+                           review_note = NULL
+                     WHERE id = %s
+                    RETURNING id, requested_by, requested_by_email, kind, payload,
+                              justification, status, created_at
+                    """,
+                    (justification, requester_id, requester_email, inserted[0]),
+                )
+                inserted = cur.fetchone()
             if inserted is None:
                 # Unreachable while the index exists: the INSERT either
                 # inserted or conflicted, and the conflicting row is this

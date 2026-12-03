@@ -87,8 +87,9 @@ class Recorder:
     """O que o stub devolve por consulta, e o registro do que foi pedido."""
 
     def __init__(self, store_rows=(), detail_rows=(), coverage_row=None,
-                 invalid_uuid=False):
+                 invalid_uuid=False, matched=0):
         self.store_rows = list(store_rows)
+        self.matched = matched
         self.detail_rows = list(detail_rows)
         self.coverage_row = coverage_row
         self.invalid_uuid = invalid_uuid
@@ -107,6 +108,9 @@ class FakeCursor:
             raise InvalidTextRepresentation("invalid input syntax for type uuid")
         if "FROM stores" in sql:
             self._rows = self.recorder.store_rows
+        elif "count(*)::int AS matched" in sql:
+            # Contagem do fallback, com os mesmos filtros da lista.
+            self._rows = [{"matched": self.recorder.matched}]
         elif sql.strip().startswith("WITH latest"):
             self._rows = self.recorder.detail_rows
         elif sql.strip().startswith("WITH obs"):
@@ -763,3 +767,24 @@ class StoreDetailRlsTests(StoreDetailFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoreDetailBeyondTheEndTests(unittest.TestCase):
+    def test_a_page_beyond_the_end_still_reports_the_total(self):
+        """Q5: página além do fim não pode zerar o total da loja."""
+        cobertura = {"products": 12, "observations": 30,
+                     "first_ref_date": date(2026, 9, 1), "last_ref_date": date(2026, 10, 1),
+                     "notes": 3, "first_purchase_date": date(2026, 9, 1),
+                     "last_purchase_date": date(2026, 10, 1),
+                     "amount_paid_total": Decimal("99.90"),
+                     "notes_with_access_key": 2, "notes_without_access_key": 1, "lines": 12}
+        recorder = Recorder(store_rows=[{"id": STORE_A, "name": "Loja A"}], detail_rows=[],
+                            coverage_row=cobertura, matched=12)
+        app, auth = load_app(recorder)
+        status, body = request(app, f"/stores/{STORE_A}/products",
+                               query_string=b"offset=500",
+                               token=auth.create_access_token(str(uuid.uuid4())))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["products"], [])
+        self.assertEqual(body["page"]["matched"], 12)
+        self.assertFalse(body["page"]["has_more"])

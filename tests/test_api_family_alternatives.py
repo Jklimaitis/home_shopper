@@ -295,3 +295,25 @@ class FamilyAlternativesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FamilyScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.token = load_auth().create_access_token(USER)
+
+    def test_the_scope_lists_every_store_with_price_across_members(self):
+        """Q6: membro A só na loja A, membro B só na loja B — escopo tem as duas."""
+        cenario = Cenario(
+            familia={"id": uuid.UUID(FAMILY), "label": "Leite integral",
+                     "category": "Laticínios"},
+            axes=[],
+            membros=[membro(PROD_A, "LEITE A 1L", "Marca A"),
+                     membro(PROD_B, "LEITE B 1L", "Marca B")],
+            stores=[{"id": uuid.UUID(STORE_A), "name": "Loja A"},
+                    {"id": uuid.UUID(STORE_B), "name": "Loja B"}],
+            janela={PROD_A: [janela(store=STORE_A)], PROD_B: [janela(store=STORE_B)]},
+        )
+        app = load_app(cenario)
+        status, body = request(app, f"/families/{FAMILY}/alternatives", token=self.token)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["scope"]["store_ids"], [STORE_A, STORE_B])

@@ -16,7 +16,7 @@
     </p>
 
     {% if spending.month_options %}
-      <form class="row dash-filters" action="/" method="get" aria-label="Seletor do período do gasto">
+      <form class="row dash-filters" action="{% url 'shell:dashboard' %}" method="get" aria-label="Seletor do período do gasto">
         <div class="dash-filters__field">
           <label class="t-caption-bold" for="dash-end-month">Mês final do período</label>
           <select class="text-input dash-filters__select" id="dash-end-month" name="end_month">

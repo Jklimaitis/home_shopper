@@ -454,6 +454,16 @@ ORDER BY p.name, pr.created_at
 LIMIT %(limit)s OFFSET %(offset)s
 """
 
+# Fallback do `matched` quando a página pedida está além do fim: sem linha não
+# existe `count(*) OVER ()`. Conta com os MESMOS filtros, senão o total mente.
+CATALOG_OPTIONS_MATCHED_SQL = """
+SELECT count(*)::int AS matched
+FROM products p
+JOIN presentations pr ON pr.product_id = p.id
+WHERE p.merged_into IS NULL
+  AND p.name ILIKE %(q_pattern)s
+"""
+
 
 def _staging_presentation_label(row: dict) -> str:
     """Mesmo rótulo na sugestão e na busca; unidade da forma, não alias fiscal."""
@@ -508,11 +518,16 @@ def catalog_options(
     try:
         cur.execute(CATALOG_OPTIONS_SQL, params)
         rows = cast(list[dict[str, Any]], cur.fetchall())
+        if rows:
+            matched = rows[0]["total_matched"]
+        else:
+            # Página além do fim: o total é contado à parte, com os mesmos filtros.
+            cur.execute(CATALOG_OPTIONS_MATCHED_SQL, params)
+            contado = cast(dict[str, Any] | None, cur.fetchone())
+            matched = contado["matched"] if contado is not None else 0
     finally:
         cur.close()
         conn.close()
-
-    matched = rows[0]["total_matched"] if rows else 0
     options = [
         {
             "product_id": row["product_id"],
@@ -1373,8 +1388,12 @@ def get_family_alternatives(
             pid = str(membro["id"])
             rows, modo = _member_price_rows(cur, user_id, pid, window_days, as_of, requested)
             store_mode = modo
-            if not recorte:
-                recorte = [row["store_id"] for row in rows]
+            # O recorte ecoado e a UNIAO das lojas com observacao de todos os
+            # membros: membro A so na loja X e B so na loja Y aparecem juntos na
+            # comparacao, entao o escopo precisa listar X e Y, nao so o primeiro.
+            for row in rows:
+                if row["store_id"] not in recorte:
+                    recorte.append(row["store_id"])
             frescos = [row for row in rows if row["fresh"]]
             preco = None
             melhores: list[str] = []
@@ -2666,6 +2685,23 @@ STORE_DETAIL_SQL = """
      ORDER BY pg.product_name, pg.product_id
 """
 
+# Fallback do `matched` quando a página pedida está além do fim: repete o
+# `latest` e os filtros da lista, sem paginar, para o total não virar zero.
+STORE_DETAIL_MATCHED_SQL = """
+    WITH latest AS (
+        SELECT DISTINCT ON (pr.product_id) pr.product_id
+          FROM price_refs pr
+         WHERE pr.user_id = %(user_id)s
+           AND pr.store_id = %(store_id)s::uuid
+         ORDER BY pr.product_id, pr.ref_date DESC
+    )
+    SELECT count(*)::int AS matched
+      FROM latest l
+      JOIN products p ON p.id = l.product_id
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+       AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
+"""
+
 # Cobertura: recorte PROPRIO (P08). Nenhum parametro de filtro entra aqui de
 # proposito -- e o que faz o painel nao herdar o recorte da lista.
 STORE_COVERAGE_SQL = """
@@ -2745,6 +2781,13 @@ def get_store_detail(
                 raise HTTPException(status_code=404, detail="Loja não encontrada")
             cur.execute(STORE_DETAIL_SQL, params)
             rows = cur.fetchall()
+            if rows:
+                matched = rows[0]["total_matched"]
+            else:
+                # Página além do fim: conta com os mesmos filtros do `latest`.
+                cur.execute(STORE_DETAIL_MATCHED_SQL, params)
+                contado = cast(dict[str, Any] | None, cur.fetchone())
+                matched = contado["matched"] if contado is not None else 0
             cur.execute(STORE_COVERAGE_SQL, params)
             coverage = cast(dict[str, Any], cur.fetchone())
         except psycopg2.errors.InvalidTextRepresentation:
@@ -2755,9 +2798,6 @@ def get_store_detail(
     finally:
         conn.close()
 
-    # `count(*) OVER ()` conta o conjunto filtrado ANTES do LIMIT; com a pagina
-    # vazia nao ha linha para carregar esse total, e o total e zero por definicao.
-    matched = rows[0]["total_matched"] if rows else 0
 
     products = [
         {

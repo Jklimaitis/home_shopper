@@ -824,3 +824,27 @@ class DashboardPresentationTests(SimpleTestCase):
         for exc, kind in cases:
             with self.subTest(kind=kind):
                 self.assertEqual(dashboard.error_kind(exc), kind)
+
+
+class DashboardMountedPathTests(SimpleTestCase):
+    """U1: sob `/home-shopper`, o seletor de período não pode apontar para a raiz."""
+
+    def test_the_period_form_reverses_the_dashboard_instead_of_hardcoding_root(self):
+        from pathlib import Path
+        fonte = (Path(__file__).resolve().parents[1]
+                 / "templates/components/dashboard_spending.html").read_text(encoding="utf-8")
+        self.assertIn("{% url 'shell:dashboard' %}", fonte)
+        self.assertNotIn('action="/"', fonte)
+
+    def test_preset_links_respect_the_script_prefix(self):
+        from django.urls import get_script_prefix, set_script_prefix
+        from .dashboard_views import DEFAULT_MONTHS, _preset_urls
+        anterior = get_script_prefix()
+        set_script_prefix("/home-shopper/")
+        try:
+            urls = _preset_urls({"end_month": None, "months": DEFAULT_MONTHS})
+        finally:
+            set_script_prefix(anterior)
+        self.assertTrue(urls)
+        for url in urls.values():
+            self.assertTrue(url.startswith("/home-shopper/?"), url)

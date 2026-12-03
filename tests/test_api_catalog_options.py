@@ -57,9 +57,10 @@ def load_auth():
 
 
 class Recorder:
-    def __init__(self, rows=(), error=None):
+    def __init__(self, rows=(), error=None, matched=0):
         self.rows = list(rows)
         self.error = error
+        self.matched = matched
         self.calls = []
 
 
@@ -72,7 +73,10 @@ class FakeCursor:
         self.recorder.calls.append((sql, params))
         if self.recorder.error is not None:
             raise self.recorder.error
-        if "JOIN presentations pr" in sql:
+        if "count(*)::int AS matched" in sql:
+            # Consulta de contagem do fallback (página além do fim).
+            self._rows = [{"matched": self.recorder.matched}]
+        elif "JOIN presentations pr" in sql:
             self._rows = self.recorder.rows
         else:
             self._rows = []
@@ -201,6 +205,16 @@ class CatalogOptionsAsgiTests(unittest.TestCase):
         self.assertEqual(second["presentation_label"], "conteúdo não declarado")
         self.assertIsNone(second["brand"])
         self.assertIsNone(second["content_quantity"])
+
+    def test_a_page_beyond_the_end_still_reports_the_total(self):
+        """Q5: sem linha não existe `count(*) OVER ()`; o total vinha zero."""
+        recorder = Recorder(rows=[], matched=7)
+        app = load_app(recorder)
+        status, body = request(app, "/catalog/options", query_string=b"q=leite&offset=500")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["options"], [])
+        self.assertEqual(body["matched"], 7)
+        self.assertFalse(body["has_more"])
 
     def test_an_empty_page_still_reports_zero_and_no_options(self):
         recorder = Recorder(rows=[])
