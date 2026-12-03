@@ -489,7 +489,8 @@ class TestRejectedRequestReopens(CatalogRequestsTestBase):
     def test_a_new_no_match_reopens_the_request_with_the_new_reason(self):
         from services.consolidation import apply_review_decision, reopen_review_line
 
-        _, lid = self._receipt_with_pending_line()
+        rid = self.make_receipt()
+        lid = self.make_line(rid, 1)
         apply_review_decision(
             self.conn, lid, "NO_MATCH",
             match_note="primeira razao", actor_user_id=self.user,
