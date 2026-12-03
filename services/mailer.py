@@ -101,6 +101,21 @@ def _first_ipv4(host: str) -> str | None:
     return infos[0][4][0] if infos else None
 
 
+TLS_MODES = ("starttls", "ssl", "none")
+
+
+def _normalize_tls_mode(value: str) -> str:
+    """Modo de TLS explícito: `starttls`, `ssl` ou `none`.
+
+    Valor desconhecido é erro de configuração e tem de falhar, nunca virar
+    conexão em claro por omissão -- a mensagem leva token de confirmação.
+    """
+    normalized = (value or "").strip().lower()
+    if normalized not in TLS_MODES:
+        raise RuntimeError("SMTP_TLS invalido: use starttls, ssl ou none")
+    return normalized
+
+
 def _connect_smtp(host: str, port: int, *, mode: str, timeout: int = 20):
     """Abre a conexão SMTP e, quando o modo é `starttls`, já negocia o TLS.
 
@@ -139,7 +154,7 @@ def _deliver_smtp(message: EmailMessage) -> None:
     port = int(_setting("SMTP_PORT", "587"))
     user = _setting("SMTP_USER")
     password = _setting("SMTP_PASSWORD")
-    mode = _setting("SMTP_TLS", "starttls").lower()
+    mode = _normalize_tls_mode(_setting("SMTP_TLS", "starttls"))
 
     with _connect_smtp(host, port, mode=mode) as server:
         if user:
@@ -147,18 +162,23 @@ def _deliver_smtp(message: EmailMessage) -> None:
         server.send_message(message)
 
 
+BACKENDS = ("smtp", "file", "console")
+
+
 def _send(message: EmailMessage) -> bool:
-    backend = _setting("MAIL_BACKEND", "console").lower()
+    backend = _setting("MAIL_BACKEND", "file").lower()
     try:
         if backend == "smtp":
             _deliver_smtp(message)
         elif backend == "file":
             _deliver_file_to_dir(message)
+        elif backend == "console":
+            # Cabeçalho só: o corpo carrega o token de confirmação e não pode
+            # ir para arquivo de log (regra do próprio módulo).
+            logger.info("mail (console) subject=%s", message["Subject"])
         else:
-            logger.info(
-                "mail (console) to=%s subject=%s\n%s",
-                message["To"], message["Subject"], message.get_content(),
-            )
+            logger.error("MAIL_BACKEND desconhecido: %s (use smtp, file ou console)", backend)
+            return False
         return True
     except Exception as exc:  # noqa: BLE001 -- falha de e-mail não derruba cadastro
         logger.error("falha ao enviar e-mail (backend=%s): %s", backend, type(exc).__name__)

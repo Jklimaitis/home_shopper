@@ -3591,7 +3591,14 @@ def _parse_spend_month(value: str) -> date:
     if not isinstance(value, str) or not _SPEND_MONTH_RE.match(value):
         raise HTTPException(status_code=422, detail="end_month inválido (use YYYY-MM)")
     year, month = value.split("-")
-    return date(int(year), int(month), 1)
+    try:
+        # O regex aceita quatro dígitos quaisquer: `0000-12` passava daqui e
+        # `date()` estourava ValueError, virando 500 para um erro de entrada.
+        return date(int(year), int(month), 1)
+    except ValueError:
+        raise HTTPException(
+            status_code=422, detail="end_month inválido (use YYYY-MM)"
+        ) from None
 
 
 def _month_label(value: date) -> str:

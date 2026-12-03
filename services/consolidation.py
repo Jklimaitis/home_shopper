@@ -739,16 +739,30 @@ def consolidate_receipt(
         with tuple_cursor(conn) as cur:
             cur.execute(
                 """
-                SELECT id FROM staging_lines
+                SELECT id, line_no, review_state FROM staging_lines
                  WHERE receipt_id = %s AND NOT discarded
                  ORDER BY line_no
                 """,
                 (receipt_id,),
             )
-            line_ids = [str(r[0]) for r in cur.fetchall()]
+            linhas = cur.fetchall()
+            line_ids = [str(r[0]) for r in linhas]
+            line_no_por_id = {str(r[0]): r[1] for r in linhas}
+            estado_por_id = {str(r[0]): r[2] for r in linhas}
 
-            eligible = [
-                lid for lid in line_ids if line_eligibility(conn, lid)[0]
+            # Uma leitura de elegibilidade por linha: a mesma resposta decide o
+            # que será escrito e o que precisa virar bloqueio.
+            elegibilidade = {lid: line_eligibility(conn, lid) for lid in line_ids}
+            eligible = [lid for lid in line_ids if elegibilidade[lid][0]]
+
+            # Aprovada que a elegibilidade recusa não pode sumir: ela não entra
+            # em `line_items`, não é PENDING e, sem este bloqueio, a nota fecharia
+            # DONE com um item aprovado fora da camada confiável (R1).
+            bloqueios_aprovadas = [
+                f"linha {line_no_por_id[lid]} aprovada nao pode ser consolidada: "
+                f"{elegibilidade[lid][1]}"
+                for lid in line_ids
+                if estado_por_id[lid] == DECISION_CONFIRMED and not elegibilidade[lid][0]
             ]
             if not eligible:
                 # Nothing approved yet: the note stays under review. It is
@@ -763,7 +777,7 @@ def consolidate_receipt(
                     "receipt_id": receipt_id,
                     "written": False,
                     "status": "IN_REVIEW",
-                    "blockers": [],
+                    "blockers": bloqueios_aprovadas,
                     "purchase_note_id": progress["purchase_note_id"],
                     "consolidated_lines": 0,
                     "pending_lines": progress["pending_lines"],
@@ -878,7 +892,11 @@ def consolidate_receipt(
             undecided = sum(
                 1 for (state,) in cur.fetchall() if state in ("PENDING", "SKIPPED")
             )
-            new_status = "DONE" if undecided == 0 else "IN_REVIEW"
+            # DONE exige as duas condições: nenhuma linha devendo decisão E
+            # nenhuma aprovada recusada pela elegibilidade.
+            new_status = (
+                "DONE" if undecided == 0 and not bloqueios_aprovadas else "IN_REVIEW"
+            )
             cur.execute(
                 "UPDATE staging_receipts SET status = %s WHERE id = %s",
                 (new_status, receipt_id),
@@ -888,9 +906,9 @@ def consolidate_receipt(
         "receipt_id": receipt_id,
         "written": True,
         "status": new_status,
-        "blockers": [],
+        "blockers": bloqueios_aprovadas,
         "purchase_note_id": str(note_id),
         "consolidated_lines": consolidated,
         "pending_lines": undecided,
-        "complete": undecided == 0,
+        "complete": undecided == 0 and not bloqueios_aprovadas,
     }
