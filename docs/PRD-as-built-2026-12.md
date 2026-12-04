@@ -1,7 +1,11 @@
-# PRD — home_shopper
+# PRD — home_shopper (retrato do que existe)
 
 **Versão:** 1.0 · **Data:** 2026-12-04 · **Autor:** Hermes Agent (a partir do código, do schema e das medições)
 **Status do produto:** em operação no servidor `ubuntu-hermes`, um titular real, uso pessoal.
+**Natureza deste documento:** retrato **as-built** — o que o sistema faz hoje, medido. O
+[`PRD.md`](../PRD.md) v2.2 (2026-10-01/10-05) continua sendo a **proposta normativa** do produto,
+com as âncoras `PRD §x.y` citadas por seis ADRs. Onde os dois divergirem, valem o código, os
+contratos de `docs/api/` e a seção 14 deste documento.
 **Fontes:** `api/main.py`, `services/`, `frontend/shell/`, `db/001…039`, ADRs `docs/adr/0001…0007`,
 contratos `docs/api/`, specs `docs/superpowers/specs/`, `docs/lgpd/`, e as medições de 2026-12-04.
 
@@ -258,7 +262,42 @@ Uma entrega só conta como pronta quando:
 - **Titular:** o dono do dado; o recorte de tudo.
 - **Consolidação:** passagem do staging para o histórico confiável.
 
-## 14. Referências
+## 14. Relação com o PRD v2.2 (2026-10)
+
+O `PRD.md` da raiz é a **proposta normativa**, com âncoras citadas por ADRs. Este documento não
+substitui aquele: registra o que existe em 2026-12. As diferenças que importam hoje:
+
+**Entrou depois do v2.2**
+
+- **Famílias de produto e alternativas de compra** (spec de 2026-11-29): `product_family`,
+  `product_family_attribute`, `products.family_id`, view `v_family_incoherent_members` e a rota
+  `GET /families/{id}/alternatives`, com bloco na Tela 2.
+- **Fusão de produtos duplicados** (contrato de 2026-11-28): `POST /products/{survivor_id}/merge`
+  com soft-delete (`merged_into`, `merged_at`) em vez de exclusão.
+- **Curadoria de pedidos de catálogo** como tela operacional própria (2026-12): criar, vincular,
+  recusar, corrigir nome/marca e editar categoria/eixos/medida, com busca no catálogo.
+- **Cadastro por convite e verificação de e-mail obrigatória** (2026-11-29, `db/031`/`db/032`).
+- **Expurgo de retenção agendado** e provado (`purge-lgpd.timer`), com `retention_policy` em banco.
+- **Marcar alerta como lido** na Tela 1 (2026-12-04), separando leitura de entrega.
+
+**Saiu por decisão**
+
+- **Superfície morta de produto** (`GET /products/{id}`, `POST`, `PUT`, `DELETE /products`):
+  removida em 2026-12-04 (D1) porque não tinha consumidor e o `DELETE` era físico, sem
+  soft-delete. Contrato em `docs/api/2026-12-04-remocao-superficie-morta-produtos.md`.
+
+**Continua sem implementação** (declarado nos dois documentos)
+
+- exportação/portabilidade (spec e plano prontos), ciclo de vida da conta, ingestão assíncrona
+  (`ADR-0006` em `draft`) e entrega de alerta por e-mail.
+
+**Onde ler o contrato de hoje**
+
+- `docs/api/` tem 12 contratos datados; a API publica **40 operações**.
+- `docs/ERD.md` é de 2026-10-06 (base `db/016`); o schema atual tem 29 tabelas, 14 views, 95
+  índices, 15 triggers e 8 enums em `db/001…039`.
+
+## 15. Referências
 
 - ADRs: `docs/adr/0001…0007`
 - Contratos de API: `docs/api/` (12 documentos)
