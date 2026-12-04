@@ -967,6 +967,7 @@ class DecidedRequestRow(BaseModel):
     content_unit: str | None = None
     factor_base: Decimal | None = None
     sale_unit: str | None = None
+    eixos: str | None = None
 
 
 class RenameProductRequest(BaseModel):
