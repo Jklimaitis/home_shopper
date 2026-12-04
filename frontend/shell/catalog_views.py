@@ -311,7 +311,8 @@ def apply(request, request_id):
     aviso = "produto criado" if resultado.get("relinked") else (
         "produto criado, linha nao religada"
     )
-    return redirect_303(_dynamic_url(ok=f"{payload['nome']} — {aviso}", _ancora="ja-criados"))
+    return redirect_303(_dynamic_url(recibo=request.POST.get("recibo") or None,
+                                     ok=f"{payload['nome']} — {aviso}", _ancora="ja-criados"))
 
 
 @require_POST
@@ -338,7 +339,8 @@ def link(request, request_id):
 
     aviso = "vinculado ao produto existente" if resultado.get("relinked") else (
         "vinculado, linha nao religada")
-    return redirect_303(_dynamic_url(ok=aviso, _ancora="ja-criados"))
+    return redirect_303(_dynamic_url(recibo=request.POST.get("recibo") or None,
+                                     ok=aviso, _ancora="ja-criados"))
 
 
 @require_POST

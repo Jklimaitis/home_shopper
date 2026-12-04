@@ -201,6 +201,48 @@ class CatalogCurationWriteTests(SimpleTestCase):
         self.assertEqual(enviado["apresentacao"]["content_quantity"], "1")
         self.assertFalse(enviado["allow_consolidated"])
 
+    def test_apply_returns_to_the_created_item_anchor_keeping_the_receipt(self):
+        """PRG tem de devolver o curador ao item criado, não ao topo da página."""
+        recibo = "aaaaaaaa-1111-4bbb-8ccc-000000000001"
+        with mock.patch.object(api_client, "apply_catalog_request",
+                               return_value={"request_id": REQUEST_ID, "relinked": True,
+                                             "product_id": PRODUCT_ID}):
+            response = self.client.post(self.apply_url, self._form(recibo=recibo))
+        self.assertEqual(response.status_code, 303)
+        destino = response["Location"]
+        self.assertTrue(destino.endswith("#ja-criados"), destino)
+        self.assertIn(f"recibo={recibo}", destino)
+
+    def test_curation_panels_keep_their_anchor_after_the_get_forms(self):
+        """As buscas desta tela são GET: sem âncora no action, a página volta ao topo."""
+        pedido = "aaaaaaaa-1111-4bbb-8ccc-000000000002"
+        with mock.patch.object(api_client, "list_catalog_requests",
+                               return_value=[self._pedido(pedido)]), \
+                mock.patch.object(api_client, "list_catalog_categories", return_value=[]), \
+                mock.patch.object(api_client, "list_decided_requests", return_value=[]):
+            response = self.client.get(reverse("shell:catalog_requests"), {"pedido": pedido})
+        self.assertEqual(response.status_code, 200)
+        corpo = response.content.decode()
+        self.assertIn('id="criar-produto"', corpo)
+        self.assertIn('id="buscar-existente"', corpo)
+        self.assertIn("#buscar-existente", corpo)
+        self.assertIn("#criar-produto", corpo)
+
+    @staticmethod
+    def _pedido(request_id):
+        return {
+            "request_id": request_id,
+            "receipt_id": "aaaaaaaa-1111-4bbb-8ccc-000000000003",
+            "line_no": 20,
+            "raw_name": "CHOC GAR BATON LEITE C/3",
+            "store_name": "Pirueta",
+            "issued_at": "2026-12-04",
+            "quantity": "1",
+            "unit_price": "57.9",
+            "line_total": "57.90",
+            "sale_unit": "UN",
+        }
+
     def test_boolean_axis_and_consolidation_flag_are_explicit(self):
         form = {
             "nome": "queijo minas frescal",
