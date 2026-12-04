@@ -23,8 +23,9 @@ PRODUCT_ID = "bbbbbbbb-0000-4000-8000-0000000000b1"
 
 CATEGORIES = [
     {"id": "cccccccc-0000-4000-8000-0000000000c1", "name": "Mercearia",
-     "eixos": [{"attribute": "product_type", "kind": "TEXT"},
-               {"attribute": "variant", "kind": "TEXT"}]},
+     "eixos": [{"attribute": "product_type", "kind": "TEXT",
+                "valores": ["bala", "chocolate", "pipoca"]},
+               {"attribute": "variant", "kind": "TEXT", "valores": ["frutas"]}]},
     {"id": "cccccccc-0000-4000-8000-0000000000c2", "name": "Laticínios",
      "eixos": [{"attribute": "product_type", "kind": "TEXT"},
                {"attribute": "lactose_free", "kind": "BOOLEAN"}]},
@@ -113,6 +114,23 @@ class CatalogCurationPageTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("1 pedido(s) aberto(s)", content)
         self.assertIn("voltar para a nota", content)
+
+    def test_axis_input_offers_the_values_the_catalogue_already_uses(self):
+        """Dezenas de valores, sem JS: `<datalist>`, e o navegador filtra."""
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(reverse("shell:catalog_requests"),
+                                   {"pedido": REQUEST_ID, "categoria": "Mercearia"})
+        content = response.content.decode()
+        self.assertIn('list="valores-product_type"', content)
+        self.assertIn('<datalist id="valores-product_type">', content)
+        for valor in ("bala", "chocolate", "pipoca"):
+            self.assertIn(f'<option value="{valor}">', content)
+        self.assertIn("Já existem 3 valor(es) de product_type", content)
 
     def test_unknown_request_id_is_reported_as_gone(self):
         for patcher in (

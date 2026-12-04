@@ -110,7 +110,13 @@
           {% else %}
             <label class="t-body-sm-bold" for="e-{{ eixo.attribute }}">{{ eixo.attribute }}</label>
             <input class="search-pill" id="e-{{ eixo.attribute }}" type="text"
-                   name="eixo_{{ eixo.attribute }}" maxlength="120" value="{{ eixo.value }}">
+                   name="eixo_{{ eixo.attribute }}" maxlength="120" value="{{ eixo.value }}"
+                   list="valores-e-{{ eixo.attribute }}" autocomplete="off">
+            {% if eixo.valores %}
+              <datalist id="valores-e-{{ eixo.attribute }}">
+                {% for v in eixo.valores %}<option value="{{ v }}">{% endfor %}
+              </datalist>
+            {% endif %}
           {% endif %}
         {% endfor %}
 
@@ -257,7 +263,17 @@
           {% else %}
             <label class="t-body-sm-bold" for="eixo-{{ eixo.attribute }}">{{ eixo.attribute }}</label>
             <input class="search-pill" id="eixo-{{ eixo.attribute }}" type="text"
-                   name="eixo_{{ eixo.attribute }}" maxlength="120" value="{{ eixo.value }}">
+                   name="eixo_{{ eixo.attribute }}" maxlength="120" value="{{ eixo.value }}"
+                   list="valores-{{ eixo.attribute }}" autocomplete="off">
+            {% if eixo.valores %}
+              <datalist id="valores-{{ eixo.attribute }}">
+                {% for v in eixo.valores %}<option value="{{ v }}">{% endfor %}
+              </datalist>
+              <p class="t-caption t-steel">
+                Já existem {{ eixo.valores|length }} valor(es) de {{ eixo.attribute }} nesta categoria —
+                comece a digitar para reaproveitar em vez de criar um sinônimo.
+              </p>
+            {% endif %}
           {% endif %}
         {% endfor %}
 

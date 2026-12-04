@@ -87,7 +87,8 @@ def _edicao_de(decidido: dict, categorias: list[dict], categoria_pedida: str | N
         "categoria": categoria,
         "eixos": [
             {"attribute": eixo["attribute"], "kind": eixo.get("kind", "TEXT"),
-             "value": eixos_atuais.get(eixo["attribute"], "")}
+             "value": eixos_atuais.get(eixo["attribute"], ""),
+             "valores": eixo.get("valores") or []}
             for eixo in _eixos_da_categoria(categoria)
         ],
         "medida": {
@@ -178,7 +179,8 @@ def index(request):
     # valor que veio do passo anterior, na forma que o formulário consome.
     campos_eixo = [
         {"attribute": eixo["attribute"], "kind": eixo.get("kind", "TEXT"),
-         "value": valores.get(eixo["attribute"], "")}
+         "value": valores.get(eixo["attribute"], ""),
+         "valores": eixo.get("valores") or []}
         for eixo in _eixos_da_categoria(categoria)
     ]
 
