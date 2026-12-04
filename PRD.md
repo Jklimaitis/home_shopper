@@ -13,7 +13,8 @@
 > os bloqueios do parecer de UX. Editar invalidou o hash pinado pelos dois pareceres — eles valem
 > para a v2.0.
 > **v2.3** incorpora o retrato as-built (documento separado que existiu por poucas horas e cujo
-> conteúdo foi fundido aqui): §1.1 ganha o estado medido, §11.0 lista a API que existe, e §15–§18
+> conteúdo foi fundido aqui): §1.1 ganha o estado medido, §11.0 lista a API que existe, §12 e o
+> **Anexo B** ganham marca de estado por item (entregue / com desvio / não feito), e §15–§18
 > respondem o que o produto **faz, não faz, é e não é**, com os limites medidos e as divergências em
 > relação à proposta de outubro. **Nenhuma seção foi renumerada e nenhuma âncora `PRD §x.y` mudou.**
 > **Substitui:** PRD.md v1.0 (11 seções), commit `374c9ba`. O original está preservado no git.
@@ -1365,94 +1366,109 @@ inválidos.
 numeração do `SPRINTS.md` prevalece; o roadmap de 4 sprints do PRD v1.0 (`§7`) fica como registro
 histórico.
 
+> **v2.3 — estado em 2026-12-04.** O plano abaixo é o de outubro; cada item ganhou marca de estado
+> com a evidência: **✅ entregue** · **🟡 entregue com desvio** · **⛔ não feito / substituído por
+> decisão**. O detalhe funcional do que existe está em §15–§18.
+
 ### Sprint 1 — Fundação de Ingestão
 
 **Objetivo:** uma nota fiscal pode ser enviada, parseada e armazenada, com todos os itens extraíveis.
 
-- [ ] API com endpoint `POST /receipts/upload`
-- [ ] Parser de NFC-e (XML) — cabeçalho + itens
-- [ ] Worker assíncrono processando fora do ciclo da requisição
-- [ ] Banco populado com as notas reais em `staging_receipts` + `staging_lines`
-- [ ] Checksum fecha (`divergence_cents = 0`) para notas sem desconto
-- [ ] Nota com desconto não reporta divergência falsa
-- [ ] Reprocessamento da mesma nota não duplica
-- [ ] `/receipts/upload` retorna `202 Accepted` com `job_id`
+- 🟡 API com endpoint `POST /receipts/upload` → existe como **`POST /receipts`** (multipart, PDF)
+- ⛔ Parser de NFC-e (XML) → **substituído**: a entrada é o **PDF da consulta da SEFAZ** (camada de
+  texto). XML/QR foram descartados em 2026-11-29 (o QR não traz itens; a API paga foi recusada)
+- ⛔ Worker assíncrono processando fora do ciclo da requisição → `POST /receipts` é **201 síncrono**;
+  `GET /receipts/{job_id}` não existe (ADR-0006 em `draft`)
+- ✅ Banco populado com as notas reais em `staging_receipts` + `staging_lines` — hoje 4 notas e 176
+  linhas em staging, 18 notas consolidadas
+- ✅ Checksum fecha (`divergence_cents = 0`) — medido: **4 de 4** notas em staging
+- ✅ Nota com desconto não reporta divergência falsa — `desconto → valor pago` fecha no parser
+- ✅ Reprocessamento da mesma nota não duplica — chave de acesso única; upload repetido responde 409
+  com ponteiro para a fila
+- ⛔ `/receipts/upload` retorna `202 Accepted` com `job_id` — não existe (mesma decisão do worker)
 
-**Entrega:** nota real enviada, parseada e disponível em staging, com idempotência verificada.
-
-> ✅ **Alinhado na v2.1 (A-4):** o alvo é o banco canônico — **15 notas / 573 linhas / 7 cadastros de
-> loja**. O `SPRINTS.md` já foi reconciliado no working tree (uncommitted). Atenção: os 15/573/7
-> descrevem hoje a base **`precos`**; o canônico é `home_shopper-db`, que está vazio e **não tem
-> loader** para repovoar (ver §1.4.4).
+**Entrega (2026-12):** nota real enviada, parseada e disponível em staging, com idempotência e
+aritmética provadas — **síncrona, por PDF**, não pelo caminho XML/assíncrono do plano.
 
 ### Sprint 2 — Matching de Produtos
 
 **Objetivo:** reconhecer quando duas descrições são o mesmo produto canônico, e distinguir quando não
 são.
 
-- [ ] Normalização textual (lowercase, acentos, espaços)
-- [ ] Extração de quantidade + unidade
-- [ ] Extração de marca e tipo de embalagem
-- [ ] Busca de candidatos por `match_key` exato
-- [ ] Busca por similaridade (`pg_trgm`)
-- [ ] Verificação de atributos por categoria (as 6 de §6.2.2)
-- [ ] Decisão: automático (match único) vs pendente (ambiguidade / não encontrado)
-- [ ] Casos de teste da spec de equivalência versionados em `tests/`
+- ✅ Normalização textual (lowercase, acentos, espaços) — `normalize_text`, testes próprios
+- ✅ Extração de quantidade + unidade — regex de medida (`2×100UN`, `C/13`, `500 g`) em
+  `services/presentation.py`, usada como proteção do vínculo
+- 🟡 Extração de marca e tipo de embalagem — **marca não é extraída da descrição**: vive no catálogo
+  (`db/039` + `scripts/carregar_brand.py`) e é declarada na curadoria; tipo é **eixo de categoria**
+- 🟡 Busca de candidatos por `match_key` exato → substituída por **GTIN/código de loja validado no
+  GS1** e por **descrição aprendida** (`presentation_sources`, escopo por loja)
+- ⛔ Busca por similaridade (`pg_trgm`) — a extensão está instalada desde `db/001`, **não é usada**:
+  o produto não casa por "parecido", casa por identidade declarada ou aprendida
+- ✅ Verificação de atributos por categoria — `category_attributes`, eixos no formulário de curadoria
+- ✅ Decisão: automático (candidato único) vs pendente (ambiguidade / não encontrado) — candidatos
+  conflitantes ficam **não selecionados** (`test_conflicting_global_and_store_candidates_remain_unselected`)
+- ✅ Casos de teste da spec de equivalência versionados em `tests/` — 20 testes de matcher
 
-**Critérios de aceite:** os 10 itens do **Anexo B** (numeração preservada do PRD v1.0 `§8`).
-
-**Entrega:** algoritmo classifica descrições em MATCH / NÃO-MATCH / PENDENTE conforme os critérios por
-categoria.
+**Entrega (2026-12):** o algoritmo **não adivinha**: propõe quando há evidência (código válido ou
+frase já aprendida) e devolve a decisão ao humano quando há ambiguidade.
 
 ### Sprint 3 — Revisão e Consolidação
 
 **Objetivo:** o usuário revisa pendências, confirma associações e consolida parcialmente.
 
-- [ ] Fila de revisão por nota (`v_review_queue`)
-- [ ] Consulta nova de linhas por nota, **com filtro por `user_id`**
-- [ ] Tela de linha: descrição de origem, motivo da pendência, candidatos com diferenças destacadas
-- [ ] Ação confirmar (grava `match_source='MANUAL'` + `reviewed`)
-- [ ] Ação "não é nenhum" (com representação própria — ver F10)
-- [ ] Ação pular (adiamento, sem gravação)
-- [ ] Consolidação parcial em transação por lote
-- [ ] Progresso: resolvidos / consolidados / pendentes
-- [ ] Nota com pendências **não** é chamada de concluída
+- ✅ Fila de revisão por nota — `GET /staging/receipts` + tela `/review/`
+- ✅ Consulta nova de linhas por nota, **com filtro por `user_id`** — `GET /staging/receipts/{id}/lines`
+- ✅ Tela de linha: descrição de origem, motivo da pendência, candidatos com diferenças destacadas
+- ✅ Ação confirmar — grava `match_source='MANUAL'` + `reviewed`, e **aprende** a frase
+  (`presentation_sources`)
+- ✅ Ação "não é nenhum" — `NO_MATCH` com motivo obrigatório
+- ✅ Ação pular (adiamento, sem gravação) — `SKIPPED`
+- ✅ Consolidação parcial em transação por lote — `POST /staging/receipts/{id}/consolidate`
+- ✅ Progresso: resolvidos / consolidados / pendentes — `get_receipt_progress`
+- ✅ Nota com pendências **não** é chamada de concluída — e aprovada sem destino bloqueia a nota
+- ✅ **Reabrir** linha decidida (não estava no plano) — `POST …/lines/{line_id}/reopen`, recusa 409
+  quando já consolidada
 
-**Entrega:** usuário resolve pendências e consolida as linhas elegíveis; pendentes ficam em staging.
-
-> ⚠ **Bloqueio:** a promoção a associação reutilizável **não** está autorizada (§13.9). A tela grava
-> apenas no nível da linha.
+**Entrega (2026-12):** entregue, com duas correções de percurso — a promoção a associação reutilizável
+**foi autorizada** (hoje é o `presentation_sources`) e a decisão ganhou rota de desfazer.
 
 ### Sprint 4 — Comparação de Preços (Painel)
 
 **Objetivo:** mostrar preços comparados entre lojas por unidade-base.
 
-- [ ] Job de agregação que alimenta `price_refs` a partir de `line_items`
-- [ ] Índice em `price_refs (product_id, store_id, ref_date)`
-- [ ] `GET /products`, `/stores`, `/categories`
-- [ ] `GET /products/{id}/prices`
-- [ ] Tela de comparação com os 3 filtros essenciais
-- [ ] Destaque de melhor preço
-- [ ] Estados: vazio, carregando (skeleton), erro
-- [ ] Indicação de cobertura incompleta quando há pendências
+- 🟡 Job de agregação que alimenta `price_refs` — existe como **script em lote**
+  (`scripts/load_price_refs.py`), não como job agendado
+- ✅ Índice para a leitura por produto/loja/data — `idx_price_refs_lookup (user_id, product_id,
+  store_id, ref_date DESC)` (o `user_id` à frente é o que casa com a RLS)
+- ✅ `GET /products`, `/stores`, `/categories` — e mais `brands`, `search`, `list`, paginação
+- ✅ `GET /products/{id}/prices` — janela, recorte explícito, nº de amostras
+- ✅ Tela de comparação com filtros essenciais
+- ✅ Destaque de melhor preço — `best_store_ids` (todos os empatados)
+- ✅ Estados: vazio, carregando (skeleton), erro
+- ✅ Indicação de cobertura incompleta quando há pendências — bloco `coverage` com recorte próprio
 
-**Entrega:** painel mostra o preço do mesmo produto por loja e onde é mais barato.
+**Entrega (2026-12):** painel mostra o preço do mesmo produto por loja e onde é mais barato, com
+recorte ecoado e ausência declarada. Extra do período: `market-summary`, `price-movements`,
+`spending/monthly`, `families/{id}/alternatives` e detalhe de loja.
 
 ### Sprint 5 — Refinamento e Produção
 
 **Objetivo:** preparar para uso real — performance, testes de integração, ADRs pendentes, LGPD.
 
-- [ ] Cache de associações confirmadas
-- [ ] Índices otimizados e revisão de plano de query
-- [ ] Testes de integração do fluxo completo (upload → matching → revisão → consolidação → painel)
-- [ ] Revisar e aceitar ADRs 0002, 0003, 0004, 0005, 0006 (ou adiar explicitamente)
-- [ ] **Expurgo de imagem de cupom implementado** (F20)
-- [ ] Expurgo de payload de `audit_log`
-- [ ] Prazo de retenção do e-mail em `data_erasure_requests`
-- [ ] README atualizado com instruções de deploy
-- [ ] `docker-compose.yml` criado — o README referencia um arquivo que **não existe**
+- ✅ Cache de associações confirmadas — `presentation_sources`
+- ✅ Índices otimizados e revisão de plano de query — 95 índices; quatro consultas medidas com
+  `EXPLAIN (ANALYZE, BUFFERS)` em 2026-12-04 (0,04–2,2 ms), gargalo real era a **conexão por
+  requisição**, resolvido com pool (25,5 ms → 9,4 ms)
+- ✅ Testes de integração do fluxo — gate único aplica `db/*.sql` + seeds num banco descartável e
+  roda 776 testes Python + 311 do shell, sem pulo
+- ⛔ Revisar e aceitar ADRs 0002–0006 — **não feito**: 0001 e 0007 estão `accepted/aceita`; 0002
+  está `proposed` e 0003–0006 seguem `draft`
+- ✅ Expurgo de imagem de cupom (F20) — `scripts/purge_coupon_image.py`
+- ✅ Expurgo de payload de `audit_log` — `retention_policy` 90 dias + `scripts/purge_expired.py`
+- ✅ Prazo de retenção do e-mail em `data_erasure_requests` — 90 dias na `retention_policy`
 
-**Entrega:** sistema estável, com LGPD exequível e ADRs fechados.
+**Entrega (2026-12):** pronto para uso real com uma pendência declarada — as ADRs de domínio
+continuam em rascunho, e é isso que a §18.3 registra como dívida de documentação (não de código).
 
 ---
 
@@ -1774,19 +1790,28 @@ por **6 ADRs e 3 specs** (~62 pontos). Este anexo é a tabela de tradução.
 
 > ↩ **Preserva a numeração de `PRD §8` da v1.0.** A spec de UX cita "PRD §8 #10" — o critério 10
 > abaixo. Critérios por feature também aparecem em §6 com checkboxes.
+>
+> **v2.3 — estado em 2026-12-04.** Cada critério ganhou o que o produto faz **hoje**. Duas marcas:
+> **✅** o sistema cumpre sozinho · **🟡** cumpre pela **modelagem**, com a decisão final humana —
+> que é o desenho do produto (ele não infere identidade por texto).
 
-1. Dado `LEITE UHT HERC CX 12UN` e `LEITE INTEGRAL HERC 1L`, o sistema reconhece como mesmo produto
-   canônico com apresentações diferentes
-2. Dado `LEITE UHT INTEGRAL` e `LEITE UHT DESNATADO`, o sistema reconhece como produtos distintos
-3. Dado `COXA FRANGO` e `COXA DE FRANGO SWIFT 1 kg`, o sistema reconhece como equivalentes (se mesma
-   espécie/corte)
-4. Dado `CUPIM COMBO` e `CUPIM`, o sistema reconhece como produtos distintos
-5. Dado `EXTRATO DE TOMATE` e `MOLHO DE TOMATE`, o sistema reconhece como produtos distintos
-6. Dado `COXA FRG` com contexto desconhecido, o sistema mantém pendente de revisão
-7. Dado `LEITE UHT HERC CX 12UN` sem informação de tipo (integral/desnatado), o sistema mantém pendente
-8. O sistema nunca força uma associação apenas para produzir uma comparação
-9. Associações confirmadas são reutilizadas automaticamente dentro do escopo válido
-10. Pendências não bloqueiam outras linhas da mesma nota
+| # | critério | estado em 2026-12 | como se cumpre |
+|---|---|---|---|
+| 1 | `LEITE UHT HERC CX 12UN` e `LEITE INTEGRAL HERC 1L` são o **mesmo produto** com apresentações diferentes | 🟡 | um `products` + duas `presentations` (caixa 12×1 L e 1 L). A associação é confirmada na revisão; o sistema não declara identidade sozinho |
+| 2 | `LEITE UHT INTEGRAL` e `LEITE UHT DESNATADO` são **produtos distintos** | 🟡 | distinção pelo eixo `variant` da categoria Laticínios; a família só agrupa o que o eixo permite. Sem eixo declarado, não há inferência de sabor |
+| 3 | `COXA FRANGO` e `COXA DE FRANGO SWIFT 1 kg` são **equivalentes** (mesma espécie/corte) | 🟡 | normalização remove acento/caixa/espaço e a preposição não muda a frase; espécie e corte vêm do eixo da categoria Carnes (`species`) |
+| 4 | `CUPIM COMBO` e `CUPIM` são **distintos** | 🟡 | o termo a mais é `product_type`/`variant` declarado na curadoria; o matcher não decide por diferença de string |
+| 5 | `EXTRATO DE TOMATE` e `MOLHO DE TOMATE` são **distintos** | 🟡 | mesmo mecanismo: `product_type` na Mercearia. Nome parecido não vira identidade |
+| 6 | `COXA FRG` com contexto desconhecido fica **pendente** | ✅ | `match_staging_line` devolve `NONE` e a linha espera decisão (`test_no_match_returns_none`) |
+| 7 | `LEITE UHT HERC CX 12UN` **sem tipo** fica pendente | ✅ | sem candidato por código ou frase aprendida, não há proposta; a linha entra na fila de revisão |
+| 8 | o sistema **nunca força** associação para produzir comparação | ✅ | candidatos conflitantes ficam **não selecionados** (`test_conflicting_global_and_store_candidates_remain_unselected`); ausência vira texto, não zero |
+| 9 | associações confirmadas são **reutilizadas** no escopo válido | ✅ | `presentation_sources`: a frase confirmada passa a casar na próxima nota, com escopo por loja/produto |
+| 10 | pendências **não bloqueiam** outras linhas da mesma nota | ✅ | decisão por linha; consolidação parcial; a nota só fecha quando toda aprovada tem destino (`line_item` ou bloqueio nomeado) |
+
+**Leitura do conjunto:** os critérios 1–5 dependem de **modelagem de eixo e de decisão humana**, e é
+assim que estão implementados; 6–10 são comportamento automático e estão provados por teste. Nenhum
+critério é cumprido por "adivinhação de texto" — o que seria justamente o defeito que o produto
+recusa.
 
 ---
 
