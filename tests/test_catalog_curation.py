@@ -59,6 +59,24 @@ def _curation(**overrides) -> dict:
     return base
 
 
+class NormalizationTests(unittest.TestCase):
+    """Nome e marca são dado comparável: a grafia não pode depender do dedo."""
+
+    def test_name_gets_lowercase_single_space_and_unit_spacing(self):
+        from services.catalog_curation import normalize_name
+        self.assertEqual(normalize_name("  COBERTURA   Garoto AO LEITE 500G "),
+                         "cobertura garoto ao leite 500 g")
+        self.assertEqual(normalize_name("Leite Integral 1L"), "leite integral 1 l")
+        self.assertEqual(normalize_name("Pacote 2 X 200g"), "pacote 2 x 200 g")
+
+    def test_brand_is_lowercase_with_single_space(self):
+        """Uma regra só: caixa não depende de quem digitou nem de heurística."""
+        from services.catalog_curation import normalize_brand
+        self.assertEqual(normalize_brand("  VALDA "), "valda")
+        self.assertEqual(normalize_brand("Valda"), "valda")
+        self.assertEqual(normalize_brand("M. DIAS  BRANCO"), "m. dias branco")
+        self.assertEqual(normalize_brand("   "), None)
+
 class CatalogCurationIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -94,7 +112,7 @@ class CatalogCurationIntegration(unittest.TestCase):
                 )
                 cur.execute(
                     "INSERT INTO products (id, name, category_id, base_unit) "
-                    "VALUES (%s, 'PRODUTO QUE JA EXISTE', %s, 'UN') "
+                    "VALUES (%s, 'produto que ja existe', %s, 'UN') "
                     "ON CONFLICT (id) DO NOTHING",
                     (OTHER_PRODUCT, CATEGORY_ID),
                 )
@@ -120,8 +138,8 @@ class CatalogCurationIntegration(unittest.TestCase):
                 cur.execute("DELETE FROM catalog_write_requests WHERE requested_by = %s", (USER_ID,))
                 cur.execute("DELETE FROM users WHERE id = %s", (USER_ID,))
                 cur.execute("DELETE FROM products WHERE name IN "
-                            "('biscoito salgado cassini 200g', 'PRODUTO QUE JA EXISTE 2', "
-                            "'pipoca yoki 100g natural sem sal')")
+                            "('biscoito salgado cassini 200 g', 'biscoito integral sem lactose', "
+                            "'biscoito cassini marca teste', 'pipoca yoki 100g natural sem sal')")
         self.conn.close()
 
     # -- fixtures ------------------------------------------------------------
@@ -201,7 +219,7 @@ class CatalogCurationIntegration(unittest.TestCase):
         # O fator vem do CONTEÚDO: 200 g vendido por UN é base G com fator 200.
         self.assertEqual((base_unit, unidade, sale_unit), ("G", "G", "UN"))
         self.assertEqual((Decimal(factor), Decimal(quantidade)), (Decimal(200), Decimal(200)))
-        self.assertEqual((marca, status), ("Cassini", "com_marca"))
+        self.assertEqual((marca, status), ("cassini", "com_marca"))
         self.assertEqual(categoria, CATEGORY_ID)
 
         with self.conn.cursor() as cur:
@@ -265,6 +283,25 @@ class CatalogCurationIntegration(unittest.TestCase):
             cur.execute("SELECT 1 FROM presentations WHERE product_id = %s",
                         (resultado["product_id"],))
             self.assertIsNotNone(cur.fetchone())
+
+    def test_brand_is_stored_lowercase_even_when_typed_mixed(self):
+        """`Cassini` e `cassini` viram a mesma string no banco."""
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("UPDATE products SET brand = 'Cassini' WHERE id = %s", (OTHER_PRODUCT,))
+        receipt = self._receipt()
+        line = self._no_match_line(receipt)
+        request = self._request(receipt, line)
+        resultado = apply_product_request(
+            self.conn, request,
+            _curation(nome="biscoito cassini marca teste", marca="cassini"),
+            actor_user_id=USER_ID)
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT brand FROM products WHERE id = %s", (resultado["product_id"],))
+            self.assertEqual(cur.fetchone()[0], "cassini")
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("UPDATE products SET brand = NULL WHERE id = %s", (OTHER_PRODUCT,))
 
     def test_apply_works_with_the_api_cursor_factory(self):
         """A rota real conecta com `RealDictCursor`; `row[0]` ali é `KeyError: 0`.

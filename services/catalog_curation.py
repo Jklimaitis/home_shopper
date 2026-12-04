@@ -29,6 +29,7 @@ mesma linha chegar como dicionário numa chamada e tupla na outra.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from decimal import Decimal
 from typing import Optional
@@ -142,13 +143,13 @@ def _category_id(cur, categoria: str) -> str:
 
 def _validate_curation(conn, curation: dict) -> dict:
     """Confere a curadoria contra o catálogo antes de qualquer escrita."""
-    nome = (curation.get("nome") or "").strip()
+    nome = normalize_name(curation.get("nome") or "")
     if not nome:
         raise ValueError("nome canonico obrigatorio")
     categoria = (curation.get("categoria") or "").strip()
     if not categoria:
         raise ValueError("categoria obrigatoria")
-    marca = (curation.get("marca") or "").strip() or None
+    marca = normalize_brand(curation.get("marca"))
 
     ap = curation.get("apresentacao") or {}
     sale_unit = ap.get("sale_unit") or "UN"
@@ -438,10 +439,10 @@ def rename_product(
     que a curadoria erra na pressa (o cupom vem abreviado), e corrigir depois é
     mais barato que recriar o produto e religar linha.
     """
-    alvo = (nome or "").strip()
+    alvo = normalize_name(nome or "")
     if not alvo:
         raise ValueError("nome canonico obrigatorio")
-    marca_limpa = (marca or "").strip() or None
+    marca_limpa = normalize_brand(marca)
     with conn:
         with tuple_cursor(conn) as cur:
             _earmark(cur, actor_user_id)
@@ -464,3 +465,40 @@ def rename_product(
                  product_id),
             )
     return {"product_id": product_id, "name": alvo, "brand": marca_limpa}
+
+
+# ─── Normalização de nome e marca ──────────────────────────────────────────
+#
+# Uma regra só: minúscula. Nome e marca são dado comparável, não texto de capa —
+# "Valda", "valda" e "VALDA" têm de ser a mesma string, e qualquer heurística de
+# capitalização (Title Case, sigla, preposição) é exatamente onde isso quebra
+# (medido: "M. Dias Branco" e "Leite de Coco" na primeira tentativa).
+# O espaço antes da unidade continua sendo normalizado no nome.
+
+_UNIDADES = ("kg", "g", "mg", "ml", "l", "un", "unid", "cx", "pc", "pct")
+# `(?<![a-z0-9])`: só normaliza número que começa palavra. Sem isso,
+# "caroco200g" virava "caroco200 g" — espaço no meio do nome, que não é medida.
+_SIZE_RE = re.compile(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(" + "|".join(_UNIDADES) + r")\b",
+                      re.IGNORECASE)
+_ESPACOS_RE = re.compile(r"\s+")
+
+
+def _minusculo(texto: str) -> str:
+    return _ESPACOS_RE.sub(" ", (texto or "").strip()).lower()
+
+
+def normalize_name(nome: str) -> str:
+    """Nome canônico: minúsculo, espaço simples e espaço antes da unidade.
+
+    `500G` e `500 g` viram o mesmo texto; `COBERTURA   garoto` perde o espaço
+    dobrado. Acentos ficam: a comparação é por unidade-base, não por ASCII.
+    """
+    texto = _ESPACOS_RE.sub(" ", (nome or "").strip().lower())
+    texto = _SIZE_RE.sub(lambda m: f"{m.group(1)} {m.group(2).lower()}", texto)
+    return texto.strip(" ,;.")
+
+
+def normalize_brand(marca: Optional[str]) -> Optional[str]:
+    """Marca em minúscula, espaço simples; vazio é ausência de marca."""
+    texto = _minusculo(marca or "")
+    return texto or None
