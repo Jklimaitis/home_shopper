@@ -45,6 +45,16 @@
   {% endif %}
 </section>
 
+{# Nota sem linha devendo decisão: a confirmação é o único passo que sobra, e
+   deixá-la depois de 32 cartões de linha é escondê-la. Sobe para o topo. #}
+{% if progress and progress.to_review == 0 %}
+  {% include 'components/review_confirmation.html' %}
+{% elif progress %}
+  <p class="t-body-sm">
+    <a href="#review-confirmation-title">Conferir e consolidar esta nota ↓</a>
+  </p>
+{% endif %}
+
 <section class="stack tw:gap-xs" aria-labelledby="review-progress-title">
   <h2 class="t-heading-sm" id="review-progress-title">Progresso da revisão (como a API devolveu)</h2>
   <dl class="review-facts">
@@ -107,7 +117,9 @@
   </ol>
 </section>
 
-{% include 'components/review_confirmation.html' %}
+{% if not progress or progress.to_review != 0 %}
+  {% include 'components/review_confirmation.html' %}
+{% endif %}
 
 <section class="stack tw:gap-xs" aria-labelledby="review-legend-title">
   <h2 class="t-heading-sm" id="review-legend-title">O que esta tela não faz</h2>

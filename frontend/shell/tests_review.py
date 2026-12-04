@@ -272,6 +272,33 @@ class ReviewDetailTests(SimpleTestCase):
             self.addCleanup(patcher.stop)
         return self.client.get(detail_url())
 
+    def test_note_with_nothing_to_decide_puts_the_confirmation_first(self):
+        """Nota só com "não é nenhum": 32 cartões escondiam o único passo restante."""
+        sem_produto = line(LINE_SKIPPED, review_state="NO_MATCH", reviewed=True,
+                           match_note="sem correspondencia",
+                           match_note_parsed={"reason": "no_match"})
+        payload = lines_payload(
+            [sem_produto],
+            progress={"total": 1, "resolved": 1, "pending": 0, "skipped": 0,
+                      "discarded": 0, "consolidated": 0},
+        )
+        response = self._detail(payload=payload,
+                                preview_payload=preview(confirmed_lines=0, pending_lines=0,
+                                                        no_match_lines=1, total_lines=1))
+        content = response.content.decode()
+        self.assertLess(
+            content.index("2. Confirmação da nota"),
+            content.index("Linha 1"),
+            "a confirmação apareceu depois das linhas",
+        )
+
+    def test_note_with_lines_to_decide_offers_a_jump_link(self):
+        response = self._detail()
+        content = response.content.decode()
+        self.assertIn("Conferir e consolidar esta nota", content)
+        # Com linha devendo decisão a confirmação continua no fim, uma vez só.
+        self.assertEqual(content.count("2. Confirmação da nota"), 1)
+
     def test_header_comes_from_the_queue_not_from_the_detail(self):
         # A nota tem 4 linhas devendo decisão na fila; o detalhe diz pending=0.
         # O cabeçalho tem de repetir a fila, e os contadores do detalhe são os
