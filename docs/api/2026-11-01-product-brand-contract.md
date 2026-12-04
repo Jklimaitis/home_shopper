@@ -153,7 +153,11 @@ parâmetro vazio ou ausente.
    para não quebrar quem itera o array cru; ganhar campo ali repetiria a decisão
    do G06 pela metade. Os campos novos vivem só na descoberta.
 6. **`Product` não ganhou os campos.** `GET /products/{id}`, `POST`, `PUT` e
-   `DELETE` devolvem `Product` (quatro campos). Expor procedência no `PUT`
+   `DELETE` devolviam `Product` (quatro campos) — essas quatro rotas saíram da
+   API em 2026-12-04 (D1 = A, ver
+   [`2026-12-04-remocao-superficie-morta-produtos.md`](./2026-12-04-remocao-superficie-morta-produtos.md));
+   `Product` continua sendo o formato de `/products/list` e `/products/search`.
+   Expor procedência no então `PUT`
    devolveria `null` para produto que tem procedência no banco (o `RETURNING`
    não relê o que não foi escrito), o que seria mentira no fio.
 7. **Nenhuma escrita.** A carga de marca é `scripts/carregar_brand.py` (já

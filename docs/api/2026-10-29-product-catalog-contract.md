@@ -93,7 +93,7 @@ precisar mudar. Os dois juntos dão esta decisão:
 | `GET /products` | `{page, products}` com `category_id`/`category` por produto | **v2** (esta entrega) |
 | `GET /products/list` | `list[Product]` cru, sem parâmetro | **v1 congelada** |
 | `GET /products/search?q=` | `list[Product]` cru | inalterada |
-| `GET /products/{product_id}`, `POST`/`PUT`/`DELETE /products` | `Product` | inalterados |
+| `GET /products/{product_id}`, `POST`/`PUT`/`DELETE /products` | `Product` | inalterados **neste contrato**; **removidos da API em 2026-12-04** (D1 = A, ver [`2026-12-04-remocao-superficie-morta-produtos.md`](./2026-12-04-remocao-superficie-morta-produtos.md)) |
 
 Consequências, declaradas e não silenciosas:
 

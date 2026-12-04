@@ -7,6 +7,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 import types
 import unittest
@@ -58,13 +59,14 @@ def request(app, method, path, body=None, token=None, raw_body=None, root_path="
     payload = raw_body if raw_body is not None else (
         json.dumps(body).encode() if body is not None else b""
     )
+    path_only, _, query = path.partition("?")
     headers = [(b"content-type", b"application/json")]
     if token is not None:
         headers.append((b"authorization", ("Bearer " + token).encode()))
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": method, "scheme": "http", "path": path,
-        "raw_path": path.encode(), "query_string": b"", "root_path": root_path,
+        "method": method, "scheme": "http", "path": path_only,
+        "raw_path": path_only.encode(), "query_string": query, "root_path": root_path,
         "headers": headers, "client": ("127.0.0.1", 12345), "server": ("testserver", 80),
     }
     messages = []
@@ -241,13 +243,19 @@ class EndpointAuthorizationTests(unittest.TestCase):
         self.main = load_app(self.auth)
 
     def test_mutations_and_user_listing_reject_anonymous_requests_before_database(self):
-        endpoints = (("POST", "/products"), ("PUT", "/products/" + PRODUCT_ID),
-                     ("DELETE", "/products/" + PRODUCT_ID), ("GET", "/users"))
-        for method, path in endpoints:
-            with self.subTest(method=method):
+        # `POST /products`, `PUT`/`DELETE /products/{id}` e `GET /products/{id}`
+        # saíram da API em 2026-12-04 (docs/api/2026-12-04-remocao-superficie-morta-produtos.md).
+        # A superfície de escrita do catálogo que sobrou é a da curadoria e a da fusão:
+        # é ela que precisa continuar fechada antes de qualquer conexão.
+        endpoints = (
+            ("POST", "/products/" + PRODUCT_ID + "/curation", {"nome": "synthetic"}),
+            ("POST", "/products/" + PRODUCT_ID + "/merge", {"duplicate_ids": [PRODUCT_ID]}),
+            ("GET", "/users", None),
+        )
+        for method, path, body in endpoints:
+            with self.subTest(method=method, path=path):
                 with patch.object(self.main, "get_connection", return_value=FakeConnection()) as connect:
-                    status, _ = request(self.main.app, method, path,
-                                        {"name": "synthetic", "sale_unit": "UN"})
+                    status, _ = request(self.main.app, method, path, body)
                     self.assertIn(status, (401, 403))
                     connect.assert_not_called()
 
@@ -259,35 +267,53 @@ class EndpointAuthorizationTests(unittest.TestCase):
 
     def test_authenticated_nonadmin_cannot_mutate_catalog(self):
         token = self.auth.create_access_token(OTHER_ID)
-        for method, path in (("POST", "/products"), ("PUT", "/products/" + PRODUCT_ID),
-                             ("DELETE", "/products/" + PRODUCT_ID)):
-            with self.subTest(method=method):
+        for method, path, body in (("POST", "/products/" + PRODUCT_ID + "/curation", {"nome": "synthetic"}),
+                                   ("POST", "/products/" + PRODUCT_ID + "/merge",
+                                    {"duplicate_ids": [PRODUCT_ID]})):
+            with self.subTest(method=method, path=path):
                 with patch.object(self.main, "get_connection", return_value=FakeConnection()) as connect:
-                    status, _ = request(self.main.app, method, path,
-                                        {"name": "synthetic", "sale_unit": "UN"}, token=token)
+                    status, _ = request(self.main.app, method, path, body, token=token)
                     self.assertEqual(status, 403)
                     connect.assert_not_called()
 
-    def test_explicit_admin_can_mutate_catalog(self):
+    def test_explicit_admin_reaches_the_catalog_curation_handler(self):
+        """O admin do catálogo passa pelo gate e chega ao serviço de curadoria.
+
+        A escrita de verdade (`rename_product`) é exercitada com banco
+        descartável em `tests/test_catalog_curation.py`; aqui o serviço é um
+        dublê e o que se prova é a rota: o dependente deixa o admin entrar, o
+        corpo chega ao serviço com o produto do caminho e a conexão é fechada.
+        """
         token = self.auth.create_access_token(USER_ID)
-        for method, path, expected in (("POST", "/products", 201),
-                                       ("PUT", "/products/" + PRODUCT_ID, 200),
-                                       ("DELETE", "/products/" + PRODUCT_ID, 204)):
-            with self.subTest(method=method):
-                conn = FakeConnection()
-                with patch.object(self.main, "get_connection", return_value=conn):
-                    status, _ = request(self.main.app, method, path,
-                                        {"name": "synthetic", "sale_unit": "UN"}, token=token)
-                self.assertEqual(status, expected)
-                self.assertEqual(conn.commits, 1)
-                self.assertTrue(conn.closed and conn.cur.closed)
+        conn = FakeConnection()
+        database = types.ModuleType("database")
+        setattr(database, "get_connection", lambda *a, **k: conn)
+        setattr(database, "get_admin_connection", lambda *a, **k: conn)
+        chamadas = []
+        curadoria = importlib.import_module("services.catalog_curation")
+
+        def fake_rename(connection, product_id, *, nome, marca=None, actor_user_id=None):
+            chamadas.append((connection, product_id, nome, marca, actor_user_id))
+            return {"product_id": product_id, "name": nome, "brand": marca}
+
+        with patch.dict(sys.modules, {"database": database}), \
+                patch.object(curadoria, "rename_product", side_effect=fake_rename):
+            status, body = request(self.main.app, "POST",
+                                   "/products/" + PRODUCT_ID + "/curation",
+                                   {"nome": "synthetic"}, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["name"], "synthetic")
+        self.assertEqual(chamadas[0][1], PRODUCT_ID)
+        self.assertEqual(chamadas[0][2], "synthetic")
+        self.assertEqual(chamadas[0][4], USER_ID)
+        self.assertTrue(conn.closed)
 
     def test_empty_admin_list_denies_authenticated_mutation(self):
         auth = load_auth()
         main = load_app(auth)
         with patch.object(main, "get_connection", return_value=FakeConnection()) as connect:
-            status, _ = request(main.app, "POST", "/products",
-                                {"name": "synthetic", "sale_unit": "UN"},
+            status, _ = request(main.app, "POST", "/products/" + PRODUCT_ID + "/curation",
+                                {"nome": "synthetic"},
                                 token=auth.create_access_token(USER_ID))
             self.assertEqual(status, 403)
             connect.assert_not_called()
@@ -327,8 +353,9 @@ class EndpointAuthorizationTests(unittest.TestCase):
 
     def test_openapi_exposes_auth_requirements(self):
         schema = self.main.app.openapi()
-        for route, method in (("/products", "post"), ("/products/{product_id}", "put"),
-                              ("/products/{product_id}", "delete"), ("/users", "get")):
+        for route, method in (("/products/{product_id}/curation", "post"),
+                              ("/products/{survivor_id}/merge", "post"),
+                              ("/users", "get")):
             self.assertTrue(schema["paths"][route][method].get("security"))
         self.assertNotIn("email", schema["components"]["schemas"]["User"]["properties"])
 
@@ -449,21 +476,24 @@ class LoginPrivacyTests(unittest.TestCase):
     def test_nonlogin_validation_response_keeps_standard_structure(self):
         auth = load_auth({"CATALOG_ADMIN_USER_IDS": USER_ID})
         main = load_app(auth)
-        status, body = request(main.app, "POST", "/products", {"sale_unit": "UN"},
+        status, body = request(main.app, "POST", "/products/" + PRODUCT_ID + "/curation", {},
                                token=auth.create_access_token(USER_ID))
         self.assertEqual(status, 422)
         assert isinstance(body, dict)
         self.assertIsInstance(body["detail"], list)
 
-    def test_nonlogin_http_error_keeps_existing_detail(self):
+    def test_nonlogin_validation_detail_keeps_its_message(self):
         auth = load_auth({"CATALOG_ADMIN_USER_IDS": USER_ID})
         main = load_app(auth)
-        status, body = request(main.app, "POST", "/products",
-                               {"name": "synthetic", "sale_unit": "invalid-unit"},
+        # `store_ids` é validado antes de qualquer conexão: o recorte pedido é
+        # UUID e o detalhe do 422 continua sendo a mensagem, não o texto opaco
+        # que o login usa para não vazar credencial.
+        status, body = request(main.app, "GET",
+                               "/products/" + PRODUCT_ID + "/prices?store_ids=nao-e-uuid",
                                token=auth.create_access_token(USER_ID))
-        self.assertEqual(status, 400)
+        self.assertEqual(status, 422)
         assert isinstance(body, dict)
-        self.assertIn("Unidade", body["detail"])
+        self.assertIn("UUIDs", body["detail"])
 
     def test_valid_login_still_issues_access_and_refresh_tokens(self):
         conn = FakeConnection()

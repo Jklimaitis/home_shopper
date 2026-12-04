@@ -177,8 +177,8 @@ class ExpiredSessionTests(unittest.TestCase):
         token = self.auth.create_access_token(OTHER_ID)
         with patch.object(self.main, "get_connection", return_value=harness.FakeConnection()) as connect:
             status, _, _ = request_with_headers(
-                self.main.app, "POST", "/products",
-                {"name": "synthetic", "sale_unit": "UN"}, token=token)
+                self.main.app, "POST", "/products/" + PRODUCT_ID + "/curation",
+                {"nome": "synthetic"}, token=token)
 
         self.assertEqual(status, 403)
         connect.assert_not_called()

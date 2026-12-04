@@ -161,11 +161,6 @@ class CatalogProducts(BaseModel):
     products: list[CatalogProduct]
 
 
-class ProductCreate(BaseModel):
-    name: str
-    brand: str | None = None
-    sale_unit: str
-
 @app.exception_handler(psycopg2.OperationalError)
 def db_operational_error_handler(request, exc):
     return JSONResponse(
@@ -555,137 +550,15 @@ def catalog_options(
     }
 
 
-@app.get("/products/{product_id}", response_model=Product)
-def get_product(product_id: str):
-    conn = get_connection()
-    cur = conn.cursor()
-    try:
-        cur.execute(
-            "SELECT id, name, brand, base_unit FROM products WHERE id = %s",
-            (product_id,),
-        )
-        product = cur.fetchone()
-    except psycopg2.errors.InvalidTextRepresentation:
-        # Caso o Postgres reclame que o texto não é UUID valido -> tratar como 404
-        raise HTTPException(status_code=404, detail="Produto não encontrado")
-    finally:   
-        cur.close()
-        conn.close()
-
-    if product is None:
-        raise HTTPException(status_code=404, detail="Produto não encontrado")
-    
-    return product
-
-@app.post("/products", response_model=Product, status_code=201, dependencies=[Depends(require_catalog_admin)])
-def create_product(product: ProductCreate):
-    #Validar unidade de conversão
-    unit = product.sale_unit.upper()
-    if unit not in UNIT_CONVERSION:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unidade '{product.sale_unit}' inválida. Use uma das opções: {','.join(UNIT_CONVERSION.keys())}"
-        )
-    #Converter a unidade que o usuario digitou para a unidade de base
-    base_unit = UNIT_CONVERSION[unit]
-    conn = get_connection()
-    cur = conn.cursor()
-    try:
-        # `db/039`: marca exige status e origem. Quem informa a marca é o admin,
-        # então a procedência é "informado"; sem marca, nada é declarado.
-        marca = (product.brand or "").strip() or None
-        cur.execute(
-            "INSERT INTO products (name, brand, brand_status, brand_origem, base_unit) "
-            "VALUES (%s, %s, %s, %s, %s) RETURNING id, name, brand, base_unit",
-            (product.name, marca,
-             "com_marca" if marca else None,
-             "informado" if marca else None,
-             base_unit),
-        )
-        new_product = cur.fetchone()
-        conn.commit() # SALVA NO BANCO!
-    except psycopg2.errors.UniqueViolation:
-        conn.rollback()
-        raise HTTPException(status_code=409, detail="Produto já cadastrado")
-    except psycopg2.IntegrityError:
-        conn.rollback()
-        raise HTTPException(status_code=400, detail="Dados inválidos")
-    finally:
-        cur.close()
-        conn.close()
-    return new_product
-
-@app.put("/products/{product_id}", response_model=Product, dependencies=[Depends(require_catalog_admin)])
-def update_product(product_id: str, product: ProductCreate):
-    # Converter a Unidade (Sim, mesmo esquema do POST para o usuario não precisar escrever tudo em G ou ML)
-    unit = product.sale_unit.upper()
-    if unit not in UNIT_CONVERSION:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unidade '{product.sale_unit}' inválida. Use: {', '.join(UNIT_CONVERSION.keys())}"
-        )
-
-    base_unit = UNIT_CONVERSION[unit]
-
-    conn = get_connection()
-    cur = conn.cursor()
-    try:
-        cur.execute(
-            "UPDATE products SET name= %s, brand = %s, base_unit = %s WHERE id = %s RETURNING id, name, brand, base_unit",
-            (product.name, product.brand, base_unit, product_id),
-        )
-        updated_product = cur.fetchone()
-
-        if updated_product is None:
-            raise HTTPException(status_code=404, detail="Produto não encontrado")
-
-        conn.commit()
-        return updated_product
-
-    except psycopg2.errors.InvalidTextRepresentation:
-        conn.rollback()
-        raise HTTPException(status_code=404, detail="Produto não encontrado")
-
-
-    except psycopg2.errors.UniqueViolation:
-        conn.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Já existe outro produto cadastrado com esse nome e marca."
-            )
-    finally:
-        cur.close()
-        conn.close()
-
-@app.delete("/products/{product_id}", status_code=204, dependencies=[Depends(require_catalog_admin)])
-def delete_product(product_id: str):
-    conn = get_connection()
-    cur = conn.cursor()
-    try:
-        cur.execute("DELETE FROM products WHERE id = %s", (product_id,))
-
-        # Se não tiver linha afetada, ou seja produto não existe no banco
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Produto não encontrado")
-        
-        conn.commit()
-
-    except psycopg2.errors.InvalidTextRepresentation:
-        conn.rollback()
-        raise HTTPException(status_code=404, detail="Produto não encontrado")
-
-    
-    except psycopg2.errors.ForeignKeyViolation:
-        conn.rollback() #Desfaz a ação de deleção
-        raise HTTPException(
-            status_code=409,
-            detail="Não é possível excluir esse produto pois ele já possui itens ou compras vinculados."
-        )
-
-    finally:
-        cur.close()
-        conn.close()
-
+# ─── Superfície morta de produto: removida em 2026-12-04 ──────────
+#
+# `GET /products/{product_id}`, `POST /products`, `PUT /products/{product_id}` e
+# `DELETE /products/{product_id}` saíram da API: nenhum consumidor no shell, nos
+# serviços ou nos scripts, e a curadoria inteira passa por `/products/{id}/edit`,
+# `/products/{id}/curation` e `/products/{id}/merge`. O `DELETE` era físico, sem o
+# soft-delete (`merged_into`) que a fusão usa — manter a rota era manter um caminho
+# de apagar histórico. Decisão de Jonas (2026-12-04, D1 = A) e contrato em
+# `docs/api/2026-12-04-remocao-superficie-morta-produtos.md`.
 
 # ─── Fusão de produtos duplicados ───────────────────────────────────────────
 #
