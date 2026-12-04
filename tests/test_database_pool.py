@@ -79,6 +79,7 @@ class FakeConnection:
         self.registro = registro
         self.closed = False
         self.rollbacks = 0
+        self.commits = 0
         self.closes = 0
         self.info = types.SimpleNamespace(
             transaction_status=extensions.TRANSACTION_STATUS_IDLE
@@ -88,7 +89,7 @@ class FakeConnection:
         return FakeCursor(self.registro)
 
     def commit(self):
-        pass
+        self.commits += 1
 
     def rollback(self):
         self.rollbacks += 1
@@ -150,6 +151,21 @@ class PoolTests(unittest.TestCase):
         # Só a conexão da aplicação recebeu o contexto do titular.
         sqls_com_contexto = [sql for sql, _ in self.executado if "set_config" in sql]
         self.assertEqual(len(sqls_com_contexto), 1)
+
+    def test_with_block_commits_like_the_real_connection(self):
+        """`with conn:` é como a curadoria grava: o proxy não pode engolir o commit."""
+        conn = database.get_connection(USER_ID)
+        with conn:
+            pass
+        self.assertEqual(conn._conn.commits, 1, "o bloco with tem de commitar")
+
+    def test_with_block_rolls_back_on_exception(self):
+        conn = database.get_connection(USER_ID)
+        with self.assertRaises(RuntimeError):
+            with conn:
+                raise RuntimeError("falha no meio da escrita")
+        self.assertEqual(conn._conn.rollbacks, 1)
+        self.assertEqual(conn._conn.commits, 0)
 
     def test_exhausted_pool_serves_a_direct_connection_and_closes_it_for_real(self):
         database.close_pool()

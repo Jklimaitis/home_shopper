@@ -136,10 +136,24 @@ class PooledConnection:
     def __enter__(self):
         return self
 
-    def __exit__(self, *_exc):
-        self.close()
+    def __exit__(self, exc_type, exc, _tb):
+        """Mesmo contrato da conexão do psycopg2: commit no sucesso, rollback no erro.
 
-    def close(self):
+        Isto NÃO é detalhe: `with conn:` é como os serviços de curadoria gravam.
+        Um `__exit__` que só devolvia ao pool com rollback descartava a escrita
+        inteira — a rota respondia 200 e o banco não mudava (aconteceu em
+        2026-12-04 18:52, linha 27 do recibo do Pirueta).
+        """
+        try:
+            if exc_type is None:
+                self._conn.commit()
+            else:
+                self._conn.rollback()
+        finally:
+            self._return()
+        return False
+
+    def _return(self):
         if self._returned:
             return
         self._returned = True
@@ -147,14 +161,19 @@ class PooledConnection:
             self._conn.close()
             return
         try:
+            self._pool.putconn(self._conn)
+        except psycopg2.pool.PoolError:
+            self._conn.close()
+
+    def close(self):
+        if self._returned:
+            return
+        try:
             self._conn.rollback()
         except psycopg2.Error:
             # Conexão quebrada: o pool a descarta sozinho ao devolver.
             pass
-        try:
-            self._pool.putconn(self._conn)
-        except psycopg2.pool.PoolError:
-            self._conn.close()
+        self._return()
 
 
 def _pool_key(role: str, args: dict[str, Any]) -> tuple:
