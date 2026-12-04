@@ -96,7 +96,9 @@ class FakeConnection:
     def __init__(self, recorder):
         self.recorder = recorder
 
-    def cursor(self):
+    def cursor(self, **_kwargs):
+        # `tuple_cursor` pede `cursor_factory=...`; o dublê aceita e ignora —
+        # sem isto, qualquer serviço que leia por posição quebra na suíte.
         return FakeCursor(self.recorder)
 
     def close(self):
@@ -362,7 +364,7 @@ class CatalogOptionsIntegrationTests(unittest.TestCase):
                 pass
 
         class _Conn:
-            def cursor(self):
+            def cursor(self, **_kwargs):
                 return _Cur()
 
             def close(self):
