@@ -1,20 +1,26 @@
 ---
-status: draft
+status: accepted
 numero: 6
 criado: 2026-09-30
+revisado: 2026-12-04
 ---
 
-# ADR-0006: Ingestão assíncrona, idempotência e a fronteira do que é uma compra
+# ADR-0006: Ingestão síncrona isolada, idempotência e a fronteira do que é uma compra
 
 Este documento registra a terceira via do pipeline — as outras duas já estão em
 [ADR-0002](0002-association-review-and-consolidation.md) (associação e revisão) e
 [ADR-0003](0003-units-base-price-and-aggregation.md) (unidades e agregação). Esta é sobre
 **como o trabalho entra no sistema e o que significa reprocessar**.
 
-**Atenção ao estado atual:** quase nada disto está implementado. `staging_receipts` tem
-`source`, `source_ref`, `status`, `attempts` e `error_message`; há um índice único parcial de
-idempotência. Não há API, não há worker, não há Celery. Este documento é proposta, e o
-schema existe para não obligar a reescrita quando ele for implementado.
+> **Revisão de 2026-12-04 — a decisão 1 mudou, com número.** O rascunho de 2026-09-30 descartava
+> o processamento síncrono assumindo **OCR de foto**: uma nota de 56 linhas levaria minutos e o
+> trabalho se perderia se a conexão caísse. O produto mudou de entrada em 2026-11-29 (PDF da
+> consulta da SEFAZ, com camada de texto) e o `README` desta decisão envelheceu junto. Medido no
+> caminho real: **`POST /receipts` com PDF de 175 KB e 32 itens responde em 204 ms de mediana**
+> (196–208 ms, 5 amostras; a leitura já roda em **subprocesso isolado**, com timeout e um slot
+> único), e a leitura sozinha custa 198–229 ms em notas de 26 a 73 itens. Fila, `202` e polling
+> não compram nada para um quinto de segundo. **A decisão 1 passa a ser: ingestão síncrona com
+> leitura isolada.** As decisões 2 a 6 continuam valendo como estão.
 
 ## Contexto
 
@@ -37,19 +43,38 @@ job, duplo clique, reimportação de um XML, o usuário que fotografa de novo. S
 cada repetição vira uma compra duplicada no histórico — e o histórico de gasto é a coisa que
 o usuário mais não quer ver errada.
 
-## Decisão proposta
+## Decisão
 
-### 1. `202 Accepted` e processamento assíncrono
+### 1. Ingestão síncrona com leitura isolada (revisado em 2026-12-04)
 
-O upload devolve `202 Accepted` com um identificador de job. A extração, o matching e a
-sugestão de consolidação rodam fora do ciclo da requisição.
+`POST /receipts` recebe o PDF e responde **quando a nota já está em staging**. A leitura do
+documento **não roda no processo da API**: `parse_nfce_pdf` dispara
+`python -m services.nfce_pdf_worker` em subprocesso, com timeout (`PDF_TIMEOUT_SECONDS`),
+ambiente mínimo e **um slot único** — a segunda leitura simultânea recebe `NfcePdfBusyError`
+(429) em vez de disputar CPU com a API.
 
-A consequência é a regra mais importante do fluxo: **upload concluído significa documento
-recebido, não nota aprovada.** `staging_receipts.status` nasce `PENDING` e nada entra em
-`purchase_notes` ou `price_refs` antes da revisão. A tela final mostra o resumo, os valores
-originais, as interpretações propostas e os motivos das pendências.
+O que a decisão original de 2026-09-30 queria proteger era (a) trabalho pesado fora do processo
+que atende e (b) não perder trabalho se a conexão cair. Os dois estão atendidos de outro jeito: a
+leitura roda fora, e a escrita acontece **antes** da resposta — se a requisição morrer, nada foi
+gravado pela metade.
 
-*Estado: enum `consolidation_status` e colunas de diagnóstico existem; o fluxo não.*
+Medição de 2026-12-04 (mesmo caminho da produção, papel `hs_app`, RLS ativa):
+
+| medida | valor |
+|---|---|
+| `POST /receipts` completo (multipart + leitura isolada + checagem de idempotência) | **204 ms** de mediana (196–208, 5 amostras) |
+| leitura do PDF sozinha, 26 a 73 itens | 198–229 ms |
+| nota reenviada (já ingerida) | 409 em 204 ms — nada é escrito |
+
+**Gatilho de revisão, explícito:** p95 acima de **2 s**, PDF de muitas páginas (o limite atual é
+20), ou ingestão em lote de dezenas de notas. Acontecendo qualquer um, a fila com `202` e
+`GET /receipts/{job_id}` volta à mesa com o desenho desta ADR.
+
+A regra de negócio não mudou: **upload concluído significa documento recebido, não nota
+aprovada.** `staging_receipts.status` nasce `PENDING` e nada entra em `purchase_notes` ou
+`price_refs` antes da revisão humana.
+
+*Estado: implementado e em uso — 4 notas em staging, 3 consolidadas.*
 
 ### 2. Idempotência por chave de origem, por usuário
 
@@ -76,7 +101,8 @@ condição, todas as notas manuais de um usuário colidiriam na mesma chave.
 A camada 2 cobre o caso em que a nota foi **consolidada** e o job roda de novo. Uma chave de
 NFC-e é a identidade natural do documento: uma nota por usuário.
 
-*Estado: ambos os índices existem no schema. O comportamento de reprocessamento, não.*
+*Estado: implementado. `uq_staging_receipts_source` e `uq_purchase_notes_access_key` estão no
+schema e o reenvio da mesma nota responde **409** com ponteiro para a fila (teste de rota).*
 
 ### 3. Retry é esperado; duplicidade não é
 
@@ -88,7 +114,9 @@ acesso, a URL da SEFAZ, o id do upload" e nada mais: ele é a **chave de idempot
 formato determina o que pode ser deduplicado. Uma URL de consulta com token de sessão não é
 deduplicável, e o sistema precisa saber disso em vez de tentar.
 
-*Estado: colunas existem; semântica de retry, não.*
+*Estado: as colunas existem (`attempts`, `error_message`) e a falha de leitura vira erro na
+resposta — com a ingestão síncrona não há job para tentar de novo. Política de retry continua
+não implementada, e só passa a fazer sentido se o gatilho de revisão da decisão 1 disparar.*
 
 ### 4. Consolidação em transação por lote
 
@@ -106,7 +134,9 @@ O vínculo único entre nota importada e compra consolidada é
 `purchase_notes.staging_receipt_id` (`ON DELETE SET NULL`, para o registro original
 sobreviver). Ele é o que torna a consolidação posterior possível sem duplicar.
 
-*Estado: coluna e índice existem; a transação e a semântica de reconsolidação, não.*
+*Estado: implementado. `POST /staging/receipts/{id}/consolidate` consolida em transação; a linha
+aprovada que não pode entrar vira bloqueio nomeado e a nota continua `IN_REVIEW`. Reabrir linha
+decidida (`…/lines/{id}/reopen`) devolve a nota para revisão com trilha em `audit_log`.*
 
 ### 5. O checksum é o critério de aceitação do job, não o matcher
 
@@ -123,7 +153,8 @@ O que o job **não** decide: se um item é o mesmo produto que outro. Isso é
 [ADR-0002](0002-association-review-and-consolidation.md). Misturar as duas responsabilidades é
 o que faz um sistema de ingestão parecer que sabe mais do que sabe.
 
-*Estado: implementado e testado (A1, A2).*
+*Estado: implementado e testado, e medido no banco canônico: **4 de 4** notas em staging com
+`divergence_cents = 0`.*
 
 ### 6. A nota completa é a unidade financeira, mesmo consolidada parcialmente
 
@@ -140,15 +171,18 @@ valores de rodapé sem rótulo — `300,00` e `54,32` cuja soma é o total, mas 
 ambígua. Nesses casos `amount_paid` fica `NULL` em vez de receber um palpite. Um total de
 pagamento errado é pior que um total ausente.
 
-*Estado: comprovado por 11 notas reais; a regra de consolidação parcial, não.*
+*Estado: a consolidação parcial existe (progresso por nota, cobertura incompleta visível na
+leitura) e `amount_paid` continua `NULL` quando a atribuição é ambígua, em vez de receber palpite.*
 
 ## Alternativas consideradas
 
-### Processamento síncrono na requisição
+### Processamento síncrono na requisição — **adotado em 2026-12-04, com leitura isolada**
 
-Sem fila, sem `attempts`, sem `error_message`. Descartado: uma nota com 56 linhas e OCR não
-termina dentro de um timeout razoável, e o trabalho é perdido se a conexão cair. O usuário
-esperaria minutos sem saber se deu certo.
+A versão de 2026-09-30 descartava esta alternativa porque assumia OCR: uma nota com 56 linhas não
+terminaria dentro de um timeout razoável. Com a entrada por **PDF com camada de texto**, a leitura
+custa ~200 ms e o caminho completo 204 ms (medido). O que a fila protegeria — trabalho perdido por
+queda de conexão — não acontece, porque a escrita é anterior à resposta e não há estado parcial:
+ou a nota entra inteira em staging, ou não entra.
 
 ### Confiar apenas no id do job para idempotência
 
@@ -204,7 +238,8 @@ incompleta — o que é honesto, desde que a interface diga.
 
 ## O que este documento não decide
 
-- Tecnologia da fila e do worker (Celery, arq, Dramatiq; Redis ou RabbitMQ).
+- Tecnologia da fila e do worker (Celery, arq, Dramatiq; Redis ou RabbitMQ) — **não se aplica
+  enquanto a decisão 1 for síncrona**; volta junto com o gatilho de revisão.
 - Política de retry: número de tentativas, backoff, quando desistir e notificar.
 - Se o usuário pode cancelar um job em andamento.
 - O que a interface mostra durante o processamento.

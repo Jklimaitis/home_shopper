@@ -113,8 +113,13 @@ Nas notas auditadas, **zero** itens traziam EAN. O código de 7 dígitos impress
 - **ADR-0003** (rascunho, retroativa) — unidades, `base_price` e agregação. **Já implementada no
   código**; o documento existe para revisão
 - **ADR-0004** (rascunho) — catálogo compartilhado e isolamento. Parcialmente implementada
-- **ADR-0005** (rascunho) — LGPD. Exclusão implementada; **retenção e expurgo não existem**
-- **ADR-0006** (rascunho) — ingestão assíncrona, idempotência. Schema existe; **fluxo não**
+- **ADR-0005** (rascunho) — LGPD. Exclusão, **retenção e expurgo** implementados (expurgo semanal
+  agendado e provado). O documento segue em rascunho — dívida de documentação, não de código
+- **ADR-0006** (**accepted**, revisado em 2026-12-04) — ingestão **síncrona com leitura isolada**
+  (204 ms medidos), idempotência por chave de origem e checksum como critério do job
+
+> **Estado das ADRs em 2026-12-04:** 0001 e 0007 `accepted/aceita`; 0002 `proposed`; 0003–0005
+> `draft`. A numeração e os textos não foram reescritos aqui — só o estado foi atualizado.
 
 #### 1.4.3 Gap
 
@@ -1309,7 +1314,7 @@ outubro**, mantidas como registro histórico; o contrato vigente de cada rota es
 
 | grupo | operações |
 |---|---|
-| ingestão | `POST /receipts` (201 síncrono — **não** existe `GET /receipts/{job_id}`, ver ADR-0006 em `draft`) |
+| ingestão | `POST /receipts` (201; leitura isolada em subprocesso, 204 ms medidos — ADR-0006 revisado em 2026-12-04; **não** existe `GET /receipts/{job_id}`) |
 | staging e revisão | `GET /staging/receipts` · `GET /staging/receipts/{id}/lines` · `GET /staging/receipts/{id}/consolidation` · `PATCH /staging/receipts/{id}/lines/{line_id}` · `POST …/lines/{line_id}/reopen` · `POST …/consolidate` |
 | catálogo (leitura) | `GET /products` · `GET /products/list` · `GET /products/search` · `GET /brands` · `GET /categories` · `GET /stores` |
 | catálogo (escrita, admin) | `POST /products/{id}/curation` · `POST /products/{id}/edit` · `POST /products/{survivor_id}/merge` |
@@ -1377,15 +1382,19 @@ histórico.
 - 🟡 API com endpoint `POST /receipts/upload` → existe como **`POST /receipts`** (multipart, PDF)
 - ⛔ Parser de NFC-e (XML) → **substituído**: a entrada é o **PDF da consulta da SEFAZ** (camada de
   texto). XML/QR foram descartados em 2026-11-29 (o QR não traz itens; a API paga foi recusada)
-- ⛔ Worker assíncrono processando fora do ciclo da requisição → `POST /receipts` é **201 síncrono**;
-  `GET /receipts/{job_id}` não existe (ADR-0006 em `draft`)
+- 🟡 Worker assíncrono processando fora do ciclo da requisição → a **leitura roda em subprocesso
+  isolado** (`services.nfce_pdf_worker`, timeout e um slot único); a **escrita em staging acontece
+  na requisição** e a API responde 201
 - ✅ Banco populado com as notas reais em `staging_receipts` + `staging_lines` — hoje 4 notas e 176
   linhas em staging, 18 notas consolidadas
 - ✅ Checksum fecha (`divergence_cents = 0`) — medido: **4 de 4** notas em staging
 - ✅ Nota com desconto não reporta divergência falsa — `desconto → valor pago` fecha no parser
 - ✅ Reprocessamento da mesma nota não duplica — chave de acesso única; upload repetido responde 409
   com ponteiro para a fila
-- ⛔ `/receipts/upload` retorna `202 Accepted` com `job_id` — não existe (mesma decisão do worker)
+- ⛔ `/receipts/upload` retorna `202 Accepted` com `job_id` — **não se aplica por decisão medida**:
+  o caminho completo responde em **204 ms** (196–208, 5 amostras) e a leitura já roda fora do
+  processo da API. ADR-0006 revisado em 2026-12-04, com gatilho de revisão (p95 > 2 s, PDF de
+  muitas páginas ou lote)
 
 **Entrega (2026-12):** nota real enviada, parseada e disponível em staging, com idempotência e
 aritmética provadas — **síncrona, por PDF**, não pelo caminho XML/assíncrono do plano.
@@ -1678,7 +1687,7 @@ divergirem, valem o código, os contratos de `docs/api/` e esta parte.
 |---|---|---|
 | encerramento de conta (ciclo de vida) | depende da exportação existir primeiro | D2, `docs/lgpd/retention-policy.md` §5 |
 | exportação/portabilidade implementada | spec e plano prontos, sem código | `docs/lgpd/2026-12-04-export-portabilidade-{spec,plano}.md` |
-| ingestão assíncrona (`GET /receipts/{job_id}`) | `POST /receipts` é 201 síncrono | ADR-0006 em `draft` |
+| ingestão assíncrona (`GET /receipts/{job_id}`) | decisão **medida**: 204 ms no caminho completo; gatilho de revisão em p95 > 2 s | ADR-0006 (accepted, revisado 2026-12-04) |
 | alerta por e-mail | canal existe no modelo, entrega não | `services/alerts.py` (in-app only) |
 | tela de administração do catálogo | superfície morta removida em 2026-12-04 (D1) | `docs/api/2026-12-04-…` |
 | T11 — limpar apresentação entre abas/BFCache | risco residual aceito | `docs/SPRINTS.md` R5 |
@@ -1722,8 +1731,9 @@ agendado; marcar alerta como lido (2026-12-04).
 
 **Saiu por decisão:** a superfície morta de produto (D1, 2026-12-04).
 
-**Continua sem implementação:** exportação/portabilidade, ciclo de vida da conta, ingestão
-assíncrona e entrega de alerta por e-mail.
+**Continua sem implementação:** exportação/portabilidade, ciclo de vida da conta e entrega de
+alerta por e-mail. A **ingestão assíncrona saiu da lista em 2026-12-04**: ficou decidida como
+síncrona com leitura isolada, com gatilho de revisão explícito (ADR-0006).
 
 ### 18.4 O que "pronto" significa neste produto
 
