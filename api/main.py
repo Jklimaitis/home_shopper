@@ -449,7 +449,7 @@ SELECT p.id AS product_id, p.name AS product_name, p.brand, p.base_unit,
 FROM products p
 JOIN presentations pr ON pr.product_id = p.id
 WHERE p.merged_into IS NULL
-  AND p.name ILIKE %(q_pattern)s
+  AND (p.name ILIKE %(q_pattern)s OR coalesce(p.brand, '') ILIKE %(q_pattern)s)
 ORDER BY p.name, pr.created_at
 LIMIT %(limit)s OFFSET %(offset)s
 """
@@ -461,7 +461,7 @@ SELECT count(*)::int AS matched
 FROM products p
 JOIN presentations pr ON pr.product_id = p.id
 WHERE p.merged_into IS NULL
-  AND p.name ILIKE %(q_pattern)s
+  AND (p.name ILIKE %(q_pattern)s OR coalesce(p.brand, '') ILIKE %(q_pattern)s)
 """
 
 
@@ -508,8 +508,12 @@ def catalog_options(
     aparece: ele não recebe vínculo novo. Produto sem apresentação também não,
     porque o par seria incompleto e a API recusaria o `PATCH` com 422.
     """
+    # O termo passa pela mesma normalização do dado (minúscula e espaço antes da
+    # unidade): quem digita "500G" ou "Garoto" acha "500 g" e "garoto".
+    from services.catalog_curation import normalize_name
+    termo = normalize_name(q)
     params = {
-        "q_pattern": f"%{_escape_like(q)}%",
+        "q_pattern": f"%{_escape_like(termo)}%",
         "limit": limit,
         "offset": offset,
     }

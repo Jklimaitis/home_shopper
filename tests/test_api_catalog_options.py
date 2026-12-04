@@ -342,6 +342,43 @@ class CatalogOptionsIntegrationTests(unittest.TestCase):
             self.assertIn("%", option["product_name"],
                           "o curinga do ILIKE não pode casar qualquer coisa")
 
+    def test_the_term_is_normalised_like_the_catalogue_data(self):
+        """Quem digita "500G" ou "GAROTO" acha "500 g" e a marca em minúscula."""
+        self._seed()
+        produto = str(uuid.uuid4())
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO products (id, name, brand, base_unit) "
+                    "VALUES (%s, %s, 'garoto', 'G')",
+                    (produto, f"cobertura garoto 500 g {self.token.lower()}"),
+                )
+                cur.execute(
+                    "INSERT INTO presentations (product_id, factor_base, content_kind, "
+                    "  content_quantity, content_unit, sale_unit_recognized) "
+                    "VALUES (%s, 500, 'FIXED', 500, 'G', 'UN')",
+                    (produto,),
+                )
+        try:
+            # espaço ausente antes da unidade no termo
+            status, body = request(self.app, "/catalog/options",
+                                   query_string=f"q=500g+{self.token.lower()}".encode())
+            self.assertEqual(status, 200, body)
+            self.assertIn(f"cobertura garoto 500 g {self.token.lower()}",
+                          [o["product_name"] for o in body["options"]])
+
+            # caixa alta casando com marca em minúscula
+            status, body = request(self.app, "/catalog/options",
+                                   query_string=f"q=GAROTO+{self.token.lower()}".encode())
+            self.assertEqual(status, 200, body)
+            self.assertIn(f"cobertura garoto 500 g {self.token.lower()}",
+                          [o["product_name"] for o in body["options"]])
+        finally:
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute("DELETE FROM presentations WHERE product_id = %s", (produto,))
+                    cur.execute("DELETE FROM products WHERE id = %s", (produto,))
+
     def test_the_label_reads_the_declared_content(self):
         self._seed()
         status, body = request(self.app, "/catalog/options", query_string=f"q={self.token}".encode())

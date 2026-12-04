@@ -29,7 +29,9 @@ sys.path.insert(0, str(_ROOT))
 
 import psycopg2  # noqa: E402
 
-from services.catalog_curation import normalize_brand, normalize_name  # noqa: E402
+from services.catalog_curation import (  # noqa: E402
+    _minusculo, normalize_brand, normalize_name,
+)
 
 ADMIN_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -48,8 +50,8 @@ def conectar(readonly: bool = False):
     return conn
 
 
-def coletar(conn) -> tuple[list[dict], list[dict]]:
-    marcas, nomes = [], []
+def coletar(conn) -> tuple[list[dict], list[dict], list[dict]]:
+    marcas, nomes, eixos = [], [], []
     with conn.cursor() as cur:
         cur.execute("SELECT id::text, name, brand FROM products ORDER BY name")
         for pid, nome, marca in cur.fetchall():
@@ -59,10 +61,17 @@ def coletar(conn) -> tuple[list[dict], list[dict]]:
                 marcas.append({"id": pid, "antes": marca, "depois": nova_marca})
             if novo_nome != nome:
                 nomes.append({"id": pid, "antes": nome, "depois": novo_nome})
-    return marcas, nomes
+        cur.execute("SELECT id::text, product_id::text, attribute, value_text "
+                    "  FROM product_attributes WHERE value_text IS NOT NULL")
+        for aid, pid, atributo, valor in cur.fetchall():
+            novo_valor = _minusculo(valor)
+            if novo_valor != valor:
+                eixos.append({"id": aid, "produto": pid, "eixo": atributo,
+                              "antes": valor, "depois": novo_valor})
+    return marcas, nomes, eixos
 
 
-def relatorio(marcas: list[dict], nomes: list[dict]) -> None:
+def relatorio(marcas: list[dict], nomes: list[dict], eixos: list[dict]) -> None:
     def exemplo(linhas, campo):
         vistos = {}
         for linha in linhas:
@@ -75,10 +84,13 @@ def relatorio(marcas: list[dict], nomes: list[dict]) -> None:
     exemplo(marcas, "brand")
     print(f"nomes a normalizar:  {len(nomes)}")
     exemplo(nomes, "name")
+    print(f"valores de eixo:     {len(eixos)}")
+    for linha in eixos[:12]:
+        print(f"    {linha['eixo']}: {linha['antes']!r} -> {linha['depois']!r}")
 
 
 def aplicar(conn) -> int:
-    marcas, nomes = coletar(conn)
+    marcas, nomes, eixos = coletar(conn)
     with conn:
         with conn.cursor() as cur:
             cur.execute("SELECT set_config('app.user_id', %s, true)", (ADMIN_ID,))
@@ -92,19 +104,23 @@ def aplicar(conn) -> int:
             for linha in nomes:
                 cur.execute("UPDATE products SET name = %s WHERE id = %s",
                             (linha["depois"], linha["id"]))
-    print(f"aplicado: {len(marcas)} marca(s) e {len(nomes)} nome(s)")
+            for linha in eixos:
+                cur.execute("UPDATE product_attributes SET value_text = %s WHERE id = %s",
+                            (linha["depois"], linha["id"]))
+    print(f"aplicado: {len(marcas)} marca(s), {len(nomes)} nome(s) e {len(eixos)} eixo(s)")
     return 0
 
 
 def verificar(conn) -> int:
-    marcas, nomes = coletar(conn)
-    print(f"ainda fora da regra: marcas {len(marcas)} | nomes {len(nomes)}")
+    marcas, nomes, eixos = coletar(conn)
+    print(f"ainda fora da regra: marcas {len(marcas)} | nomes {len(nomes)} | eixos {len(eixos)}")
     for linha in marcas[:5]:
         print(f"  marca: {linha['antes']!r} -> {linha['depois']!r}")
     for linha in nomes[:5]:
         print(f"  nome:  {linha['antes']!r} -> {linha['depois']!r}")
-    print("RESULT: PASS" if not marcas and not nomes else "RESULT: FAIL")
-    return 0 if not marcas and not nomes else 1
+    ok = not marcas and not nomes and not eixos
+    print("RESULT: PASS" if ok else "RESULT: FAIL")
+    return 0 if ok else 1
 
 
 def main() -> int:
@@ -120,8 +136,8 @@ def main() -> int:
             return aplicar(conn)
         if args.verify:
             return verificar(conn)
-        marcas, nomes = coletar(conn)
-        relatorio(marcas, nomes)
+        marcas, nomes, eixos = coletar(conn)
+        relatorio(marcas, nomes, eixos)
         print("\n(dry-run: nada foi escrito)")
         return 0
     finally:

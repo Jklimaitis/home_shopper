@@ -39,9 +39,16 @@ MAX_TEXTO = 200
 
 
 def _dynamic_url(**params) -> str:
+    """URL da tela com a âncora do bloco que a ação afetou.
+
+    Sem isso todo POST voltava para o topo da página: quem cura 25 itens em
+    sequência era jogado para o cabeçalho a cada gravação.
+    """
+    ancora = params.pop("_ancora", None)
     base = reverse("shell:catalog_requests")
     limpo = {k: v for k, v in params.items() if v not in (None, "")}
-    return f"{base}?{urlencode(limpo)}" if limpo else base
+    url = f"{base}?{urlencode(limpo)}" if limpo else base
+    return f"{url}#{ancora}" if ancora else url
 
 
 def _context(request, **extra) -> dict:
@@ -302,7 +309,7 @@ def apply(request, request_id):
     aviso = "produto criado" if resultado.get("relinked") else (
         "produto criado, linha nao religada"
     )
-    return redirect_303(_dynamic_url(ok=f"{payload['nome']} — {aviso}"))
+    return redirect_303(_dynamic_url(ok=f"{payload['nome']} — {aviso}", _ancora="ja-criados"))
 
 
 @require_POST
@@ -329,7 +336,7 @@ def link(request, request_id):
 
     aviso = "vinculado ao produto existente" if resultado.get("relinked") else (
         "vinculado, linha nao religada")
-    return redirect_303(_dynamic_url(ok=aviso))
+    return redirect_303(_dynamic_url(ok=aviso, _ancora="ja-criados"))
 
 
 @require_POST
@@ -354,7 +361,7 @@ def edit(request, product_id):
     except api_client.ApiError:
         return _render_estado(request, "unavailable", 503)
     return redirect_303(_dynamic_url(recibo=request.POST.get("recibo") or None,
-                                     ok=f"{payload['nome']} ajustado"))
+                                     ok=f"{payload['nome']} ajustado", _ancora="ja-criados"))
 
 
 @require_POST
@@ -380,7 +387,7 @@ def rename(request, product_id):
         return _render_estado(request, "unavailable", 503)
     return redirect_303(_dynamic_url(pedido=request.POST.get("pedido") or None,
                                      recibo=request.POST.get("recibo") or None,
-                                     ok="nome ajustado"))
+                                     ok="nome ajustado", _ancora="ja-criados"))
 
 
 @require_POST
@@ -404,7 +411,7 @@ def reject(request, request_id):
     except api_client.ApiError:
         return _render_estado(request, "unavailable", 503)
 
-    return redirect_303(_dynamic_url(ok="pedido recusado"))
+    return redirect_303(_dynamic_url(ok="pedido recusado", _ancora="lista"))
 
 
 def redirect_303(url: str) -> HttpResponseRedirect:

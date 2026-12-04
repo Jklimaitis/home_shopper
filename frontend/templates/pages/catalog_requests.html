@@ -19,7 +19,7 @@
   {% endif %}
 
   {% if decididos %}
-      <section class="card-stat stack tw:gap-xs" aria-labelledby="catalog-decided-title">
+      <section id="ja-criados" class="card-stat stack tw:gap-xs" aria-labelledby="catalog-decided-title">
         <h2 class="t-heading-sm" id="catalog-decided-title">Já criados nesta nota ({{ decididos|length }})</h2>
         <p class="t-body-sm t-steel">
           O que a curadoria aprovou até agora. Se o nome canônico saiu errado, ajuste aqui —
@@ -377,7 +377,7 @@
       </form>
     {% else %}
       {% if pedidos %}
-        <table class="t-body-sm">
+        <table id="lista" class="t-body-sm">
           <thead>
             <tr>
               <th scope="col" class="t-caption-bold">Linha</th>
