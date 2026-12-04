@@ -7,7 +7,7 @@ import os
 from unittest.mock import patch
 from decimal import Decimal
 
-from services.presentation import validate_receipt_measure
+from services.presentation import validate_receipt_measure, truncation_width
 from test_api_catalog_options import load_app, Recorder, request, PROD_A, PRES_A
 
 from test_consolidation import ConsolidationTestBase
@@ -143,6 +143,29 @@ class MeasureParsingTests(unittest.TestCase):
         self.validate("SACO 100LT C/13", content_quantity=1, content_unit="UN",
                       multipack_quantity=13)
 
+    def test_count_cut_by_the_printed_column_is_a_warning_not_a_conflict(self):
+        """O cupom do Pirueta corta a descrição em 24 caracteres: `C/30` vira `C/3`.
+
+        Nota real de 2026-12-04, linha 20: `CHOC GAR BATON LEITE C/3`, produto de
+        30 unidades (480 g / 16 g). Sem essa evidência, a mesma frase é uma
+        contagem completa e a recusa é a resposta certa.
+        """
+        cortada = "CHOC GAR BATON LEITE C/3"
+        self.assertEqual(len(cortada), 24)  # a largura medida na nota
+        avisos = self.validate(cortada, content_quantity=30, content_unit="UN",
+                               description_width=24)
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("pode estar cortado", avisos[0])
+
+    def test_same_phrase_without_the_column_evidence_still_refuses(self):
+        with self.assertRaisesRegex(ValueError, "multipack"):
+            self.validate("CHOC GAR BATON LEITE C/3", content_quantity=30, content_unit="UN")
+
+    def test_count_before_the_column_end_is_not_a_cut(self):
+        with self.assertRaisesRegex(ValueError, "multipack"):
+            self.validate("PAPEL C/2 SINTETICO", content_quantity=1, content_unit="UN",
+                          multipack_quantity=3, description_width=24)
+
     def test_variable_weight_or_missing_measure_stays_reviewable(self):
         self.validate("BIFE KG", content_kind="VARIABLE", content_quantity=None)
         self.validate("ARROZ SINTETICO")
@@ -183,6 +206,16 @@ class PresentationLabelTests(unittest.TestCase):
                          "13 × 1 UN (total 13 UN) · venda: UN")
         self.assertEqual(body["options"][0]["presentation_label"],
                          api._staging_presentation_label(row))
+
+
+class TruncationWidthTests(unittest.TestCase):
+    def test_width_needs_repetition_and_a_plausible_column(self):
+        self.assertEqual(truncation_width([24] * 17 + [20, 18, 24, 24]), 24)
+        self.assertIsNone(truncation_width([24]))            # linha única no máximo
+        self.assertIsNone(truncation_width([24, 20, 19]))    # o máximo não se repete
+        self.assertIsNone(truncation_width([]))
+        self.assertIsNone(truncation_width([11, 11]))        # curto demais para coluna
+        self.assertEqual(truncation_width([42, 42, 30]), 42)
 
 
 if __name__ == "__main__":

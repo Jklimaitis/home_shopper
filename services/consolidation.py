@@ -155,7 +155,9 @@ def apply_review_decision(
             # A chave composta evita ler a apresentação de outro produto.
             cur.execute(
                 "SELECT sl.description_raw, pr.content_kind, pr.content_quantity, pr.content_unit, "
-                "pr.multipack_quantity "
+                "pr.multipack_quantity, "
+                "(SELECT array_agg(length(l.description_raw)) FROM staging_lines l "
+                "  WHERE l.receipt_id = sl.receipt_id) "
                 "FROM staging_lines sl CROSS JOIN presentations pr "
                 "WHERE sl.id = %s AND pr.id = %s AND pr.product_id = %s "
                 "FOR SHARE OF pr",
@@ -164,11 +166,15 @@ def apply_review_decision(
             presentation = cur.fetchone()
             if presentation is None:
                 raise ValueError("Apresentação não encontrada para o produto selecionado")
-            from services.presentation import validate_receipt_measure
-            description, kind, quantity, unit, multipack = presentation
-            validate_receipt_measure(
+            from services.presentation import validate_receipt_measure, truncation_width
+            description, kind, quantity, unit, multipack, comprimentos = presentation
+            # O cupom corta a descrição na largura da coluna: `C/30` virou `C/3`
+            # na nota do Pirueta (2026-12-04). A largura sai das próprias linhas
+            # da nota, não de uma constante.
+            avisos = validate_receipt_measure(
                 description, content_kind=kind, content_quantity=quantity, content_unit=unit,
                 multipack_quantity=multipack,
+                description_width=truncation_width(comprimentos or []),
             )
             # Provenance of the LINK: a proposal the matcher found keeps the
             # match_source that explains it (db/008: match_source is the
@@ -181,6 +187,8 @@ def apply_review_decision(
                 note = match_note or _DEFAULT_NOTE
             if actor_user_id:
                 note = f"{note} (ator={actor_user_id})"
+            if avisos:
+                note = f"{note} ; {' ; '.join(avisos)}"
             cur.execute(
                 """
                 UPDATE staging_lines

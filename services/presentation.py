@@ -19,16 +19,51 @@ class PresentationMeasureConflict(ValueError):
     """Recusa de domínio com mensagem segura para a revisão mostrar."""
 
 
+# O cupom da SEFAZ imprime a descrição numa coluna de largura fixa e CORTA o que
+# não cabe: `... C/30 480G 480G` sai como `... C/3`. O sinal de corte é o maior
+# comprimento aparecer em mais de uma linha — uma linha isolada no máximo é só a
+# linha mais longa, não coluna. Abaixo de 12 caracteres não há coluna nenhuma.
+MIN_TRUNCATION_WIDTH = 12
+MIN_TRUNCATION_EVIDENCE = 2
+
+
+def truncation_width(lengths) -> int | None:
+    """Largura da coluna de descrição da nota, quando há evidência de corte."""
+    medidas = [n for n in lengths if n]
+    if not medidas:
+        return None
+    maior = max(medidas)
+    if maior < MIN_TRUNCATION_WIDTH:
+        return None
+    repetidas = sum(1 for n in medidas if n == maior)
+    return maior if repetidas >= MIN_TRUNCATION_EVIDENCE else None
+
+
+def _count_was_cut(description: str, description_width: int | None) -> bool:
+    """A contagem `C/N` termina uma descrição que bate a largura da coluna."""
+    if description_width is None or len(description) < description_width:
+        return False
+    achados = list(_PACK_COUNT.finditer(description))
+    return bool(achados) and achados[-1].end() >= len(description.rstrip())
+
+
 def validate_receipt_measure(description, *, content_kind, content_quantity, content_unit,
-                             multipack_quantity=None):
+                             multipack_quantity=None, description_width=None):
     """Recusa contradição explícita em conteúdo fixo.
 
     Sem medida não se inventa uma. Peso variável não declara embalagem fixa;
     conteúdo UN não vira volume só porque o saco/pote tem capacidade em litros.
     Pacote e conteúdo individual são distintos: 2 × 100 UN não são 100 UN.
+
+    `description_width` é a largura da coluna impressa daquela nota
+    (`truncation_width`): quando a descrição bate a largura e o token de
+    contagem termina a string, o cupom pode ter cortado o número (`C/30` ->
+    `C/3`) e a contagem não serve de prova. Nesse caso a função devolve um
+    aviso em vez de recusar. Devolve lista vazia quando não há nada a avisar.
     """
+    avisos: list[str] = []
     if content_kind != "FIXED" or content_quantity is None:
-        return
+        return avisos
     description = description or ""
     pack = multipack_quantity or 1
     expected = Decimal(str(content_quantity)).normalize()
@@ -51,11 +86,19 @@ def validate_receipt_measure(description, *, content_kind, content_quantity, con
     expected_count = (expected * pack if content_unit == "UN" and not has_unit_content
                       else Decimal(pack))
     if counts and counts != {expected_count}:
-        raise PresentationMeasureConflict(
-            f"O multipack do cupom ({', '.join(map(str, sorted(counts)))}) "
-            f"não corresponde à apresentação ({expected_count:f} unidades). "
-            "Selecione a apresentação com a quantidade correta."
-        )
+        if _count_was_cut(description, description_width):
+            avisos.append(
+                "contagem do cupom não conferida: a descrição termina em "
+                f"'C/{', C/'.join(map(str, sorted(counts)))}' e bate a largura da coluna "
+                f"({description_width} caracteres), então o número pode estar cortado "
+                "(C/30 -> C/3); a quantidade foi tomada da apresentação escolhida"
+            )
+        else:
+            raise PresentationMeasureConflict(
+                f"O multipack do cupom ({', '.join(map(str, sorted(counts)))}) "
+                f"não corresponde à apresentação ({expected_count:f} unidades). "
+                "Selecione a apresentação com a quantidade correta."
+            )
     measures = set()
     for match in matches:
         unit, factor = _UNITS[match["unit"].lower()]
@@ -89,7 +132,7 @@ def validate_receipt_measure(description, *, content_kind, content_quantity, con
             "antes de confirmar uma apresentação única."
         )
     if not measures:
-        return
+        return avisos
     quantity, unit, target = measures.pop()
     if unit != content_unit or quantity != target:
         raise PresentationMeasureConflict(
@@ -98,3 +141,4 @@ def validate_receipt_measure(description, *, content_kind, content_quantity, con
             "Selecione a apresentação com o conteúdo correto; se ela não existir, "
             "solicite o cadastro em vez de confirmar outro tamanho."
         )
+    return avisos
