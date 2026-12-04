@@ -1411,10 +1411,13 @@ são.
   (`db/039` + `scripts/carregar_brand.py`) e é declarada na curadoria; tipo é **eixo de categoria**
 - 🟡 Busca de candidatos por `match_key` exato → substituída por **GTIN/código de loja validado no
   GS1** e por **descrição aprendida** (`presentation_sources`: 476 frases, escopo por loja/produto)
-- 🟡 Busca por similaridade (`pg_trgm`) — **usada na busca do catálogo** (o índice GIN
-  `idx_products_name_trgm` serve o `ILIKE` de `/products/search` e `/catalog/options`), **não**
-  no matcher: ele não propõe candidato por semelhança, porque casar por "parecido" é a
-  inferência que o produto recusa
+- 🟡 Busca por similaridade (`pg_trgm`) — **usada na busca do catálogo** (índice GIN
+  `idx_products_name_trgm` serve o `ILIKE` de `/products/search` e `/catalog/options`). No
+  matcher **não é usada**: a §6.2.3 (camada 3) manda buscar por similaridade quando o
+  `match_key` não acha, e essa camada **não foi implementada** — hoje o matcher só consulta
+  `presentation_identifiers` (GTIN) e `presentation_sources` (frase aprendida). Medido em
+  2026-12-04: das 52 linhas indecididas, **7 têm produto de nome idêntico** com apresentação
+  na mesma unidade de venda, e nenhuma recebe proposta
 - ✅ Verificação de atributos por categoria — `category_attributes`, eixos no formulário de curadoria
 - ✅ Decisão: automático (candidato único) vs pendente (ambiguidade / não encontrado) — candidatos
   conflitantes ficam **não selecionados** (`test_conflicting_global_and_store_candidates_remain_unselected`)
