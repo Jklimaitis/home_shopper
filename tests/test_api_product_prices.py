@@ -80,6 +80,28 @@ def window_row(store_id, *, base_unit="G", unit_count=1, ref_date=date(2026, 6, 
     }
 
 
+class LastPurchasePayloadTests(unittest.TestCase):
+    """O valor pago vem da linha da nota, não da média ponderada da ref."""
+
+    def test_payload_carries_quantity_and_amount_paid(self):
+        app, _ = load_app(Recorder())
+        payload = app._last_purchase_payload({
+            "purchase_date": date(2026, 10, 23),
+            "quantity": Decimal("0.380"), "unit_price": Decimal("17.9900"),
+            "paid_total": Decimal("6.84"), "sale_unit": "KG",
+            "content_kind": "VARIABLE", "content_quantity": None,
+            "content_unit": None, "multipack_quantity": None,
+        })
+        self.assertEqual(payload["paid_total"], 6.84)
+        self.assertEqual(payload["quantity"], 0.38)
+        self.assertEqual(payload["date"], date(2026, 10, 23))
+        self.assertIsNone(payload["content_quantity"])
+
+    def test_absent_line_is_none_and_not_zero(self):
+        app, _ = load_app(Recorder())
+        self.assertIsNone(app._last_purchase_payload(None))
+
+
 class Recorder:
     """Estado que o stub devolve por consulta e o registro do que foi pedido."""
 

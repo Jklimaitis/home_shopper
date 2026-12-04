@@ -1139,6 +1139,25 @@ PRICE_WINDOW_DEFAULT_DAYS = 30
 PRICE_WINDOW_MAX_DAYS = 365
 
 
+class LastPurchase(BaseModel):
+    """O que a pessoa pagou de fato na compra mais recente daquela loja.
+
+    Vem de `line_items` (quantidade × unitário), **não** da média ponderada de
+    `price_refs`: quando duas embalagens diferentes foram compradas no mesmo dia,
+    a ref guarda a média e não existe "preço da embalagem".
+    """
+
+    date: date
+    quantity: float
+    unit_price: float
+    paid_total: float
+    sale_unit: str | None = None
+    content_kind: str | None = None
+    content_quantity: float | None = None
+    content_unit: str | None = None
+    multipack_quantity: int | None = None
+
+
 class ProductPriceStore(BaseModel):
     store_id: str
     store_name: str
@@ -1161,6 +1180,9 @@ class ProductPriceStore(BaseModel):
     comparator_mean_price: float | None = None
     comparator_store_count: int = 0
     vs_comparator_mean_pct: float | None = None
+    # Valor efetivamente pago na compra mais recente desta loja (dentro da
+    # janela). `None` quando não há linha de nota no recorte.
+    last_purchase: LastPurchase | None = None
 
 
 class ProductPriceScope(BaseModel):
@@ -1201,7 +1223,26 @@ class ProductPrices(BaseModel):
     stores: list[ProductPriceStore]
 
 
-def _product_price_row(entry: dict[str, Any], raw: dict[str, Any] | None) -> dict[str, Any]:
+def _last_purchase_payload(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Traduz a linha de `line_items` para o par quantidade paga/preço pago."""
+    if not row:
+        return None
+    quantidade = row.get("content_quantity")
+    return {
+        "date": row["purchase_date"],
+        "quantity": float(row["quantity"]),
+        "unit_price": float(row["unit_price"]),
+        "paid_total": float(row["paid_total"]),
+        "sale_unit": row.get("sale_unit"),
+        "content_kind": row.get("content_kind"),
+        "content_quantity": float(quantidade) if quantidade is not None else None,
+        "content_unit": row.get("content_unit"),
+        "multipack_quantity": row.get("multipack_quantity"),
+    }
+
+
+def _product_price_row(entry: dict[str, Any], raw: dict[str, Any] | None,
+                       last_purchase: dict[str, Any] | None = None) -> dict[str, Any]:
     """Uma linha por loja do recorte, inclusive as que não têm observação.
 
     `raw` é a linha de `price_window()`; `None` significa loja do recorte sem
@@ -1215,6 +1256,7 @@ def _product_price_row(entry: dict[str, Any], raw: dict[str, Any] | None) -> dic
             "fresh": False, "coverage": "NO_OBSERVATIONS", "base_unit": None,
             "unit_count": 0, "price": None, "price_min": None, "price_max": None,
             "observed_at": None, "price_change_pct": None, "samples": 0,
+            "last_purchase": _last_purchase_payload(last_purchase),
             "comparator_mean_price": None, "comparator_store_count": 0,
             "vs_comparator_mean_pct": None,
         }
@@ -1234,6 +1276,7 @@ def _product_price_row(entry: dict[str, Any], raw: dict[str, Any] | None) -> dic
         "observed_at": raw["ref_date"],
         "price_change_pct": None if mixed else raw["price_change_pct"],
         "samples": samples,
+        "last_purchase": _last_purchase_payload(last_purchase),
         "comparator_mean_price": None, "comparator_store_count": 0,
         "vs_comparator_mean_pct": None,
     }
@@ -1344,11 +1387,37 @@ def get_product_prices(
         )
         window_rows = {str(row["store_id"]): row
                        for row in cast(list[dict[str, Any]], cur.fetchall())}
+
+        # O valor que a pessoa PAGOU na compra mais recente de cada loja, dentro
+        # da mesma janela. Fonte é a linha da nota (`line_items`), não a ref: a
+        # ref é média ponderada e pode juntar embalagens diferentes no mesmo dia.
+        cur.execute(
+            """
+            SELECT DISTINCT ON (pn.store_id)
+                   pn.store_id, pn.purchase_date, li.quantity, li.unit_price,
+                   li.line_total AS paid_total,
+                   pr.content_kind::text AS content_kind, pr.content_quantity,
+                   pr.content_unit::text AS content_unit, pr.multipack_quantity,
+                   pr.sale_unit_recognized::text AS sale_unit
+              FROM line_items li
+              JOIN purchase_notes pn ON pn.id = li.note_id
+              JOIN presentations pr ON pr.id = li.presentation_id
+             WHERE li.product_id = %s::uuid
+               AND pn.user_id = %s::uuid
+               AND pn.purchase_date <= %s::date
+               AND pn.purchase_date > (%s::date - %s::integer)
+             ORDER BY pn.store_id, pn.purchase_date DESC, li.line_no DESC
+            """,
+            (product_id, user_id, as_of, as_of, window_days),
+        )
+        last_purchases = {str(row["store_id"]): row
+                          for row in cast(list[dict[str, Any]], cur.fetchall())}
     finally:
         cur.close()
         conn.close()
 
-    rows = [_product_price_row(entry, window_rows.get(entry["store_id"])) for entry in cut]
+    rows = [_product_price_row(entry, window_rows.get(entry["store_id"]),
+                               last_purchases.get(entry["store_id"])) for entry in cut]
     fresh = [row for row in rows if row["fresh"]]
 
     # Unidades heterogêneas: nada de média entre G e ML (ADR-0003 §1).

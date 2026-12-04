@@ -20,7 +20,7 @@ from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
-from . import api_client
+from . import api_client, comparison
 
 PRODUCT_ID = "11111111-1111-4111-8111-111111111111"
 STORE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -510,3 +510,31 @@ class CompareTokenTests(SimpleTestCase):
                 content = (root / relative).read_text()
                 self.assertNotIn("style=", content)
                 self.assertNotIn("<script", content)
+
+
+class PaidPriceTextTests(SimpleTestCase):
+    """O valor pago aparece como informação secundária, nunca como preço da linha."""
+
+    def test_it_shows_the_pack_and_the_amount_paid(self):
+        texto = comparison.paid_text({
+            "store_id": "s1", "last_purchase": {
+                "date": "2026-10-23", "quantity": 1.0, "unit_price": 24.9,
+                "paid_total": 24.9, "sale_unit": "UN", "content_kind": "FIXED",
+                "content_quantity": 400, "content_unit": "ML",
+            },
+        })
+        self.assertEqual(texto, "última compra: 400 ml · R$ 24,90 · 23/10/2026")
+
+    def test_variable_weight_uses_the_weighed_quantity(self):
+        texto = comparison.paid_text({
+            "store_id": "s1", "last_purchase": {
+                "date": "2026-10-23", "quantity": 0.380, "unit_price": 17.99,
+                "paid_total": 6.84, "sale_unit": "KG", "content_kind": "VARIABLE",
+            },
+        })
+        self.assertIn("0,38 KG", texto)
+        self.assertIn("R$ 6,84", texto)
+
+    def test_absence_is_empty_and_never_zero(self):
+        self.assertEqual(comparison.paid_text({"store_id": "s1"}), "")
+        self.assertEqual(comparison.paid_text({"last_purchase": None}), "")

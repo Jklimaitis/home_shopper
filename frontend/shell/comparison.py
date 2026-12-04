@@ -215,6 +215,42 @@ def _status_block(status: str, comparison: dict, lines: list[dict], scope: dict)
     }
 
 
+def _pack_label(ultima: dict) -> str:
+    """Quantidade da embalagem comprada, do jeito que a pessoa lê no cupom."""
+    quantidade_conteudo = ultima.get("content_quantity")
+    if ultima.get("content_kind") == "FIXED" and quantidade_conteudo:
+        unidade = (ultima.get("content_unit") or "").lower()
+        valor = f"{Decimal(str(quantidade_conteudo)).normalize():f}".replace(".", ",")
+        return f"{valor} {unidade}".strip()
+    quantidade = ultima.get("quantity")
+    if quantidade is None:
+        return ""
+    unidade = (ultima.get("sale_unit") or "").upper()
+    valor = f"{Decimal(str(quantidade)).normalize():f}".replace(".", ",")
+    return f"{valor} {unidade}".strip()
+
+
+def paid_text(row: dict) -> str:
+    """`última compra: 380 G · R$ 6,84 · 23/10/2026` — o que a pessoa PAGOU.
+
+    O preço por unidade-base continua sendo o número grande da linha (é o único
+    comparável entre lojas); este texto existe para dar noção do valor da
+    embalagem. Sem linha de nota no recorte, devolve vazio e a tela não inventa.
+    """
+    from .store_detail import brl_total  # import tardio: store_detail importa daqui
+
+    ultima = row.get("last_purchase") or {}
+    if not ultima:
+        return ""
+    total = brl_total(ultima.get("paid_total"))
+    if not total:
+        return ""
+    partes = [parte for parte in (
+        _pack_label(ultima), total, br_date(ultima.get("date")),
+    ) if parte]
+    return "última compra: " + " · ".join(partes)
+
+
 def build(
     payload: dict,
     *,
@@ -308,6 +344,7 @@ def build(
                 ),
                 "comparator_text": _comparator_line(row, others, status),
                 "comparator_count": int(row.get("comparator_store_count") or 0),
+                "paid_text": paid_text(row),
             }
         )
 
