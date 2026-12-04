@@ -55,3 +55,17 @@
   .dash-coverage__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .dash-line__side { align-items: flex-end; }
 }
+
+/* Aviso da leitura de alerta: a mesma gramática de borda da fila de revisão,
+   com as cores do DS — nenhum literal de cor ou de medida. */
+.dash-flash { border-left: var(--space-xxs) solid var(--color-hairline); }
+.dash-flash--success { border-left-color: var(--color-success); }
+.dash-flash--unavailable,
+.dash-flash--not_found { border-left-color: var(--color-attention); }
+.dash-flash--unauthorized,
+.dash-flash--forbidden { border-left-color: var(--color-critical); }
+.dash-flash--invalid,
+.dash-flash--conflict { border-left-color: var(--color-warning); }
+
+/* O botão fica na coluna lateral da própria linha do alerta. */
+.dash-alert-read { display: flex; justify-content: flex-end; margin: 0; }

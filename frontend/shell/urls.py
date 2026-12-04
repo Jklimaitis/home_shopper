@@ -16,6 +16,10 @@ urlpatterns = [
     path("auth/verify/<str:token>/", verify_view, name="verify_email"),
     # Tela 1 — visão geral (Dashboard), lendo as cinco rotas no servidor (BFF).
     path("", dashboard_views.index, name="dashboard"),
+    # Marcar UM alerta como lido: escrita por formulário SSR (CSRF), do titular.
+    # O BFF traduz para `POST /price-alerts/{id}/read` e devolve à visão (PRG).
+    path("alerts/<str:alert_id>/read/", dashboard_views.mark_alert_read,
+         name="alert_read"),
     path("products/", compare_views.search, name="products"),
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.
     path("stores/", store_views.index, name="stores"),

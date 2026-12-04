@@ -62,6 +62,7 @@ __all__ = [
     "list_staging_receipts",
     "list_stores",
     "login",
+    "mark_price_alert_read",
     "search_catalog_options",
     "upload_receipt",
     "whoami",
@@ -397,6 +398,21 @@ def fetch_price_alerts(limit: int = 50) -> dict:
     payload = _get("/price-alerts", {"limit": limit})
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada de /price-alerts")
+    return payload
+
+
+def mark_price_alert_read(alert_id: str) -> dict:
+    """`POST /price-alerts/{id}/read` — o titular marca UM alerta como lido.
+
+    A API é idempotente: chamar de novo devolve `200` com `changed = false` e
+    nenhum efeito novo. Quem chama precisa olhar `changed` para não anunciar
+    uma escrita que não aconteceu. `404` é opaco (alerta inexistente ou de
+    outro titular) e `delivered_at` nunca é tocado — entrega e leitura são
+    fatos diferentes (db/023 §5.4).
+    """
+    payload = _request("POST", f"/price-alerts/{alert_id}/read")
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da leitura de alerta")
     return payload
 
 

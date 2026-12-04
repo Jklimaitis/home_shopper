@@ -24,16 +24,18 @@ não tenha entregado.
 from __future__ import annotations
 
 import re
-from urllib.parse import urlencode
+import uuid
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django.conf import settings
 from django.http import StreamingHttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.template.loader import render_to_string
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_POST, require_safe
 
 from . import api_client, dashboard
+from .session_middleware import safe_next_path
 from .views import SCREENS
 
 DEFAULT_MONTHS = 6
@@ -147,6 +149,40 @@ def _preset_urls(params: dict) -> dict[int, str]:
     return urls
 
 
+def _flash_from_query(request) -> dict | None:
+    """Aviso da leitura de alerta, lido da query do redirect (PRG).
+
+    `lido=1` é escrita desta chamada; `lido=0` é a API dizendo `changed=false`
+    (já estava lido). `falha=<estado>` só aceita os estados que a própria tela
+    conhece — query inventada não vira aviso.
+    """
+    lido = (request.GET.get("lido") or "").strip()
+    falha = (request.GET.get("falha") or "").strip()
+    if lido == "1":
+        return dashboard.ALERT_READ_FLASH["read"]
+    if lido == "0":
+        return dashboard.ALERT_READ_FLASH["already"]
+    if falha in dashboard.ALERT_READ_FAILURES:
+        return dashboard.ALERT_READ_FAILURES[falha]
+    return None
+
+
+def _entry_url(request) -> str:
+    """Caminho atual SEM os avisos da leitura (`lido`/`falha`).
+
+    É o destino que vai no campo `retorno` do formulário: quem marca um segundo
+    alerta e depois um terceiro não pode arrastar o aviso anterior na URL. Os
+    filtros (`months`, `end_month`, `window_days`) ficam, porque voltar à mesma
+    visão é o ponto do PRG.
+    """
+    parts = urlsplit(request.get_full_path())
+    query = parse_qs(parts.query, keep_blank_values=True)
+    for key in ("lido", "falha"):
+        query.pop(key, None)
+    encoded = urlencode(query, doseq=True)
+    return f"{parts.path}?{encoded}" if encoded else (parts.path or "/")
+
+
 def _build(request, params: dict, payloads: dict, errors: dict) -> dict:
     return dashboard.build(
         payloads=payloads,
@@ -157,6 +193,8 @@ def _build(request, params: dict, payloads: dict, errors: dict) -> dict:
         retry_url=request.get_full_path(),
         window_presets=WINDOW_PRESETS,
         preset_urls=_preset_urls(params),
+        flash=_flash_from_query(request),
+        return_url=_entry_url(request),
     )
 
 
@@ -218,7 +256,69 @@ def _stream(request, params: dict):
             retry_url=request.get_full_path(),
             window_presets=WINDOW_PRESETS,
             preset_urls=_preset_urls(params),
+            flash=_flash_from_query(request),
         )
     yield render_to_string("components/dashboard_body.html", built, request=request)
     yield render_to_string("components/dashboard_body_close.html", context, request=request)
     yield render_to_string("components/document_main_close.html", context, request=request)
+
+
+def _back(destination: str, params: dict[str, str], *, anchor: str | None = None):
+    """303 de volta à visão de origem, com o aviso na query e a linha ancorada.
+
+    `urllib.parse.urlsplit` + merge preservam os filtros que a pessoa tinha
+    (`months`, `end_month`, `window_days`); só as chaves do aviso são
+    substituídas. O destino já passou por `safe_next_path`, então é caminho
+    relativo deste host — nunca um redirecionador aberto.
+    """
+    parts = urlsplit(destination)
+    query = parse_qs(parts.query, keep_blank_values=True)
+    # Aviso anterior nunca sobrevive a uma nova escrita: `lido` e `falha` são
+    # reescritos por esta chamada, não acumulados na query.
+    for key in ("lido", "falha"):
+        query.pop(key, None)
+    for key, value in params.items():
+        query[key] = [value]
+    target = parts.path or "/"
+    merged = urlencode(query, doseq=True)
+    if merged:
+        target = f"{target}?{merged}"
+    if anchor:
+        target = f"{target}#{anchor}"
+    response = redirect(target)
+    # 303 See Other: o navegador troca o POST por um GET, e um F5 não repete a
+    # escrita. `redirect()` sozinho devolve 302, que alguns clientes mantêm
+    # como POST.
+    response.status_code = 303
+    return response
+
+
+@require_POST
+def mark_alert_read(request, alert_id):
+    """Marca UM alerta do titular como lido — escrita por formulário SSR (CSRF).
+
+    O identificador é validado aqui antes de qualquer chamada: alerta que não é
+    UUID não vira requisição à API. `retorno` é o caminho de origem, limitado
+    por `safe_next_path` ao próprio host. A resposta é sempre 303 (PRG), com
+    `lido=1`/`lido=0` derivado do `changed` da API ou `falha=<estado>` quando a
+    escrita não aconteceu — a tela nunca anuncia leitura que a API não gravou.
+    """
+    destination = safe_next_path(request.POST.get("retorno"))
+    try:
+        canonical = str(uuid.UUID(alert_id))
+    except (AttributeError, TypeError, ValueError):
+        return _back(destination, {"falha": "invalid"})
+    try:
+        result = api_client.mark_price_alert_read(canonical)
+    except api_client.ApiError as exc:
+        return _back(
+            destination,
+            {"falha": dashboard.error_kind(exc)},
+            anchor=f"alerta-{canonical}",
+        )
+    changed = bool(result.get("changed"))
+    return _back(
+        destination,
+        {"lido": "1" if changed else "0"},
+        anchor=f"alerta-{canonical}",
+    )

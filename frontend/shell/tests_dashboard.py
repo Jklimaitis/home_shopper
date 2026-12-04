@@ -20,6 +20,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
 from unittest import mock
 
 from . import api_client, dashboard
@@ -186,9 +187,10 @@ def alert(
     missing=False,
     read=False,
     message="O preço caiu.",
+    alert_id="66666666-0000-4000-8000-000000000001",
 ):
     return {
-        "id": "66666666-0000-4000-8000-000000000001",
+        "id": alert_id,
         "product_id": PRODUCT_B,
         "product_name": "LEITE UHT INTEGRAL 1L",
         "alert_type": alert_type,
@@ -848,3 +850,172 @@ class DashboardMountedPathTests(SimpleTestCase):
         self.assertTrue(urls)
         for url in urls.values():
             self.assertTrue(url.startswith("/home-shopper/?"), url)
+
+
+class AlertReadActionTests(DashboardCase):
+    """G-03: o alerta da Tela 1 passa a poder ser marcado como lido.
+
+    A escrita é um formulário SSR com CSRF, um por alerta sem leitura, ao lado
+    do preço/variação da própria linha (`.dash-line__side`) — o mesmo padrão da
+    fila de revisão. O BFF traduz para `POST /price-alerts/{id}/read` e devolve
+    o titular à MESMA visão (PRG 303), com aviso do que aconteceu. Nada aqui
+    decide por lote e nada é marcado sem o clique.
+    """
+
+    def alert_read_url(self, alert_id: str) -> str:
+        return reverse("shell:alert_read", args=[alert_id])
+
+    def test_an_unread_alert_shows_one_read_form_in_its_own_row(self):
+        unread = alert()
+        _, body = self._render(alerts=alerts_payload([unread]))
+        block = block_of(body, "alerts")
+
+        self.assertIn(f'id="alerta-{unread["id"]}"', block)
+        self.assertIn(f'action="{self.alert_read_url(unread["id"])}"', block)
+        self.assertIn("csrfmiddlewaretoken", block)
+        self.assertIn('name="retorno"', block)
+        self.assertEqual(block.count("Marcar como lido"), 1)
+
+    def test_an_alert_already_read_offers_no_read_form(self):
+        lido = alert(read=True)
+        _, body = self._render(alerts=alerts_payload([lido]))
+        block = block_of(body, "alerts")
+
+        self.assertNotIn("Marcar como lido", block)
+        self.assertNotIn(f'action="{self.alert_read_url(lido["id"])}"', block)
+        self.assertIn("lido", block)
+
+    def test_one_form_per_unread_alert_and_none_for_the_read_one(self):
+        primeiro = alert(alert_id="66666666-0000-4000-8000-000000000001")
+        segundo = alert(alert_id="66666666-0000-4000-8000-000000000002")
+        terceiro = alert(alert_id="66666666-0000-4000-8000-000000000003", read=True)
+        _, body = self._render(alerts=alerts_payload([primeiro, segundo, terceiro]))
+        block = block_of(body, "alerts")
+
+        self.assertEqual(block.count("Marcar como lido"), 2)
+        self.assertIn(f'action="{self.alert_read_url(segundo["id"])}"', block)
+        self.assertNotIn(f'action="{self.alert_read_url(terceiro["id"])}"', block)
+
+    @override_settings(PROGRESSIVE_LOADING=False)
+    def test_marking_read_posts_to_the_api_and_returns_to_the_same_view(self):
+        alvo = alert()
+        with mock.patch.object(
+            api_client,
+            "mark_price_alert_read",
+            return_value={"alert": {**alvo, "read": True}, "changed": True},
+        ) as escrita:
+            response = self.client.post(
+                self.alert_read_url(alvo["id"]),
+                {"retorno": "/?months=3&window_days=7"},
+            )
+
+        self.assertEqual(response.status_code, 303)
+        escrita.assert_called_once_with(alvo["id"])
+        location = response["Location"]
+        self.assertIn("months=3", location)
+        self.assertIn("window_days=7", location)
+        self.assertIn("lido=1", location)
+        self.assertTrue(location.endswith(f"#alerta-{alvo['id']}"), location)
+
+    @override_settings(PROGRESSIVE_LOADING=False)
+    def test_a_second_click_says_nothing_changed_instead_of_claiming_a_write(self):
+        alvo = alert(read=True)
+        with mock.patch.object(
+            api_client,
+            "mark_price_alert_read",
+            return_value={"alert": alvo, "changed": False},
+        ):
+            response = self.client.post(
+                self.alert_read_url(alvo["id"]), {"retorno": "/"}
+            )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("lido=0", response["Location"])
+        _, body = self._render(query={"lido": "0"})
+        self.assertIn("já estava marcado como lido", body)
+
+    def test_a_confirmed_read_is_reported_on_the_returned_view(self):
+        _, body = self._render(query={"lido": "1"})
+        self.assertIn("Alerta marcado como lido", body)
+        self.assertIn("entrega", body.lower())
+
+    @override_settings(PROGRESSIVE_LOADING=False)
+    def test_a_refused_read_is_reported_and_the_alert_list_stays_untouched(self):
+        alvo = alert()
+        with mock.patch.object(
+            api_client,
+            "mark_price_alert_read",
+            side_effect=api_client.ApiNotFound("404"),
+        ):
+            response = self.client.post(
+                self.alert_read_url(alvo["id"]), {"retorno": "/"}
+            )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("falha=not_found", response["Location"])
+        _, body = self._render(query={"falha": "not_found"})
+        self.assertIn("não foi gravada", body)
+        self.assertIn("pertence a outro", body)
+
+    @override_settings(PROGRESSIVE_LOADING=False)
+    def test_an_unavailable_api_is_not_silence(self):
+        alvo = alert()
+        with mock.patch.object(
+            api_client,
+            "mark_price_alert_read",
+            side_effect=api_client.ApiUnavailable("503"),
+        ):
+            response = self.client.post(
+                self.alert_read_url(alvo["id"]), {"retorno": "/"}
+            )
+
+        self.assertIn("falha=unavailable", response["Location"])
+        _, body = self._render(query={"falha": "unavailable"})
+        self.assertIn("não foi gravada", body)
+        self.assertIn("503", body)
+
+    def test_a_malformed_alert_id_never_reaches_the_api(self):
+        with mock.patch.object(api_client, "mark_price_alert_read") as escrita:
+            response = self.client.post(
+                "/alerts/nao-e-um-uuid/read/", {"retorno": "/"}
+            )
+
+        escrita.assert_not_called()
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("falha=invalid", response["Location"])
+
+    def test_the_read_route_refuses_get(self):
+        alvo = alert()
+        self.assertEqual(self.client.get(self.alert_read_url(alvo["id"])).status_code, 405)
+
+    def test_the_form_on_a_returned_page_does_not_carry_the_previous_notice(self):
+        _, body = self._render(query={"lido": "1", "months": "3"})
+        block = block_of(body, "alerts")
+        self.assertIn('value="/?months=3"', block)
+        self.assertNotIn("lido=1", block)
+
+    @override_settings(PROGRESSIVE_LOADING=False)
+    def test_the_return_path_cannot_leave_this_host(self):
+        alvo = alert()
+        with mock.patch.object(
+            api_client,
+            "mark_price_alert_read",
+            return_value={"alert": {**alvo, "read": True}, "changed": True},
+        ):
+            response = self.client.post(
+                self.alert_read_url(alvo["id"]),
+                {"retorno": "https://fora.example/roubo"},
+            )
+
+        destino = response["Location"].split("#")[0].split("?")[0]
+        self.assertEqual(destino, "/")
+
+    def test_the_browser_still_never_sees_the_api_url_or_the_bearer(self):
+        with override_settings(
+            API_BASE_URL="http://api.interno.invalid:8000",
+            API_TOKEN="bearer-super-secreto-123456",
+        ):
+            _, body = self._render()
+        self.assertNotIn("api.interno.invalid", body)
+        self.assertNotIn("bearer-super-secreto-123456", body)
+        self.assertNotIn("<script", body)

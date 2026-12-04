@@ -454,6 +454,7 @@ def alerts_block(payload: dict) -> dict:
         price = money(item.get("price"), unit)
         variation = stability(item.get("var_pct"))
         alert_type = _clean(item.get("alert_type"))
+        alert_id = _clean(item.get("id"))
         missing = _clean(item.get("structure_state")) == "PRICE_REF_MISSING" or price is None
         class_note = ""
         if (
@@ -467,6 +468,11 @@ def alerts_block(payload: dict) -> dict:
             )
         rows.append(
             {
+                "id": alert_id,
+                # A leitura é uma escrita por alerta, do titular, e só faz
+                # sentido no alerta SEM leitura. Sem `id` (resposta sem o
+                # campo) a linha não ganha botão: a tela não inventa alvo.
+                "can_mark_read": bool(alert_id) and not bool(item.get("read")),
                 "product_name": _clean(item.get("product_name")) or "Produto sem nome no catálogo",
                 "type_text": ALERT_TYPE_LABELS.get(alert_type, "alerta de tipo não declarado"),
                 "store_name": _clean(item.get("store_name")),
@@ -619,6 +625,83 @@ def coverage_block(payload: dict) -> dict:
     }
 
 
+# ── Avisos da leitura de alerta (G-03) ──────────────────────────────────────
+# A escrita é por alerta, do titular, e a resposta é um redirect (PRG): a tela
+# volta com `?lido=1` (gravou agora), `?lido=0` (já estava lido — nada mudou)
+# ou `?falha=<estado>`. Nenhum aviso promete mais do que o `changed` da API.
+
+ALERT_READ_FLASH = {
+    "read": {
+        "kind": "success",
+        "title": "Alerta marcado como lido",
+        "message": (
+            "O alerta desta linha ficou marcado como lido para o seu titular. A entrega não "
+            "muda: entrega e leitura são fatos diferentes, e o registro de quando o alerta "
+            "foi entregue continua o mesmo."
+        ),
+    },
+    "already": {
+        "kind": "success",
+        "title": "O alerta já estava marcado como lido",
+        "message": (
+            "Nada foi reescrito. A rota de leitura é idempotente: ela só grava quando o "
+            "alerta está sem leitura, e esta chamada não mudou nenhum campo."
+        ),
+    },
+}
+
+ALERT_READ_FAILURES = {
+    "unavailable": {
+        "kind": "unavailable",
+        "title": "A leitura não foi gravada: API indisponível",
+        "message": (
+            "A API do home_shopper não respondeu (503 ou tempo esgotado). O alerta continua "
+            "sem leitura; esta tela não marca nada por conta própria."
+        ),
+    },
+    "unauthorized": {
+        "kind": "unauthorized",
+        "title": "A leitura não foi gravada: sessão encerrada",
+        "message": (
+            "A API recusou a credencial do servidor (401). O alerta continua sem leitura — "
+            "entre novamente e repita a marcação."
+        ),
+    },
+    "not_found": {
+        "kind": "not_found",
+        "title": "A leitura não foi gravada: alerta não encontrado",
+        "message": (
+            "A API respondeu 404: o alerta não existe para este titular ou pertence a outro. "
+            "O corpo é o mesmo nos dois casos de propósito — a tela não tenta adivinhar qual é."
+        ),
+    },
+    "invalid": {
+        "kind": "invalid",
+        "title": "A leitura não foi gravada: alerta inválido",
+        "message": (
+            "O identificador do alerta não é um UUID válido, então nada foi enviado à API. "
+            "Recarregue a página para ver o estado atual dos alertas."
+        ),
+    },
+    "conflict": {
+        "kind": "conflict",
+        "title": "A leitura não foi gravada",
+        "message": (
+            "A API recusou a operação pelo estado atual do alerta (409). Recarregue a página "
+            "e repita a marcação no alerta que continua sem leitura."
+        ),
+    },
+    "forbidden": {
+        "kind": "forbidden",
+        "title": "A leitura não foi gravada",
+        "message": (
+            "A API recusou a operação (403): este alerta está fora da autoridade do titular. "
+            "Nenhuma linha foi marcada."
+        ),
+    },
+}
+
+
 # ── Montagem ────────────────────────────────────────────────────────────────
 
 
@@ -632,6 +715,8 @@ def build(
     retry_url: str,
     window_presets: tuple[int, ...] = (),
     preset_urls: dict[int, str] | None = None,
+    flash: dict | None = None,
+    return_url: str | None = None,
 ) -> dict:
     """Contexto de template da Tela 1. Cada bloco com o seu estado."""
     consequences = {
@@ -666,6 +751,12 @@ def build(
             continue
         built[name] = builder(payload)
 
+    # O formulário de leitura devolve o titular a ESTA visão, com os mesmos
+    # filtros: o destino do POST é o caminho atual sem os avisos da leitura
+    # (`lido`/`falha`), nunca um "/" fixo.
+    if built["alerts"]["state"] != "error":
+        built["alerts"]["return_url"] = return_url or retry_url
+
     ok_blocks = [name for name, block in built.items() if block["state"] != "error"]
     failed = [name for name, block in built.items() if block["state"] == "error"]
     page_error = None
@@ -694,6 +785,7 @@ def build(
 
     return {
         "blocks": built,
+        "flash": flash,
         "spending": built["spending"],
         "movements": built["movements"],
         "alerts": built["alerts"],

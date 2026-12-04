@@ -1,6 +1,8 @@
 {% if state == 'error' %}
+  {% include 'components/dashboard_flash.html' %}
   {% include 'components/dashboard_error.html' with error=page_error %}
 {% else %}
+  {% include 'components/dashboard_flash.html' %}
   {% if partial %}
     <p class="t-body-sm t-steel dash-partial">Alguns blocos desta visão não puderam ser lidos. Cada um declara o motivo no próprio lugar, e nenhum número é emprestado de outro bloco.</p>
   {% endif %}

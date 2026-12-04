@@ -1,0 +1,6 @@
+{% if flash %}
+  <section class="card-stat stack dash-flash dash-flash--{{ flash.kind }}" role="status" aria-labelledby="dash-flash-title">
+    <h2 class="t-heading-sm" id="dash-flash-title">{{ flash.title }}</h2>
+    <p class="t-body-md">{{ flash.message }}</p>
+  </section>
+{% endif %}
