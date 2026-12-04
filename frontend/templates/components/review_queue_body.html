@@ -55,7 +55,7 @@
               <div class="review-facts__item">
                 <dt class="t-caption-bold">Linhas</dt>
                 <dd class="t-body-sm">
-                  {{ row.lines_text }} · {{ row.to_review_text }}{% if row.skipped_text %} · {{ row.skipped_text }}{% endif %}{% if row.unmatched_text %} · {{ row.unmatched_text }}{% endif %}{% if not row.has_pending %} · <a href="{% url 'shell:review_detail' row.staging_receipt_id %}#review-confirmation-title">conferir a consolidação</a>{% endif %}
+                  {{ row.lines_text }} · {{ row.to_review_text }}{% if row.skipped_text %} · {{ row.skipped_text }}{% endif %}{% if row.unmatched_text %} · {{ row.unmatched_text }}{% endif %}{% if not row.has_pending %} · <a href="{% url 'shell:review_detail' row.id %}#review-confirmation-title">conferir a consolidação</a>{% endif %}
                 </dd>
               </div>
             </dl>

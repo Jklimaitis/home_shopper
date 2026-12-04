@@ -232,6 +232,21 @@ class ReviewQueueTests(SimpleTestCase):
     def test_read_route_does_not_accept_post(self):
         self.assertEqual(self.client.post(reverse("shell:review")).status_code, 405)
 
+    def test_queue_points_a_note_without_pending_lines_to_the_confirmation(self):
+        """Nota sem linha a decidir: a fila precisa de link que funcione.
+
+        O ramo só renderiza quando `lines_to_review == 0`, e as fixtures antigas
+        sempre tinham pendência — foi assim que um `{% url %}` com a chave errada
+        chegou em produção e derrubou a fila com NoReverseMatch.
+        """
+        sem_pendencia = queue_item(to_review=0, unmatched=3, total=3, status="PENDING")
+        with self._queue([queue_item(), sem_pendencia]):
+            response = self.client.get(reverse("shell:review"))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn("conferir a consolidação", content)
+        self.assertIn(f"/review/{RECEIPT}/#review-confirmation-title", content)
+
     def test_streaming_sends_the_skeleton_before_the_queue(self):
         with override_settings(PROGRESSIVE_LOADING=True), self._queue([queue_item()]):
             response = self.client.get(reverse("shell:review"))
