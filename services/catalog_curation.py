@@ -141,7 +141,7 @@ def _category_id(cur, categoria: str) -> str:
     return row[0]
 
 
-def _validate_curation(conn, curation: dict) -> dict:
+def _validate_curation(conn, curation: dict, *, ignorar_produto: Optional[str] = None) -> dict:
     """Confere a curadoria contra o catálogo antes de qualquer escrita."""
     nome = normalize_name(curation.get("nome") or "")
     if not nome:
@@ -193,8 +193,9 @@ def _validate_curation(conn, curation: dict) -> dict:
             raise ValueError(
                 f"eixo(s) nao declarados em {categoria}: {', '.join(sorted(desconhecidos))}"
             )
-        cur.execute("SELECT 1 FROM products WHERE name = %s AND brand IS NOT DISTINCT FROM %s",
-                    (nome, marca))
+        cur.execute("SELECT 1 FROM products WHERE name = %s AND brand IS NOT DISTINCT FROM %s "
+                    "  AND id IS DISTINCT FROM %s",
+                    (nome, marca, ignorar_produto))
         if cur.fetchone() is not None:
             raise ValueError(f"produto ja existe: {nome}" + (f" ({marca})" if marca else ""))
 
@@ -406,7 +407,10 @@ def decided_requests(
                    p.id::text, p.name, p.brand, p.base_unit::text,
                    c.name,
                    pr.content_quantity, pr.content_unit::text, pr.factor_base,
-                   pr.sale_unit_recognized::text
+                   pr.sale_unit_recognized::text,
+                   (SELECT string_agg(pa.attribute || '=' ||
+                                      coalesce(pa.value_text, pa.value_boolean::text), ', ')
+                      FROM product_attributes pa WHERE pa.product_id = p.id) AS eixos
               FROM catalog_write_requests r
               LEFT JOIN staging_lines sl ON sl.id::text = r.payload->>'staging_line_id'
               LEFT JOIN products p ON p.id = sl.product_id
@@ -421,7 +425,7 @@ def decided_requests(
         )
         colunas = ("request_id", "status", "review_note", "decided_at", "raw_name", "line_no",
                    "product_id", "product_name", "brand", "base_unit", "category",
-                   "content_quantity", "content_unit", "factor_base", "sale_unit")
+                   "content_quantity", "content_unit", "factor_base", "sale_unit", "eixos")
         return [dict(zip(colunas, row)) for row in cur.fetchall()]
 
 
@@ -502,3 +506,93 @@ def normalize_brand(marca: Optional[str]) -> Optional[str]:
     """Marca em minúscula, espaço simples; vazio é ausência de marca."""
     texto = _minusculo(marca or "")
     return texto or None
+
+
+def update_product_curation(
+    conn: psycopg2.extensions.connection,
+    product_id: str,
+    curation: dict,
+    *,
+    actor_user_id: str,
+) -> dict:
+    """Reescreve a curadoria de um produto já criado: nome, marca, categoria,
+    eixos e medida.
+
+    A curadoria erra nos quatro campos, não só no nome: um `variant` errado
+    separa o que deveria agrupar, e uma medida errada estraga o preço por
+    unidade-base. Aqui todos entram, com a mesma validação da criação.
+
+    Duas travas deliberadas:
+
+    * medida (base/fator) só muda se o produto **não** tiver preço consolidado
+      (`line_items`). `base_price` é calculado no insert e não é recalculado
+      por UPDATE — mudar a medida com preço gravado deixaria o histórico
+      mentindo. Nesse caso o caminho é `scripts/recomputar_base_price.py`,
+      com decisão explícita;
+    * o ajuste vale para a apresentação única do produto; com mais de uma, a
+      tela recusa em vez de adivinhar qual delas o cupom usou.
+    """
+    plano = _validate_curation(conn, curation, ignorar_produto=product_id)
+    with conn:
+        with tuple_cursor(conn) as cur:
+            _earmark(cur, actor_user_id)
+            cur.execute("SELECT id::text, base_unit::text FROM products WHERE id = %s FOR UPDATE",
+                        (product_id,))
+            atual = cur.fetchone()
+            if atual is None:
+                raise ValueError("produto nao encontrado")
+            cur.execute("SELECT count(*) FROM line_items WHERE product_id = %s", (product_id,))
+            if cur.fetchone()[0]:
+                raise ValueError(
+                    "produto ja tem preco consolidado: ajuste de nome/marca/categoria e livre, "
+                    "mas medida exige recomputar base_price (scripts/recomputar_base_price.py)"
+                )
+            cur.execute("SELECT id::text FROM presentations WHERE product_id = %s", (product_id,))
+            apresentacoes = [linha[0] for linha in cur.fetchall()]
+            if len(apresentacoes) > 1:
+                raise ValueError(
+                    f"produto tem {len(apresentacoes)} apresentacoes: o ajuste pela curadoria so "
+                    "cobre produto de apresentacao unica"
+                )
+
+            marca = plano["marca"]
+            cur.execute(
+                "UPDATE products SET name = %s, brand = %s, brand_status = %s, brand_origem = %s, "
+                "       category_id = %s, base_unit = %s WHERE id = %s",
+                (plano["nome"], marca,
+                 "com_marca" if marca else None, "informado" if marca else None,
+                 plano["categoria_id"], plano["base_unit"], product_id),
+            )
+            ap = plano["presentation"]
+            if apresentacoes:
+                cur.execute(
+                    "UPDATE presentations SET factor_base = %s, content_kind = %s, "
+                    "       content_quantity = %s, content_unit = %s, multipack_quantity = %s, "
+                    "       sale_unit_recognized = %s WHERE id = %s",
+                    (plano["factor_base"], ap["content_kind"], ap["content_quantity"],
+                     ap["content_unit"], ap["multipack_quantity"], ap["sale_unit"],
+                     apresentacoes[0]),
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO presentations (product_id, factor_base, content_kind, "
+                    "  content_quantity, content_unit, multipack_quantity, sale_unit_recognized) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    (product_id, plano["factor_base"], ap["content_kind"], ap["content_quantity"],
+                     ap["content_unit"], ap["multipack_quantity"], ap["sale_unit"]),
+                )
+            cur.execute("DELETE FROM product_attributes WHERE product_id = %s", (product_id,))
+            for eixo, valor in plano["eixos"].items():
+                if isinstance(valor, bool) or str(valor).lower() in ("true", "false"):
+                    cur.execute(
+                        "INSERT INTO product_attributes (product_id, category_id, attribute, value_boolean) "
+                        "VALUES (%s,%s,%s,%s)",
+                        (product_id, plano["categoria_id"], eixo, str(valor).lower() == "true"),
+                    )
+                else:
+                    cur.execute(
+                        "INSERT INTO product_attributes (product_id, category_id, attribute, value_text) "
+                        "VALUES (%s,%s,%s,%s)",
+                        (product_id, plano["categoria_id"], eixo, str(valor)),
+                    )
+    return {"product_id": product_id, "name": plano["nome"], "brand": plano["marca"]}

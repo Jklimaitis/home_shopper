@@ -46,19 +46,8 @@
                 <td>{% if d.content_quantity %}{{ d.content_quantity|floatformat:"-2" }} {{ d.content_unit }}{% else %}—{% endif %}</td>
                 <td>
                   {% if d.product_id %}
-                    <form class="row tw:gap-xs" method="post"
-                          action="{% url 'shell:catalog_product_rename' d.product_id %}">
-                      {% csrf_token %}
-                      <input type="hidden" name="pedido" value="{{ pedido_atual }}">
-                      <input type="hidden" name="recibo" value="{{ recibo_da_nota }}">
-                      <label class="t-caption" for="nome-{{ d.product_id }}">nome</label>
-                      <input class="search-pill" id="nome-{{ d.product_id }}" name="nome"
-                             type="text" value="{{ d.product_name }}" maxlength="200" required>
-                      <label class="t-caption" for="marca-{{ d.product_id }}">marca</label>
-                      <input class="search-pill" id="marca-{{ d.product_id }}" name="marca"
-                             type="text" value="{{ d.brand|default_if_none:'' }}" maxlength="200">
-                      <button class="btn-secondary" type="submit">Salvar</button>
-                    </form>
+                    <a class="btn-secondary"
+                       href="{% url 'shell:catalog_requests' %}?editar={{ d.product_id }}{% if recibo_da_nota %}&recibo={{ recibo_da_nota }}{% endif %}">Editar</a>
                   {% endif %}
                 </td>
               </tr>
@@ -72,6 +61,92 @@
   {% if ok %}
     <p class="t-body-sm review-resolved-text" role="status">{{ ok }}</p>
   {% endif %}
+
+  {% if edicao %}
+    <section class="card-stat stack tw:gap-xs" aria-labelledby="catalog-edit-title">
+      <h2 class="t-heading-sm" id="catalog-edit-title">
+        Ajustar produto da linha {{ edicao.line_no|default:"—" }}
+      </h2>
+      <p class="t-body-sm t-steel">
+        Veio do cupom como “{{ edicao.raw_name }}”. Aqui você corrige nome, marca, categoria,
+        eixos e medida de uma vez — o vínculo com a linha e o preço já lido continuam.
+      </p>
+
+      <form class="row stack tw:gap-xs" method="get" action="{% url 'shell:catalog_requests' %}">
+        <input type="hidden" name="editar" value="{{ edicao.product_id }}">
+        {% if recibo_da_nota %}<input type="hidden" name="recibo" value="{{ recibo_da_nota }}">{% endif %}
+        <label class="t-body-sm-bold" for="categoria-edicao">Categoria</label>
+        <select class="search-pill" id="categoria-edicao" name="categoria">
+          <option value="">escolha…</option>
+          {% for c in categorias %}
+            <option value="{{ c.name }}"{% if edicao.categoria and edicao.categoria.id == c.id %} selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn-secondary" type="submit">Carregar eixos da categoria</button>
+      </form>
+
+      <form class="stack tw:gap-xs" method="post"
+            action="{% url 'shell:catalog_product_edit' edicao.product_id %}">
+        {% csrf_token %}
+        <input type="hidden" name="categoria" value="{{ edicao.categoria.name|default:'' }}">
+        <input type="hidden" name="recibo" value="{{ recibo_da_nota }}">
+
+        <label class="t-body-sm-bold" for="nome-edicao">Nome canônico</label>
+        <input class="search-pill" id="nome-edicao" name="nome" type="text" maxlength="200"
+               value="{{ edicao.nome }}" required>
+
+        <label class="t-body-sm-bold" for="marca-edicao">Marca (vazio = sem marca informada)</label>
+        <input class="search-pill" id="marca-edicao" name="marca" type="text" maxlength="200"
+               value="{{ edicao.marca }}">
+
+        {% for eixo in edicao.eixos %}
+          {% if eixo.kind == 'BOOLEAN' %}
+            <label class="t-body-sm" for="e-{{ eixo.attribute }}">
+              <input id="e-{{ eixo.attribute }}" type="checkbox"
+                     name="eixo_booleano_{{ eixo.attribute }}" value="true"
+                     {% if eixo.value == 'true' %}checked{% endif %}>
+              {{ eixo.attribute }}
+            </label>
+          {% else %}
+            <label class="t-body-sm-bold" for="e-{{ eixo.attribute }}">{{ eixo.attribute }}</label>
+            <input class="search-pill" id="e-{{ eixo.attribute }}" type="text"
+                   name="eixo_{{ eixo.attribute }}" maxlength="120" value="{{ eixo.value }}">
+          {% endif %}
+        {% endfor %}
+
+        <label class="t-body-sm-bold" for="unidade-edicao">Unidade de venda no cupom</label>
+        <select class="search-pill" id="unidade-edicao" name="sale_unit">
+          {% for u in sale_units %}
+            <option value="{{ u }}"{% if edicao.medida.sale_unit == u %} selected{% endif %}>{{ u }}</option>
+          {% endfor %}
+        </select>
+
+        <label class="t-body-sm-bold" for="qtd-edicao">Quantidade de conteúdo</label>
+        <input class="search-pill" id="qtd-edicao" name="content_quantity" type="number"
+               step="0.001" min="0" value="{{ edicao.medida.content_quantity|default_if_none:'' }}">
+
+        <label class="t-body-sm-bold" for="un-conteudo-edicao">Unidade do conteúdo</label>
+        <select class="search-pill" id="un-conteudo-edicao" name="content_unit">
+          <option value="G"{% if edicao.medida.content_unit == 'G' %} selected{% endif %}>G — gramas</option>
+          <option value="ML"{% if edicao.medida.content_unit == 'ML' %} selected{% endif %}>ML — mililitros</option>
+          <option value="UN"{% if edicao.medida.content_unit == 'UN' %} selected{% endif %}>UN — embalagem contada</option>
+        </select>
+
+        <label class="t-body-sm-bold" for="multipack-edicao">Unidades na embalagem (só se &gt; 1)</label>
+        <input class="search-pill" id="multipack-edicao" name="multipack_quantity" type="number" min="2">
+
+        <div class="row tw:gap-xs">
+          <button class="btn-primary" type="submit">Salvar ajuste</button>
+          <a class="btn-secondary" href="{% url 'shell:catalog_requests' %}{% if recibo_da_nota %}?recibo={{ recibo_da_nota }}{% endif %}">Cancelar</a>
+        </div>
+        <p class="t-caption t-steel">
+          Medida só muda enquanto o produto não tiver preço consolidado. Se já tiver, a API
+          recusa e o caminho é recomputar o preço-base.
+        </p>
+      </form>
+    </section>
+  {% endif %}
+
   {% if erro %}
     <p class="t-body-sm review-warning-text" role="alert">{{ erro }}</p>
   {% endif %}

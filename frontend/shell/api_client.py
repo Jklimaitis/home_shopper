@@ -25,6 +25,7 @@ from . import session_context
 from .client_origin import normalized_ip
 
 __all__ = [
+    "edit_product",
     "list_decided_requests",
     "rename_product",
     "link_catalog_request",
@@ -667,6 +668,14 @@ def list_decided_requests(receipt_id: str) -> list:
     payload = _request("GET", "/catalog/requests/decided", params={"receipt_id": receipt_id})
     if not isinstance(payload, list):
         raise ApiUnavailable("GET /catalog/requests/decided nao devolveu lista")
+    return payload
+
+
+def edit_product(product_id: str, curation: dict) -> dict:
+    """`POST /products/{id}/edit` — reescreve a curadoria inteira do produto."""
+    payload = _request("POST", f"/products/{product_id}/edit", payload=curation)
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada do ajuste de produto")
     return payload
 
 

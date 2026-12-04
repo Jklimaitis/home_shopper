@@ -994,6 +994,35 @@ def list_decided_requests(receipt_id: str):
         conn.close()
 
 
+@app.post("/products/{product_id}/edit", response_model=RenameProductResult)
+def edit_product_curation(
+    product_id: str,
+    payload: CurationRequest,
+    actor_user_id: str = Depends(require_catalog_admin),
+):
+    """Reescreve nome, marca, categoria, eixos e medida de um produto curado.
+
+    Recusa (409) quando o produto já tem preço consolidado: mudar a medida
+    deixaria `line_items.base_price` mentindo — o caminho é recomputar.
+    """
+    from database import get_admin_connection
+    from services.catalog_curation import update_product_curation
+
+    conn = get_admin_connection()
+    try:
+        return update_product_curation(conn, product_id, payload.model_dump(),
+                                       actor_user_id=actor_user_id)
+    except ValueError as exc:
+        raise _curation_error(exc) from None
+    except psycopg2.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Estado do catalogo impede o ajuste ({exc.diag.constraint_name or 'constraint'})",
+        ) from None
+    finally:
+        conn.close()
+
+
 @app.post("/products/{product_id}/curation", response_model=RenameProductResult)
 def rename_product_route(
     product_id: str,

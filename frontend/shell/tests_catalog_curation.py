@@ -239,7 +239,54 @@ class CatalogCurationWriteTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Já criados nesta nota", content)
         self.assertIn("cob gar ao leite 500g", content)
-        self.assertIn(reverse("shell:catalog_product_rename", args=[PRODUCT_ID]), content)
+        self.assertIn(f"?editar={PRODUCT_ID}", content)
+
+    def test_edit_form_prefills_everything_from_the_catalogue(self):
+        decididos = [{"request_id": REQUEST_B, "status": "APPROVED", "review_note": "criado",
+                      "decided_at": "2026-12-04T01:42:24Z", "raw_name": "COB GAR AO LEITE 500G",
+                      "line_no": 6, "product_id": PRODUCT_ID,
+                      "product_name": "cob gar ao leite 500g", "brand": "Garoto",
+                      "base_unit": "G", "category": "Mercearia",
+                      "content_quantity": "500.000000", "content_unit": "G",
+                      "factor_base": "500.000000", "sale_unit": "UN",
+                      "eixos": "product_type=cobertura de chocolate, variant=ao leite"}]
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+            mock.patch.object(api_client, "list_decided_requests", return_value=decididos),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(reverse("shell:catalog_requests"),
+                                   {"editar": PRODUCT_ID, "categoria": "Mercearia",
+                                    "recibo": pedido()["receipt_id"]})
+        content = response.content.decode()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Ajustar produto da linha 6", content)
+        self.assertIn("cob gar ao leite 500g", content)
+        self.assertIn('value="Garoto"', content)
+        # eixos da categoria, com os valores que estao no catalogo
+        self.assertIn('name="eixo_product_type"', content)
+        self.assertIn('value="cobertura de chocolate"', content)
+        # medida
+        self.assertIn('value="500.000000"', content)
+
+    def test_edit_posts_the_full_curation_and_answers_303(self):
+        with mock.patch.object(api_client, "edit_product",
+                               return_value={"product_id": PRODUCT_ID}) as chamada:
+            response = self.client.post(
+                reverse("shell:catalog_product_edit", args=[PRODUCT_ID]),
+                {"nome": "cobertura de chocolate garoto ao leite 500g", "marca": "Garoto",
+                 "categoria": "Mercearia", "eixo_product_type": "cobertura de chocolate",
+                 "eixo_variant": "ao leite", "sale_unit": "UN", "content_kind": "FIXED",
+                 "content_quantity": "500", "content_unit": "G"},
+            )
+        self.assertEqual(response.status_code, 303)
+        enviado = chamada.call_args.args[1]
+        self.assertEqual(enviado["nome"], "cobertura de chocolate garoto ao leite 500g")
+        self.assertEqual(enviado["eixos"], {"product_type": "cobertura de chocolate",
+                                           "variant": "ao leite"})
+        self.assertEqual(enviado["apresentacao"]["content_quantity"], "500")
 
     def test_rename_posts_name_and_brand_and_answers_303(self):
         with mock.patch.object(api_client, "rename_product",

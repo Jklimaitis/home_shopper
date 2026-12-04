@@ -57,6 +57,41 @@ def _context(request, **extra) -> dict:
     return contexto
 
 
+def _edicao_de(decidido: dict, categorias: list[dict], categoria_pedida: str | None) -> dict:
+    """Monta o formulário de edição a partir do que está no catálogo.
+
+    A categoria pode vir trocada por `?categoria=`, e aí os eixos mostrados são
+    os da categoria escolhida — com os valores antigos quando o eixo ainda
+    existe nela.
+    """
+    eixos_atuais: dict[str, str] = {}
+    for par in (decidido.get("eixos") or "").split(","):
+        if "=" in par:
+            chave, valor = par.split("=", 1)
+            eixos_atuais[chave.strip()] = valor.strip()
+    categoria = _categoria_escolhida(categorias, categoria_pedida) or _categoria_escolhida(
+        categorias, decidido.get("category"))
+    return {
+        "product_id": decidido.get("product_id"),
+        "line_no": decidido.get("line_no"),
+        "raw_name": decidido.get("raw_name"),
+        "nome": decidido.get("product_name") or "",
+        "marca": decidido.get("brand") or "",
+        "categoria": categoria,
+        "eixos": [
+            {"attribute": eixo["attribute"], "kind": eixo.get("kind", "TEXT"),
+             "value": eixos_atuais.get(eixo["attribute"], "")}
+            for eixo in _eixos_da_categoria(categoria)
+        ],
+        "medida": {
+            "sale_unit": decidido.get("sale_unit") or "UN",
+            "content_quantity": decidido.get("content_quantity"),
+            "content_unit": decidido.get("content_unit") or "UN",
+            "multipack_quantity": None,
+        },
+    }
+
+
 def _mensagem(exc: Exception) -> str:
     """O motivo que a API deu, não o status.
 
@@ -163,9 +198,22 @@ def index(request):
         except api_client.ApiError:
             decididos = []
 
+    # Edição de um produto já criado: mesma tela, campos preenchidos e ação
+    # apontando para o produto (não para o pedido).
+    edicao = None
+    editar_id = _canonical_uuid(request.GET.get("editar"))
+    if editar_id:
+        for d in decididos:
+            if _canonical_uuid(d.get("product_id")) == editar_id:
+                edicao = _edicao_de(d, categorias, request.GET.get("categoria"))
+                break
+        if edicao is None:
+            return _render_estado(request, "pedido_sumiu", 404, pedidos=pedidos)
+
     return render(request, "pages/catalog_requests.html", _context(
         request,
         state="listing",
+        edicao=edicao,
         decididos=decididos,
         recibo_da_nota=recibo_da_nota,
         pedido_atual=pedido_id or "",
@@ -282,6 +330,31 @@ def link(request, request_id):
     aviso = "vinculado ao produto existente" if resultado.get("relinked") else (
         "vinculado, linha nao religada")
     return redirect_303(_dynamic_url(ok=aviso))
+
+
+@require_POST
+def edit(request, product_id):
+    """Grava a curadoria reescrita de um produto. Responde 303 (PRG)."""
+    canonical = _canonical_uuid(product_id)
+    if canonical is None:
+        return redirect_303(_dynamic_url(erro="produto invalido"))
+    try:
+        payload = _curation_payload(request)
+    except ValueError as exc:
+        return redirect_303(_dynamic_url(editar=canonical, erro=str(exc)))
+
+    try:
+        api_client.edit_product(canonical, payload)
+    except api_client.ApiUnauthorized:
+        return _render_estado(request, "unauthorized", 401)
+    except api_client.ApiForbidden:
+        return _render_estado(request, "forbidden", 403)
+    except (api_client.ApiConflict, api_client.ApiInvalidRequest) as exc:
+        return redirect_303(_dynamic_url(editar=canonical, erro=_mensagem(exc)))
+    except api_client.ApiError:
+        return _render_estado(request, "unavailable", 503)
+    return redirect_303(_dynamic_url(recibo=request.POST.get("recibo") or None,
+                                     ok=f"{payload['nome']} ajustado"))
 
 
 @require_POST
