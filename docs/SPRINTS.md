@@ -336,7 +336,8 @@ FE-003 é o último porque é a única tela sem rota de leitura.
 - **Gates de produto (fechados):** P01–P09 ratificados, P10(a) autorizado e P10(b) implementado.
   Nenhuma tela depende mais de decisão de produto; Sonic não redefine escopo.
 - **Gates técnicos por tela**, nomeados como condição de início (não herdados de FE-001):
-  - FE-004: G07 ✓ · G12/P10A/P10B ✓ · G06 parcial (só catálogo) · T11 fora de escopo
+  - FE-004: G07 ✓ · G12/P10A/P10B ✓ · G06 ✓ (descoberta com filtros e página; contrato de
+    2026-10-29, `docs/api/2026-10-29-product-catalog-contract.md`) · T11 fora de escopo
   - FE-005: G10 ✓ · P04 (média simples entre as outras lojas) entregue no payload ✓ · G06 não alcança
   - FE-006: G13 ✓ (leitura, decisão, consolidação) · T11 fora de escopo
   - FE-003: G11 ✗ · G02 ✗ · G03 ✗ · MOV ✗ · MKT ✗ · recorte de recentes (P03) ✗
@@ -387,8 +388,11 @@ FE-003 é o último porque é a única tela sem rota de leitura.
   explicitamente; não declarar T11 resolvido nem bloquear tela por ele.
 - **R6 — FE-003 sem contrato de leitura.** Cinco rotas + recorte de recentes. Risco de o plano ser lido
   como "4 telas prontas": 3 têm range, 1 tem célula vazia. Donos: Knuckles (rotas), Jonas (gate).
-- **R7 — G06 parcial.** `GET /products` não filtra; em FE-004 a descoberta é só por texto. Proibido
-  simular filtro em template sobre lista truncada.
+- **R7 — G06 fechado (era: parcial).** `GET /products` **filtra e pagina** desde o contrato de
+  2026-10-29 (`q`, `category_id`, `brand`, `brand_status`, `sort`, `limit`, `offset`; 24 testes em
+  `tests/test_api_products_catalog.py`). Registro histórico do risco: naquele momento a descoberta
+  era só por texto e era proibido simular filtro em template sobre lista truncada. Continua valendo
+  a proibição de simular filtro no template — hoje simplesmente não é preciso.
 - **R8 — produto aplicado (não reabrir):** sem economia média (P02); sem similares/Comprar/CSV (P05);
   ±10% inclusivo (P06); "melhor preço" só com >1 loja fresca e todos os empates destacados (P07);
   média simples entre as outras lojas, 30 dias, com nº de comparadores e data (P04); cobertura como
