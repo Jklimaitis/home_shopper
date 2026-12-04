@@ -203,7 +203,12 @@ def _validate_curation(conn, curation: dict, *, ignorar_produto: Optional[str] =
         "nome": nome,
         "marca": marca,
         "categoria_id": categoria_id,
-        "eixos": {k: v for k, v in eixos.items() if v not in (None, "")},
+        # Eixo é dado de agrupamento: "Bala" e "bala" separam família. Mesma
+        # regra do nome e da marca, minúscula, sem espaço dobrado.
+        "eixos": {
+            k: (v if isinstance(v, bool) else _minusculo(str(v)))
+            for k, v in eixos.items() if v not in (None, "")
+        },
         "base_unit": base_unit,
         "factor_base": factor,
         "presentation": {

@@ -323,6 +323,21 @@ class CatalogCurationIntegration(unittest.TestCase):
         self.assertEqual(eixos, [("lactose_free", "true"),
                                  ("product_type", "cobertura de chocolate")])
 
+    def test_axis_values_are_lowercase_on_write(self):
+        """`Bala` e `bala` não podem virar duas famílias."""
+        receipt = self._receipt()
+        line = self._no_match_line(receipt)
+        request = self._request(receipt, line)
+        resultado = apply_product_request(
+            self.conn, request,
+            _curation(eixos={"product_type": "Biscoito", "variant": "SALGADO"}),
+            actor_user_id=USER_ID)
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT attribute, value_text FROM product_attributes "
+                        " WHERE product_id = %s ORDER BY attribute", (resultado["product_id"],))
+            self.assertEqual(cur.fetchall(),
+                             [("product_type", "biscoito"), ("variant", "salgado")])
+
     def test_brand_is_stored_lowercase_even_when_typed_mixed(self):
         """`Cassini` e `cassini` viram a mesma string no banco."""
         with self.conn:
