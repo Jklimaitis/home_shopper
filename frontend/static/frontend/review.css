@@ -430,6 +430,10 @@
    conclui que não há nada — foi o que aconteceu em 2026-12-04. Com a fila, o
    estado vazio ou o erro já renderizados, o esqueleto sai de cena; enquanto só
    ele existe, continua no lugar do conteúdo. */
-.review-body:has(.review-queue__item, .empty-state, .review-error) .review-loading {
+/* A fila e o detalhe usam o mesmo container e o mesmo esqueleto: a regra vale
+   para as duas telas. No detalhe o conteúdo chega como .review-note/.review-lines;
+   na fila, como .review-queue__item; e o erro/vazio também contam como conteúdo. */
+.review-body:has(.review-queue__item, .review-note, .review-lines__item,
+                 .review-confirmation, .empty-state, .review-error) .review-loading {
   display: none;
 }
