@@ -951,6 +951,74 @@ def link_catalog_request(
         conn.close()
 
 
+class DecidedRequestRow(BaseModel):
+    request_id: str
+    status: str
+    review_note: str | None = None
+    decided_at: datetime | None = None
+    raw_name: str | None = None
+    line_no: int | None = None
+    product_id: str | None = None
+    product_name: str | None = None
+    brand: str | None = None
+    base_unit: str | None = None
+    category: str | None = None
+    content_quantity: Decimal | None = None
+    content_unit: str | None = None
+    factor_base: Decimal | None = None
+    sale_unit: str | None = None
+
+
+class RenameProductRequest(BaseModel):
+    nome: str = Field(..., min_length=1, max_length=200)
+    marca: str | None = None
+
+
+class RenameProductResult(BaseModel):
+    product_id: str
+    name: str
+    brand: str | None = None
+
+
+@app.get("/catalog/requests/decided", response_model=list[DecidedRequestRow],
+         dependencies=[Depends(require_catalog_admin)])
+def list_decided_requests(receipt_id: str):
+    """Pedidos já decididos de uma nota, com o produto que ficou no catálogo."""
+    from database import get_admin_connection
+    from services.catalog_curation import decided_requests
+
+    conn = get_admin_connection()
+    try:
+        return decided_requests(conn, receipt_id)
+    finally:
+        conn.close()
+
+
+@app.post("/products/{product_id}/curation", response_model=RenameProductResult)
+def rename_product_route(
+    product_id: str,
+    payload: RenameProductRequest,
+    actor_user_id: str = Depends(require_catalog_admin),
+):
+    """Corrige nome canônico e marca de um produto já criado pela curadoria."""
+    from database import get_admin_connection
+    from services.catalog_curation import rename_product
+
+    conn = get_admin_connection()
+    try:
+        return rename_product(conn, product_id, nome=payload.nome, marca=payload.marca,
+                              actor_user_id=actor_user_id)
+    except ValueError as exc:
+        raise _curation_error(exc) from None
+    except psycopg2.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Estado do catalogo impede o ajuste ({exc.diag.constraint_name or 'constraint'})",
+        ) from None
+    finally:
+        conn.close()
+
+
 class Store(BaseModel):
     # UUID, nao str: a coluna e UUID e o psycopg2 entrega `uuid.UUID`. Anotado
     # como `str` o pydantic v2 RECUSA o valor (nao ha coerção UUID->str) e a

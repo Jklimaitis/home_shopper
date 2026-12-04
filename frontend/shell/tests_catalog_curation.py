@@ -217,6 +217,43 @@ class CatalogCurationWriteTests(SimpleTestCase):
         self.assertEqual(response.status_code, 303)
         self.assertIn("produto+ja+existe", response["Location"])
 
+    def test_decided_items_of_the_note_are_listed_with_the_adjust_form(self):
+        decididos = [{"request_id": REQUEST_B, "status": "APPROVED",
+                      "review_note": "criado no catalogo como cob gar ao leite 500g",
+                      "decided_at": "2026-12-04T01:42:24Z", "raw_name": "COB GAR AO LEITE 500G",
+                      "line_no": 6, "product_id": PRODUCT_ID,
+                      "product_name": "cob gar ao leite 500g", "brand": "Garoto",
+                      "base_unit": "G", "category": "Mercearia",
+                      "content_quantity": "500.000000", "content_unit": "G",
+                      "factor_base": "500.000000", "sale_unit": "UN"}]
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+            mock.patch.object(api_client, "list_decided_requests", return_value=decididos),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(reverse("shell:catalog_requests"),
+                                   {"recibo": pedido()["receipt_id"]})
+        content = response.content.decode()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Já criados nesta nota", content)
+        self.assertIn("cob gar ao leite 500g", content)
+        self.assertIn(reverse("shell:catalog_product_rename", args=[PRODUCT_ID]), content)
+
+    def test_rename_posts_name_and_brand_and_answers_303(self):
+        with mock.patch.object(api_client, "rename_product",
+                               return_value={"product_id": PRODUCT_ID,
+                                             "name": "cobertura de chocolate garoto ao leite 500g"}) as chamada:
+            response = self.client.post(
+                reverse("shell:catalog_product_rename", args=[PRODUCT_ID]),
+                {"nome": "cobertura de chocolate garoto ao leite 500g", "marca": "Garoto"},
+            )
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("nome+ajustado", response["Location"])
+        chamada.assert_called_once_with(PRODUCT_ID, "cobertura de chocolate garoto ao leite 500g",
+                                        "Garoto")
+
     def test_search_inside_the_item_offers_link_to_an_existing_presentation(self):
         opcoes = {"query": "pipoca", "matched": 1, "returned": 1, "has_more": False,
                   "options": [{"product_id": PRODUCT_ID,

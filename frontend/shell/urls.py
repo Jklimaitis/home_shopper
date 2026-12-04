@@ -28,6 +28,8 @@ urlpatterns = [
          name="catalog_request_reject"),
     path("catalog/requests/<str:request_id>/link/", catalog_views.link,
          name="catalog_request_link"),
+    path("catalog/products/<str:product_id>/rename/", catalog_views.rename,
+         name="catalog_product_rename"),
     # Tela 4 — revisão (staging): fila por nota, revisão e confirmação no detalhe.
     path("review/", review_views.queue, name="review"),
     # Envio do PDF da nota — declarado antes de `review/<id>/` para não ser

@@ -18,6 +18,57 @@
     </p>
   {% endif %}
 
+  {% if decididos %}
+      <section class="card-stat stack tw:gap-xs" aria-labelledby="catalog-decided-title">
+        <h2 class="t-heading-sm" id="catalog-decided-title">Já criados nesta nota ({{ decididos|length }})</h2>
+        <p class="t-body-sm t-steel">
+          O que a curadoria aprovou até agora. Se o nome canônico saiu errado, ajuste aqui —
+          o produto mantém medida, categoria e o vínculo com a linha.
+        </p>
+        <table class="t-body-sm">
+          <thead>
+            <tr>
+              <th scope="col" class="t-caption-bold">Linha</th>
+              <th scope="col" class="t-caption-bold">Cupom</th>
+              <th scope="col" class="t-caption-bold">Nome no catálogo</th>
+              <th scope="col" class="t-caption-bold">Marca</th>
+              <th scope="col" class="t-caption-bold">Medida</th>
+              <th scope="col" class="t-caption-bold">Ajustar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in decididos %}
+              <tr>
+                <td>{{ d.line_no|default:"—" }}</td>
+                <td class="t-steel">{{ d.raw_name }}</td>
+                <td>{{ d.product_name|default:"— (sem produto)" }}</td>
+                <td>{{ d.brand|default:"—" }}</td>
+                <td>{% if d.content_quantity %}{{ d.content_quantity|floatformat:"-2" }} {{ d.content_unit }}{% else %}—{% endif %}</td>
+                <td>
+                  {% if d.product_id %}
+                    <form class="row tw:gap-xs" method="post"
+                          action="{% url 'shell:catalog_product_rename' d.product_id %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="pedido" value="{{ pedido_atual }}">
+                      <input type="hidden" name="recibo" value="{{ recibo_da_nota }}">
+                      <label class="t-caption" for="nome-{{ d.product_id }}">nome</label>
+                      <input class="search-pill" id="nome-{{ d.product_id }}" name="nome"
+                             type="text" value="{{ d.product_name }}" maxlength="200" required>
+                      <label class="t-caption" for="marca-{{ d.product_id }}">marca</label>
+                      <input class="search-pill" id="marca-{{ d.product_id }}" name="marca"
+                             type="text" value="{{ d.brand|default_if_none:'' }}" maxlength="200">
+                      <button class="btn-secondary" type="submit">Salvar</button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+  </section>
+    {% endif %}
+
+
   {% if ok %}
     <p class="t-body-sm review-resolved-text" role="status">{{ ok }}</p>
   {% endif %}

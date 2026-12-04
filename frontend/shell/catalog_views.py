@@ -153,9 +153,22 @@ def index(request):
         except api_client.ApiError:
             busca["error"] = "A busca do catálogo não pôde ser lida. Nada foi alterado."
 
+    # O que já foi aprovado nesta nota: nome canônico errado só aparece quando a
+    # lista está na frente, e corrigir depois tem de ser aqui mesmo.
+    decididos = []
+    recibo_da_nota = recibo or (selecionado or {}).get("receipt_id") or ""
+    if recibo_da_nota:
+        try:
+            decididos = api_client.list_decided_requests(recibo_da_nota)
+        except api_client.ApiError:
+            decididos = []
+
     return render(request, "pages/catalog_requests.html", _context(
         request,
         state="listing",
+        decididos=decididos,
+        recibo_da_nota=recibo_da_nota,
+        pedido_atual=pedido_id or "",
         busca=busca,
         pedidos=pedidos,
         categorias=categorias,
@@ -269,6 +282,32 @@ def link(request, request_id):
     aviso = "vinculado ao produto existente" if resultado.get("relinked") else (
         "vinculado, linha nao religada")
     return redirect_303(_dynamic_url(ok=aviso))
+
+
+@require_POST
+def rename(request, product_id):
+    """Corrige nome/marca de um produto já criado. Responde 303 (PRG)."""
+    canonical = _canonical_uuid(product_id)
+    nome = (request.POST.get("nome") or "").strip()
+    if canonical is None:
+        return redirect_303(_dynamic_url(erro="produto invalido"))
+    if not nome:
+        return redirect_303(_dynamic_url(erro="nome canonico obrigatorio"))
+    try:
+        api_client.rename_product(canonical, nome, (request.POST.get("marca") or "").strip() or None)
+    except api_client.ApiUnauthorized:
+        return _render_estado(request, "unauthorized", 401)
+    except api_client.ApiForbidden:
+        return _render_estado(request, "forbidden", 403)
+    except (api_client.ApiConflict, api_client.ApiInvalidRequest) as exc:
+        return redirect_303(_dynamic_url(pedido=request.POST.get("pedido") or None,
+                                         recibo=request.POST.get("recibo") or None,
+                                         erro=_mensagem(exc)))
+    except api_client.ApiError:
+        return _render_estado(request, "unavailable", 503)
+    return redirect_303(_dynamic_url(pedido=request.POST.get("pedido") or None,
+                                     recibo=request.POST.get("recibo") or None,
+                                     ok="nome ajustado"))
 
 
 @require_POST

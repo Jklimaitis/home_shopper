@@ -383,3 +383,84 @@ def link_existing_product(
         "relinked": religada,
         "note": nota,
     }
+
+
+def decided_requests(
+    conn: psycopg2.extensions.connection,
+    receipt_id: str,
+) -> list[dict]:
+    """Pedidos já decididos de uma nota, com o produto que ficou no catálogo.
+
+    A curadoria precisa rever o que aprovou: nome canônico errado só é
+    percebido depois, olhando a lista. A ponte pedido→produto é a linha de
+    origem (`payload.staging_line_id` → `staging_lines.product_id`), porque o
+    pedido em si não guarda o id do produto criado.
+    """
+    with tuple_cursor(conn) as cur:
+        cur.execute(
+            """
+            SELECT r.id::text, r.status, r.review_note, r.decided_at,
+                   r.payload->>'name' AS raw_name,
+                   sl.line_no,
+                   p.id::text, p.name, p.brand, p.base_unit::text,
+                   c.name,
+                   pr.content_quantity, pr.content_unit::text, pr.factor_base,
+                   pr.sale_unit_recognized::text
+              FROM catalog_write_requests r
+              LEFT JOIN staging_lines sl ON sl.id::text = r.payload->>'staging_line_id'
+              LEFT JOIN products p ON p.id = sl.product_id
+              LEFT JOIN categories c ON c.id = p.category_id
+              LEFT JOIN presentations pr ON pr.product_id = p.id
+             WHERE r.kind = 'PRODUCT'
+               AND r.status IN ('APPROVED', 'REJECTED')
+               AND r.payload->>'staging_receipt_id' = %s
+             ORDER BY sl.line_no NULLS LAST, r.decided_at
+            """,
+            (receipt_id,),
+        )
+        colunas = ("request_id", "status", "review_note", "decided_at", "raw_name", "line_no",
+                   "product_id", "product_name", "brand", "base_unit", "category",
+                   "content_quantity", "content_unit", "factor_base", "sale_unit")
+        return [dict(zip(colunas, row)) for row in cur.fetchall()]
+
+
+def rename_product(
+    conn: psycopg2.extensions.connection,
+    product_id: str,
+    *,
+    nome: str,
+    marca: Optional[str],
+    actor_user_id: str,
+) -> dict:
+    """Ajusta nome canônico e marca de um produto já criado.
+
+    Só isso: medida, categoria e vínculos ficam como estão. Nome e marca são o
+    que a curadoria erra na pressa (o cupom vem abreviado), e corrigir depois é
+    mais barato que recriar o produto e religar linha.
+    """
+    alvo = (nome or "").strip()
+    if not alvo:
+        raise ValueError("nome canonico obrigatorio")
+    marca_limpa = (marca or "").strip() or None
+    with conn:
+        with tuple_cursor(conn) as cur:
+            _earmark(cur, actor_user_id)
+            cur.execute("SELECT id::text FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            if cur.fetchone() is None:
+                raise ValueError("produto nao encontrado")
+            cur.execute(
+                "SELECT 1 FROM products WHERE name = %s AND brand IS NOT DISTINCT FROM %s "
+                "  AND id <> %s",
+                (alvo, marca_limpa, product_id),
+            )
+            if cur.fetchone() is not None:
+                raise ValueError(f"ja existe produto com esse nome e marca: {alvo}")
+            cur.execute(
+                "UPDATE products SET name = %s, brand = %s, brand_status = %s, "
+                "       brand_origem = %s WHERE id = %s",
+                (alvo, marca_limpa,
+                 "com_marca" if marca_limpa else None,
+                 "informado" if marca_limpa else None,
+                 product_id),
+            )
+    return {"product_id": product_id, "name": alvo, "brand": marca_limpa}
