@@ -13,8 +13,11 @@ divergirem, o código é que está rodando — mas a divergência é um defeito 
   portal observa que o texto foi alterado pela Resolução CD/ANPD nº 15, de 24/04/2024).
 
 **Estado:** `db/010` e os dois scripts de expurgo estão implementados e cobertos por asserções
-(N6 em `tests/smoke_test.sql`). **Não** existe agendamento: o expurgo roda quando alguém o
-roda. Ver "O que ainda não existe".
+(N6 em `tests/smoke_test.sql`). O agendamento existe desde 2026-11-29: `purge-lgpd.timer`
+(domingo 04:50 UTC / 01:50 BRT, `Persistent=true`) dispara `purge-lgpd.service`, que rodou com
+`ExecMainStatus=0` em 2026-12-01 e tem a próxima execução em 2026-12-06 (medido em 2026-12-04).
+O ciclo de vida da conta não existe e foi **declarado fora de escopo** — ver "O que ainda não
+existe".
 
 ---
 
@@ -145,11 +148,18 @@ disco. Enquanto não baterem, há resíduo, e resíduo é o que este trabalho ve
 
 Declarado para não ser confundido com implementado:
 
-1. **Agendamento.** Nada roda sozinho. O expurgo é um comando que alguém executa; enquanto
-   ninguém executar, a política está escrita e não cumprida.
-2. **Ciclo de vida da conta.** `users.email` "enquanto houver conta ativa" pressupõe um
-   caminho de encerramento de conta que ainda não existe. A exclusão de hoje é a do art. 18, VI
-   (a pedido do titular).
+1. **Agendamento.** ~~Nada roda sozinho.~~ **Resolvido em 2026-11-29:** `purge-lgpd.timer`
+   roda aos domingos (04:50 UTC, `Persistent=true`), com `purge-lgpd.service` provado em
+   2026-12-01 (`ExecMainStatus=0`). O que continua valendo: um prazo longo com janela semanal
+   atrasa no máximo 7 dias; e `Persistent=true` é o que faz o job rodar no próximo boot quando
+   a máquina estava desligada.
+2. **Ciclo de vida da conta — fora de escopo declarado (decisão de Jonas, 2026-12-04, D2 = A).**
+   `users.email` "enquanto houver conta ativa" pressupõe um caminho de encerramento de conta
+   que não existe: a exclusão de hoje é a do art. 18, VI (a pedido do titular) e o
+   encerramento por iniciativa do titular exige exportação antes da remoção. A ordem
+   escolhida é: primeiro a portabilidade/exportação, depois o ciclo de vida da conta. Até lá,
+   esta é uma lacuna **conhecida e aceita**, não uma promessa; reavaliar quando a exportação
+   estiver entregue.
 3. **Verificação dos prazos com o volume real.** 90 dias para o payload foi escolhido sem
    medição do volume de `audit_log`; a revisão anual registrada é o lugar de corrigir isso.
 4. **Encarregado.** A dispensa do art. 11 da Resolução não dispensa o canal (§1º). O canal
