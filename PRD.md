@@ -1410,9 +1410,11 @@ são.
 - 🟡 Extração de marca e tipo de embalagem — **marca não é extraída da descrição**: vive no catálogo
   (`db/039` + `scripts/carregar_brand.py`) e é declarada na curadoria; tipo é **eixo de categoria**
 - 🟡 Busca de candidatos por `match_key` exato → substituída por **GTIN/código de loja validado no
-  GS1** e por **descrição aprendida** (`presentation_sources`, escopo por loja)
-- ⛔ Busca por similaridade (`pg_trgm`) — a extensão está instalada desde `db/001`, **não é usada**:
-  o produto não casa por "parecido", casa por identidade declarada ou aprendida
+  GS1** e por **descrição aprendida** (`presentation_sources`: 476 frases, escopo por loja/produto)
+- 🟡 Busca por similaridade (`pg_trgm`) — **usada na busca do catálogo** (o índice GIN
+  `idx_products_name_trgm` serve o `ILIKE` de `/products/search` e `/catalog/options`), **não**
+  no matcher: ele não propõe candidato por semelhança, porque casar por "parecido" é a
+  inferência que o produto recusa
 - ✅ Verificação de atributos por categoria — `category_attributes`, eixos no formulário de curadoria
 - ✅ Decisão: automático (candidato único) vs pendente (ambiguidade / não encontrado) — candidatos
   conflitantes ficam **não selecionados** (`test_conflicting_global_and_store_candidates_remain_unselected`)
@@ -1716,7 +1718,7 @@ divergirem, valem o código, os contratos de `docs/api/` e esta parte.
 |---|---|---|
 | linhas consolidadas sem intervenção manual | crescer | 697 consolidadas, 176 em staging |
 | tempo entre subir a nota e fechar a revisão | < 15 min | não medido |
-| vínculo automático aceito | > 50% | não medido formalmente |
+| vínculo automático aceito | > 50% | **17% proposto · 10% aceito** (30 propostas em 176 linhas; 18 confirmadas). Medido em 2026-12-04: 60% manual, 23% sem proposta |
 | erro de preço por unidade em `line_items` | 0 | corrigido em lote (`recomputar_base_price.py`) |
 | alerta falso | 0 tolerado | sem dado recente para medir |
 | exportação/portabilidade disponível | sim | **não** (spec pronta) |
@@ -1730,6 +1732,11 @@ cadastro por convite e verificação de e-mail (`db/031`/`db/032`, 2026-11-29); 
 agendado; marcar alerta como lido (2026-12-04).
 
 **Saiu por decisão:** a superfície morta de produto (D1, 2026-12-04).
+
+**Superfície sem leitor (candidata a remoção):** a tabela `synonyms` — 0 linhas e **nenhum
+código a lê** (medido em 2026-12-04). A ADR-0001 a nomeia como casa dos fatos aprendidos, mas a
+implementação escolheu `presentation_sources` (476 frases, escopo por loja/produto). É o mesmo
+caso do D1: superfície que não tem quem use, e que só pode confundir quem ler o modelo.
 
 **Continua sem implementação:** exportação/portabilidade, ciclo de vida da conta e entrega de
 alerta por e-mail. A **ingestão assíncrona saiu da lista em 2026-12-04**: ficou decidida como
