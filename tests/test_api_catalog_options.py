@@ -371,7 +371,8 @@ class CatalogOptionsIntegrationTests(unittest.TestCase):
         with patch.object(self.app, "get_connection", lambda user_id=None: _Conn(), create=True):
             status, _ = request(self.app, "/catalog/options", query_string=b"q=500G")
         self.assertEqual(status, 200)
-        self.assertEqual(capturado["params"]["q_pattern"], "%500 g%")
+        self.assertEqual(capturado["params"]["q_patterns"], ["%500 g%"],
+                         "sem sinônimo carregado, o padrão é um só")
         self.assertIn("coalesce(p.brand, '') ILIKE", capturado["sql"],
                       "a busca tem de casar também pela marca")
 

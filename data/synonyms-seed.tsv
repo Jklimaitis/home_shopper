@@ -1,0 +1,20 @@
+# Sinônimos de abreviação do cupom (camada 1 do matching).
+#
+# Regra: só entra par cuja abreviação é TRUNCAMENTO não ambíguo da palavra no
+# vocabulário de supermercado. Derivar automaticamente por prefixo é perigoso e
+# já produziu candidatos errados na medição de 2026-12-04: `mel`→`melken`,
+# `cha`→`chazera`, `sab`→`saboroso`. Sinônimo errado faz a busca de `mel`
+# deixar de achar mel.
+#
+# Formato: abreviação<TAB>palavra[<TAB>escopo]  (escopo vazio = global)
+maion	maionese
+hellm	hellmanns
+req	requeijao
+mant	manteiga
+bisc	biscoito
+choc	chocolate
+choco	chocolate
+cebol	cebola
+abob	abobora
+ceno	cenoura
+dent	dentadura

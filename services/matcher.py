@@ -15,12 +15,11 @@ class MatchResult:
     note: Optional[dict] = None      # auditoria do motivo; a persistência serializa
 
 
-def normalize_text(text: str) -> str: # remover acentos, tudo minuscilo e espaços excedentes
-    if not text:
-        return ""
-    nfkd = unicodedata.normalize("NFKD", text)
-    cleaned = "".join([c for c in nfkd if not unicodedata.combining(c)])
-    return " ".join(cleaned.lower().split())
+def normalize_text(text: str) -> str:  # reexportado de `services.text_norm`
+    """Mantido aqui porque testes e `consolidation` importam deste módulo."""
+    from services.text_norm import normalize_text as _normalize
+
+    return _normalize(text)
 
 
 def barcode_note(source_field: str) -> dict:
@@ -75,16 +74,23 @@ def match_staging_line(
         # por conta própria: escolher um gravaria o preço no produto errado.
         normalized_desc = normalize_text(raw_description)
         if normalized_desc:
+            # Camada 1: o cupom abrevia (`maion hellmanns`). A frase aprendida
+            # pode estar gravada na forma abreviada ou expandida, então as duas
+            # (e as contrações) entram na mesma consulta — nenhuma delas é
+            # escolhida em Python depois de ler: o recorte é do SQL.
+            from services.synonyms import load as load_synonyms, variants
+
+            formas_busca = variants(normalized_desc, load_synonyms(conn))
             cur.execute("""
                 SELECT DISTINCT ps.presentation_id, pr.product_id
                 FROM presentation_sources ps
                 JOIN presentations pr ON pr.id = ps.presentation_id
-                WHERE ps.description_search = %s
+                WHERE ps.description_search = ANY(%s)
                   AND (ps.store_id = %s OR ps.store_id IS NULL)
                   AND upper(btrim(ps.sale_unit)) = upper(btrim(%s))
                 ORDER BY 1
                 LIMIT 2
-            """, (normalized_desc, store_id, sale_unit))
+            """, (formas_busca, store_id, sale_unit))
             rows = cur.fetchall()
             if len(rows) > 1:
                 return MatchResult(

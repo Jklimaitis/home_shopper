@@ -91,6 +91,20 @@ def parse_cursor(cursor: str) -> tuple[date,str]:
     except ValueError:
         raise HTTPException(status_code=422, detail="Cursor Inválido")
 
+def _q_like_patterns(conn, termo: str | None) -> list[str] | None:
+    """Padrões de busca com a expansão de abreviação (camada 1 do matching).
+
+    `maionese` também procura `maion`; `maion hellmanns` também procura a forma
+    expandida. A expansão é dado (`synonyms`), não regra escondida: sem linha
+    na tabela, o resultado é o padrão único de antes.
+    """
+    if termo is None:
+        return None
+    from services.synonyms import like_patterns, load as load_synonyms
+
+    return like_patterns(termo, load_synonyms(conn), _escape_like)
+
+
 def _escape_like(text: str) -> str:
     """Escapa os curingas do ILIKE para que o texto digitado case literalmente.
 
@@ -211,7 +225,7 @@ CATALOG_SQL = """
            count(*) OVER () AS total_matched
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
-     WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
        AND (%(brand)s::text IS NULL OR lower(p.brand) = lower(%(brand)s::text))
        AND (%(brand_status)s::text IS NULL OR p.brand_status = %(brand_status)s::text)
@@ -226,7 +240,7 @@ CATALOG_SQL = """
 CATALOG_MATCHED_SQL = """
     SELECT count(*)::int AS matched
       FROM products p
-     WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
        AND (%(brand)s::text IS NULL OR lower(p.brand) = lower(%(brand)s::text))
        AND (%(brand_status)s::text IS NULL OR p.brand_status = %(brand_status)s::text)
@@ -272,7 +286,7 @@ def _catalog_params(q: str | None, category_id: UUID | None, brand: str | None,
     brand_value = brand.strip() if brand is not None else None
     return {
         "q": q,
-        "q_pattern": f"%{_escape_like(q)}%" if q is not None else None,
+        "q_patterns": None,
         "category_id": str(category_id) if category_id is not None else None,
         "brand": brand_value or None,
         "brand_status": brand_status,
@@ -314,6 +328,7 @@ def list_products(
     params = _catalog_params(q, category_id, brand, brand_status, limit, offset)
 
     conn = get_connection()
+    params["q_patterns"] = _q_like_patterns(conn, q)
     cur = conn.cursor()
     try:
         cur.execute(CATALOG_SQL.format(order_by=CATALOG_SORT[sort]), params)
@@ -392,14 +407,14 @@ def list_products_v1():
 
 @app.get("/products/search", response_model=list[Product])
 def search_products(q: str):
-    # Escapa os curingas do ILIKE para que o texto digitado seja buscado literalmente
-    escaped = _escape_like(q)
     conn = get_connection()
+    padroes = _q_like_patterns(conn, q)
     cur = conn.cursor()
     try:
         cur.execute(
-            "SELECT id, name, brand, base_unit FROM products WHERE name ILIKE %s ORDER BY name",
-            (f"%{escaped}%",),
+            "SELECT id, name, brand, base_unit FROM products "
+            "WHERE name ILIKE ANY(%s) ORDER BY name",
+            (padroes,),
         )
         return cur.fetchall()
     finally:
@@ -444,7 +459,7 @@ SELECT p.id AS product_id, p.name AS product_name, p.brand, p.base_unit,
 FROM products p
 JOIN presentations pr ON pr.product_id = p.id
 WHERE p.merged_into IS NULL
-  AND (p.name ILIKE %(q_pattern)s OR coalesce(p.brand, '') ILIKE %(q_pattern)s)
+  AND (p.name ILIKE ANY(%(q_patterns)s::text[]) OR coalesce(p.brand, '') ILIKE ANY(%(q_patterns)s::text[]))
 ORDER BY p.name, pr.created_at
 LIMIT %(limit)s OFFSET %(offset)s
 """
@@ -456,7 +471,7 @@ SELECT count(*)::int AS matched
 FROM products p
 JOIN presentations pr ON pr.product_id = p.id
 WHERE p.merged_into IS NULL
-  AND (p.name ILIKE %(q_pattern)s OR coalesce(p.brand, '') ILIKE %(q_pattern)s)
+  AND (p.name ILIKE ANY(%(q_patterns)s::text[]) OR coalesce(p.brand, '') ILIKE ANY(%(q_patterns)s::text[]))
 """
 
 
@@ -507,12 +522,12 @@ def catalog_options(
     # unidade): quem digita "500G" ou "Garoto" acha "500 g" e "garoto".
     from services.catalog_curation import normalize_name
     termo = normalize_name(q)
+    conn = get_connection()
     params = {
-        "q_pattern": f"%{_escape_like(termo)}%",
+        "q_patterns": _q_like_patterns(conn, termo),
         "limit": limit,
         "offset": offset,
     }
-    conn = get_connection()
     cur = conn.cursor()
     try:
         cur.execute(CATALOG_OPTIONS_SQL, params)
@@ -2804,7 +2819,7 @@ STORE_DETAIL_SQL = """
           FROM latest l
           JOIN products p ON p.id = l.product_id
           LEFT JOIN categories c ON c.id = p.category_id
-         WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+         WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
            AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
          ORDER BY p.name, l.product_id
          LIMIT %(limit)s OFFSET %(offset)s
@@ -2870,7 +2885,7 @@ STORE_DETAIL_MATCHED_SQL = """
     SELECT count(*)::int AS matched
       FROM latest l
       JOIN products p ON p.id = l.product_id
-     WHERE (%(q)s::text IS NULL OR p.name ILIKE %(q_pattern)s::text)
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
 """
 
@@ -2936,7 +2951,7 @@ def get_store_detail(
         "user_id": user_id,
         "store_id": store_id,
         "q": q,
-        "q_pattern": f"%{_escape_like(q)}%" if q is not None else None,
+        "q_patterns": None,
         "category_id": str(category_id) if category_id is not None else None,
         "limit": limit,
         "offset": offset,
@@ -2944,6 +2959,7 @@ def get_store_detail(
     }
 
     conn = get_connection(user_id)
+    params["q_patterns"] = _q_like_patterns(conn, q)
     try:
         cur = conn.cursor()
         try:
