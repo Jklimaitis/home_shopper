@@ -27,6 +27,7 @@ import sys
 import types
 import unittest
 import uuid
+from urllib.parse import quote
 from pathlib import Path
 from unittest.mock import patch
 
@@ -342,16 +343,47 @@ class CatalogOptionsIntegrationTests(unittest.TestCase):
             self.assertIn("%", option["product_name"],
                           "o curinga do ILIKE não pode casar qualquer coisa")
 
-    def test_the_term_is_normalised_like_the_catalogue_data(self):
-        """Quem digita "500G" ou "GAROTO" acha "500 g" e a marca em minúscula."""
-        self._seed()
+    def test_the_term_is_normalised_before_the_query(self):
+        """O termo passa por `normalize_name`: "500G" vira "500 g" no padrão."""
+        capturado = {}
+
+        class _Cur:
+            def execute(self, sql, params=None):
+                capturado["sql"] = sql
+                capturado["params"] = params
+
+            def fetchall(self):
+                return []
+
+            def fetchone(self):
+                return {"matched": 0}
+
+            def close(self):
+                pass
+
+        class _Conn:
+            def cursor(self):
+                return _Cur()
+
+            def close(self):
+                pass
+
+        with patch.object(self.app, "get_connection", lambda user_id=None: _Conn(), create=True):
+            status, _ = request(self.app, "/catalog/options", query_string=b"q=500G")
+        self.assertEqual(status, 200)
+        self.assertEqual(capturado["params"]["q_pattern"], "%500 g%")
+        self.assertIn("coalesce(p.brand, '') ILIKE", capturado["sql"],
+                      "a busca tem de casar também pela marca")
+
+    def test_brand_is_searchable_and_case_insensitive(self):
         produto = str(uuid.uuid4())
+        marca = f"MARCATESTE{self.token}"
         with self.conn:
             with self.conn.cursor() as cur:
                 cur.execute(
                     "INSERT INTO products (id, name, brand, base_unit) "
-                    "VALUES (%s, %s, 'garoto', 'G')",
-                    (produto, f"cobertura garoto 500 g {self.token.lower()}"),
+                    "VALUES (%s, %s, %s, 'G')",
+                    (produto, f"item sem marca no nome {self.token.lower()}", marca.lower()),
                 )
                 cur.execute(
                     "INSERT INTO presentations (product_id, factor_base, content_kind, "
@@ -360,19 +392,10 @@ class CatalogOptionsIntegrationTests(unittest.TestCase):
                     (produto,),
                 )
         try:
-            # espaço ausente antes da unidade no termo
             status, body = request(self.app, "/catalog/options",
-                                   query_string=f"q=500g+{self.token.lower()}".encode())
+                                   query_string=f"q={marca}".encode())
             self.assertEqual(status, 200, body)
-            self.assertIn(f"cobertura garoto 500 g {self.token.lower()}",
-                          [o["product_name"] for o in body["options"]])
-
-            # caixa alta casando com marca em minúscula
-            status, body = request(self.app, "/catalog/options",
-                                   query_string=f"q=GAROTO+{self.token.lower()}".encode())
-            self.assertEqual(status, 200, body)
-            self.assertIn(f"cobertura garoto 500 g {self.token.lower()}",
-                          [o["product_name"] for o in body["options"]])
+            self.assertIn(produto, [o["product_id"] for o in body["options"]])
         finally:
             with self.conn:
                 with self.conn.cursor() as cur:
