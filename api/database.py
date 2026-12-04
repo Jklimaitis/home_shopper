@@ -1,7 +1,10 @@
 import os
 from pathlib import Path
 from typing import Any
+import threading
+
 import psycopg2
+import psycopg2.pool
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 
@@ -55,15 +58,19 @@ def _connect_args(user: str, password: str) -> dict[str, Any]:
 
 
 def get_connection(user_id: str | None = None):
-    """Conecta ao PostgreSQL como o papel da aplicação (hs_app por padrão).
+    """Conexão do papel da aplicação (`hs_app` por padrão), vinda de um pool.
 
     Se `user_id` for fornecido (UUID do titular autenticado via JWT), faz
     set_config('app.user_id', ...) para que as policies de RLS protejam
     as consultas. Sem user_id, a conexão não tem contexto de titular e
     as tabelas com RLS devolvem zero linhas.
+
+    O pool existe porque a abertura de conexão custava ~14 ms por requisição
+    (medido em M-03, 2026-12-04) contra 3,34 ms de SQL somado. Quem chama
+    continua fechando a conexão com `.close()` — o proxy devolve ao pool.
     """
     user, password = _resolve_credentials()
-    conn = psycopg2.connect(**_connect_args(user, password))
+    conn = _acquire("app", user, password)
     if user_id is not None:
         with conn.cursor() as cur:
             cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
@@ -71,7 +78,7 @@ def get_connection(user_id: str | None = None):
 
 
 def get_admin_connection():
-    """Conecta com o papel ADMINISTRATIVO (`DB_USER`), sem RLS de titular.
+    """Conexão do papel ADMINISTRATIVO (`DB_USER`), sem RLS de titular.
 
     Existe por uma razão específica: a fusão de produtos precisa re-apontar
     `line_items`, `price_refs`, `price_alerts` e `staging_lines` de VÁRIOS
@@ -88,4 +95,100 @@ def get_admin_connection():
     if not user:
         raise RuntimeError("get_admin_connection exige DB_USER configurado")
     password = os.environ["DB_PASSWORD"]
-    return psycopg2.connect(**_connect_args(user, password))
+    return _acquire("admin", user, password)
+
+
+# ─── Pool ────────────────────────────────────────────────────────────────────
+#
+# Um pool por PAPEL, criado na primeira conexão e reaproveitado pelo processo.
+# `DB_POOL_MIN`/`DB_POOL_MAX` ajustam o tamanho; o padrão (1..12) cobre o
+# threadpool do uvicorn sem encostar no `max_connections` do PostgreSQL quando
+# outros clientes (scripts, backup) também estão conectados.
+
+_POOLS: dict[tuple, Any] = {}
+_POOL_LOCK = threading.Lock()
+
+
+def _pool_limits() -> tuple[int, int]:
+    minimo = max(1, int(os.environ.get("DB_POOL_MIN", "1")))
+    maximo = max(minimo, int(os.environ.get("DB_POOL_MAX", "12")))
+    return minimo, maximo
+
+
+class PooledConnection:
+    """Conexão entregue ao chamador: `close()` devolve ao pool.
+
+    Tudo o mais (`cursor`, `commit`, `rollback`, atributos) vai para a conexão
+    real. O `rollback` no retorno é o que apaga o `app.user_id` local e descarta
+    transação pela metade antes de outro request usar a mesma conexão.
+    """
+
+    __slots__ = ("_pool", "_conn", "_returned")
+
+    def __init__(self, pool, conn):
+        self._pool = pool
+        self._conn = conn
+        self._returned = False
+
+    def __getattr__(self, item):
+        return getattr(self._conn, item)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def close(self):
+        if self._returned:
+            return
+        self._returned = True
+        if self._pool is None:
+            self._conn.close()
+            return
+        try:
+            self._conn.rollback()
+        except psycopg2.Error:
+            # Conexão quebrada: o pool a descarta sozinho ao devolver.
+            pass
+        try:
+            self._pool.putconn(self._conn)
+        except psycopg2.pool.PoolError:
+            self._conn.close()
+
+
+def _pool_key(role: str, args: dict[str, Any]) -> tuple:
+    """Identidade do pool: papel + destino. DSN diferente nunca reusa o pool.
+
+    Sem isto, trocar o banco (é o que o gate faz a cada classe de teste) deixaria
+    a API falando com um banco que não existe mais — e em produção, uma rotação
+    de DSN manteria conexões abertas para o servidor antigo.
+    """
+    return (role, args.get("host"), args.get("port"), args.get("dbname"),
+            args.get("user"), args.get("sslmode"), args.get("sslrootcert"))
+
+
+def _acquire(role: str, user: str, password: str) -> PooledConnection:
+    """Pega uma conexão do pool do papel; se o pool esgotar, abre uma avulsa."""
+    args = _connect_args(user, password)
+    chave = _pool_key(role, args)
+    with _POOL_LOCK:
+        pool = _POOLS.get(chave)
+        if pool is None:
+            minimo, maximo = _pool_limits()
+            pool = psycopg2.pool.ThreadedConnectionPool(minimo, maximo, **args)
+            _POOLS[chave] = pool
+    try:
+        return PooledConnection(pool, pool.getconn())
+    except psycopg2.pool.PoolError:
+        # Pool cheio (rajada maior que o threadpool): atende como antes, sem
+        # derrubar a requisição, e a conexão avulsa fecha de verdade no `close`.
+        return PooledConnection(None, psycopg2.connect(**args))
+
+
+def close_pool() -> None:
+    """Fecha todos os pools. Usado no desligamento e nos testes."""
+    with _POOL_LOCK:
+        for pool in _POOLS.values():
+            pool.closeall()
+        _POOLS.clear()
