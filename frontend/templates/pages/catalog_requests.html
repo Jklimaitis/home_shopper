@@ -157,10 +157,15 @@
 
           <label class="t-body-sm-bold" for="content_unit">Unidade do conteúdo</label>
           <select class="search-pill" id="content_unit" name="content_unit">
-            <option value="UN" selected>UN</option>
-            <option value="G">G</option>
-            <option value="ML">ML</option>
+            <option value="G" selected>G — gramas (pacote de 500 g)</option>
+            <option value="ML">ML — mililitros (garrafa de 500 ml)</option>
+            <option value="UN">UN — só para embalagem contada (pacote de 24 unidades)</option>
           </select>
+          <p class="t-caption t-steel">
+            O padrão é <span class="t-body-sm-bold">G</span> porque quase todo item de mercado é
+            vendido por peso. Digitar 500 com UN faz o sistema entender “500 unidades” — foi o que
+            aconteceu com a cobertura e com a pipoca em 2026-12-04.
+          </p>
 
           <label class="t-body-sm-bold" for="multipack_quantity">Unidades na embalagem (só se &gt; 1)</label>
           <input class="search-pill" id="multipack_quantity" name="multipack_quantity"
