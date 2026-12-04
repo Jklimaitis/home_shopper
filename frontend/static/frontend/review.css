@@ -423,3 +423,13 @@
 .review-no-suggestion {
   margin: 0;
 }
+
+/* O esqueleto de carregamento divide o container com o conteúdo que chega
+   depois (resposta em streaming, sem JS). Sem esta regra ele fica para sempre
+   acima da fila, e quem abre a página vê só "Lendo a fila..." na dobra e
+   conclui que não há nada — foi o que aconteceu em 2026-12-04. Com a fila, o
+   estado vazio ou o erro já renderizados, o esqueleto sai de cena; enquanto só
+   ele existe, continua no lugar do conteúdo. */
+.review-body:has(.review-queue__item, .empty-state, .review-error) .review-loading {
+  display: none;
+}
