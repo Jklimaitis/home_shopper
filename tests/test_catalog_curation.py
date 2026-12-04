@@ -284,6 +284,45 @@ class CatalogCurationIntegration(unittest.TestCase):
                         (resultado["product_id"],))
             self.assertIsNotNone(cur.fetchone())
 
+    def test_update_rewrites_name_brand_axes_and_measure(self):
+        """Editar é reescrever os cinco campos — não só o nome."""
+        from services.catalog_curation import update_product_curation
+
+        receipt = self._receipt()
+        line = self._no_match_line(receipt)
+        request = self._request(receipt, line)
+        criado = apply_product_request(self.conn, request, _curation(), actor_user_id=USER_ID)
+
+        atualizado = update_product_curation(
+            self.conn, criado["product_id"],
+            _curation(nome="cobertura de chocolate garoto ao leite 500 g", marca="GAROTO",
+                      eixos={"product_type": "cobertura de chocolate", "lactose_free": "true"},
+                      apresentacao={"sale_unit": "UN", "content_kind": "FIXED",
+                                    "content_quantity": "500", "content_unit": "G",
+                                    "multipack_quantity": None}),
+            actor_user_id=USER_ID,
+        )
+        self.assertEqual(atualizado["name"], "cobertura de chocolate garoto ao leite 500 g")
+        self.assertEqual(atualizado["brand"], "garoto")
+
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT name, brand, brand_status, base_unit FROM products WHERE id = %s",
+                        (criado["product_id"],))
+            nome, marca, status, base = cur.fetchone()
+            cur.execute("SELECT factor_base, content_quantity, content_unit::text "
+                        "  FROM presentations WHERE product_id = %s", (criado["product_id"],))
+            fator, qtd, unidade = cur.fetchone()
+            cur.execute("SELECT attribute, coalesce(value_text, value_boolean::text) "
+                        "  FROM product_attributes WHERE product_id = %s ORDER BY attribute",
+                        (criado["product_id"],))
+            eixos = cur.fetchall()
+        self.assertEqual((nome, marca, status, base),
+                         ("cobertura de chocolate garoto ao leite 500 g", "garoto", "com_marca", "G"))
+        self.assertEqual((float(fator), float(qtd), unidade), (500.0, 500.0, "G"))
+        # os eixos antigos foram substituídos, não somados
+        self.assertEqual(eixos, [("lactose_free", "true"),
+                                 ("product_type", "cobertura de chocolate")])
+
     def test_brand_is_stored_lowercase_even_when_typed_mixed(self):
         """`Cassini` e `cassini` viram a mesma string no banco."""
         with self.conn:
