@@ -140,9 +140,23 @@ def index(request):
         for eixo in _eixos_da_categoria(categoria)
     ]
 
+    # Busca no catálogo dentro do item aberto: é o caminho das duplicatas — a
+    # segunda linha do mesmo produto não cria produto novo, vincula ao existente.
+    termo = (request.GET.get("q") or "").strip()[:80]
+    busca = {"term": termo, "results": [], "error": "", "ran": False}
+    if selecionado and termo:
+        try:
+            opcoes = api_client.search_catalog_options(termo)
+            busca.update(results=opcoes.get("options") or [], ran=True)
+        except api_client.ApiInvalidRequest as exc:
+            busca["error"] = str(exc)
+        except api_client.ApiError:
+            busca["error"] = "A busca do catálogo não pôde ser lida. Nada foi alterado."
+
     return render(request, "pages/catalog_requests.html", _context(
         request,
         state="listing",
+        busca=busca,
         pedidos=pedidos,
         categorias=categorias,
         selecionado=selecionado,
@@ -228,6 +242,33 @@ def apply(request, request_id):
         "produto criado, linha nao religada"
     )
     return redirect_303(_dynamic_url(ok=f"{payload['nome']} — {aviso}"))
+
+
+@require_POST
+def link(request, request_id):
+    """Vincula o pedido a um produto que já existe. Responde 303 (PRG)."""
+    canonical = _canonical_uuid(request_id)
+    produto = _canonical_uuid(request.POST.get("product_id"))
+    apresentacao = _canonical_uuid(request.POST.get("presentation_id"))
+    if canonical is None:
+        return _render_estado(request, "pedido_sumiu", 404, pedidos=[])
+    if produto is None or apresentacao is None:
+        return redirect_303(_dynamic_url(pedido=canonical, erro="escolha uma apresentacao do catalogo"))
+
+    try:
+        resultado = api_client.link_catalog_request(canonical, produto, apresentacao)
+    except api_client.ApiUnauthorized:
+        return _render_estado(request, "unauthorized", 401)
+    except api_client.ApiForbidden:
+        return _render_estado(request, "forbidden", 403)
+    except (api_client.ApiConflict, api_client.ApiInvalidRequest) as exc:
+        return redirect_303(_dynamic_url(pedido=canonical, erro=_mensagem(exc)))
+    except api_client.ApiError:
+        return _render_estado(request, "unavailable", 503)
+
+    aviso = "vinculado ao produto existente" if resultado.get("relinked") else (
+        "vinculado, linha nao religada")
+    return redirect_303(_dynamic_url(ok=aviso))
 
 
 @require_POST

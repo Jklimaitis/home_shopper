@@ -25,6 +25,7 @@ from . import session_context
 from .client_origin import normalized_ip
 
 __all__ = [
+    "link_catalog_request",
     "reject_catalog_request",
     "list_catalog_requests",
     "list_catalog_categories",
@@ -656,6 +657,21 @@ def apply_catalog_request(request_id: str, curation: dict) -> dict:
     payload = _request("POST", f"/catalog/requests/{request_id}/apply", payload=curation)
     if not isinstance(payload, dict):
         raise ApiUnavailable("resposta inesperada da curadoria")
+    return payload
+
+
+def link_catalog_request(request_id: str, product_id: str, presentation_id: str) -> dict:
+    """`POST /catalog/requests/{id}/link` — o produto já existia.
+
+    Fecha o pedido e religa a linha de origem no par informado. É o caminho das
+    duplicatas: a mesma cobertura comprada em duas linhas não vira dois produtos.
+    """
+    payload = _request(
+        "POST", f"/catalog/requests/{request_id}/link",
+        payload={"product_id": product_id, "presentation_id": presentation_id},
+    )
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada do vinculo de pedido")
     return payload
 
 

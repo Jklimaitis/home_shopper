@@ -217,6 +217,48 @@ class CatalogCurationWriteTests(SimpleTestCase):
         self.assertEqual(response.status_code, 303)
         self.assertIn("produto+ja+existe", response["Location"])
 
+    def test_search_inside_the_item_offers_link_to_an_existing_presentation(self):
+        opcoes = {"query": "pipoca", "matched": 1, "returned": 1, "has_more": False,
+                  "options": [{"product_id": PRODUCT_ID,
+                               "presentation_id": "cccccccc-0000-4000-8000-0000000000c9",
+                               "product_name": "pipoca yoki 100g man", "brand": "Yoki",
+                               "presentation_label": "100 G · venda: UN"}]}
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+            mock.patch.object(api_client, "search_catalog_options", return_value=opcoes),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(reverse("shell:catalog_requests"),
+                                   {"pedido": REQUEST_ID, "categoria": "Mercearia", "q": "pipoca"})
+        content = response.content.decode()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("pipoca yoki 100g man", content)
+        self.assertIn("Vincular", content)
+        self.assertIn(reverse("shell:catalog_request_link", args=[REQUEST_ID]), content)
+
+    def test_link_posts_the_pair_and_answers_303(self):
+        with mock.patch.object(api_client, "link_catalog_request",
+                               return_value={"request_id": REQUEST_ID, "relinked": True}) as chamada:
+            response = self.client.post(
+                reverse("shell:catalog_request_link", args=[REQUEST_ID]),
+                {"product_id": PRODUCT_ID,
+                 "presentation_id": "cccccccc-0000-4000-8000-0000000000c9"},
+            )
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("vinculado", response["Location"])
+        chamada.assert_called_once_with(REQUEST_ID, PRODUCT_ID,
+                                        "cccccccc-0000-4000-8000-0000000000c9")
+
+    def test_link_without_the_pair_is_refused_without_calling_the_api(self):
+        with mock.patch.object(api_client, "link_catalog_request") as chamada:
+            response = self.client.post(reverse("shell:catalog_request_link", args=[REQUEST_ID]),
+                                        {"product_id": ""})
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("erro=", response["Location"])
+        chamada.assert_not_called()
+
     def test_reject_requires_a_reason(self):
         with mock.patch.object(api_client, "reject_catalog_request") as chamada:
             response = self.client.post(self.reject_url, {"motivo": "   "})

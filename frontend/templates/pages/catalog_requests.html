@@ -185,6 +185,57 @@
         </p>
       </form>
 
+      <section class="card-stat stack tw:gap-xs" aria-labelledby="catalog-existing-title">
+        <h2 class="t-heading-sm" id="catalog-existing-title">Este produto já existe no catálogo?</h2>
+        <p class="t-body-sm t-steel">
+          Comprei o mesmo item em outra linha, ou ele já estava cadastrado: busque aqui e
+          vincule em vez de criar um segundo produto. O pedido fecha e a linha é religada
+          no produto existente.
+        </p>
+        <form class="row stack tw:gap-xs" method="get" action="{% url 'shell:catalog_requests' %}">
+          <input type="hidden" name="pedido" value="{{ selecionado.request_id }}">
+          <input type="hidden" name="categoria" value="{{ categoria.name|default:'' }}">
+          <label class="t-body-sm-bold" for="busca-catalogo">Buscar por nome ou marca</label>
+          <input class="search-pill" id="busca-catalogo" name="q" type="search"
+                 value="{{ busca.term }}" minlength="2" placeholder="ex.: cobertura garoto">
+          <button class="btn-secondary" type="submit">Buscar no catálogo</button>
+        </form>
+
+        {% if busca.error %}
+          <p class="t-body-sm review-warning-text" role="alert">{{ busca.error }}</p>
+        {% elif busca.ran and not busca.results %}
+          <p class="t-body-sm t-steel">Nenhum produto do catálogo casa com “{{ busca.term }}”.</p>
+        {% elif busca.results %}
+          <table class="t-body-sm">
+            <thead>
+              <tr>
+                <th scope="col" class="t-caption-bold">Produto</th>
+                <th scope="col" class="t-caption-bold">Marca</th>
+                <th scope="col" class="t-caption-bold">Apresentação</th>
+                <th scope="col" class="t-caption-bold">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for o in busca.results %}
+                <tr>
+                  <td>{{ o.product_name }}</td>
+                  <td>{{ o.brand|default:"—" }}</td>
+                  <td>{{ o.presentation_label }}</td>
+                  <td>
+                    <form method="post" action="{% url 'shell:catalog_request_link' selecionado.request_id %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="product_id" value="{{ o.product_id }}">
+                      <input type="hidden" name="presentation_id" value="{{ o.presentation_id }}">
+                      <button class="btn-secondary" type="submit">Vincular</button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% endif %}
+      </section>
+
       <form class="card-stat stack tw:gap-xs" method="post"
             action="{% url 'shell:catalog_request_reject' selecionado.request_id %}">
         {% csrf_token %}
