@@ -55,6 +55,23 @@
   </p>
 {% endif %}
 
+{% if no_match_lines %}
+  <section class="card-stat stack tw:gap-xs" aria-labelledby="review-curation-title">
+    <h2 class="t-heading-sm" id="review-curation-title">
+      {{ no_match_lines }} linha{{ no_match_lines|pluralize }} sem correspondência nesta nota
+    </h2>
+    <p class="t-body-sm t-steel">
+      Sem produto vinculado, a linha não vira item aprovado — e sem item aprovado não há
+      o que consolidar. A curadoria define nome, marca, tipo e apresentação de cada uma.
+    </p>
+    <p>
+      <a class="btn-primary" href="{% url 'shell:catalog_requests' %}?recibo={{ receipt_id }}">
+        Curar os itens desta nota
+      </a>
+    </p>
+  </section>
+{% endif %}
+
 <section class="stack tw:gap-xs" aria-labelledby="review-progress-title">
   <h2 class="t-heading-sm" id="review-progress-title">Progresso da revisão (como a API devolveu)</h2>
   <dl class="review-facts">

@@ -99,6 +99,21 @@ class CatalogCurationPageTests(SimpleTestCase):
         # O eixo de Mercearia não aparece numa categoria que não o declara.
         self.assertNotIn('name="eixo_variant"', content)
 
+    def test_receipt_filter_keeps_only_that_note(self):
+        outro_recibo = "eeeeeeee-0000-4000-8000-0000000000e2"
+        pedidos = [pedido(), pedido(REQUEST_B, receipt_id=outro_recibo)]
+        for patcher in (
+            mock.patch.object(api_client, "list_catalog_requests", return_value=pedidos),
+            mock.patch.object(api_client, "list_catalog_categories", return_value=CATEGORIES),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        response = self.client.get(reverse("shell:catalog_requests"), {"recibo": pedido()["receipt_id"]})
+        content = response.content.decode()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("1 pedido(s) aberto(s)", content)
+        self.assertIn("voltar para a nota", content)
+
     def test_unknown_request_id_is_reported_as_gone(self):
         for patcher in (
             mock.patch.object(api_client, "list_catalog_requests", return_value=[pedido()]),

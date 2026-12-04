@@ -202,12 +202,20 @@ def _detail_context(
     out_of_queue: bool = False,
 ) -> dict:
     payload = lines_payload if isinstance(lines_payload, dict) else {}
+    linhas = payload.get("lines") or []
+    # Linha "não é nenhum" é o que a curadoria resolve: sem ela, a nota não tem
+    # item aprovado e o CTA de consolidar fica desabilitado. O número abaixo é
+    # o que liga esta nota à tela de curadoria.
+    sem_correspondencia = sum(
+        1 for linha in linhas if str(linha.get("review_state") or "") == "NO_MATCH"
+    )
     return {
         "receipt": receipt,
         "receipt_id": receipt_id,
         "progress": review_queue.progress_block(payload.get("progress")),
+        "no_match_lines": sem_correspondencia,
         "lines": review_queue.line_rows(
-            payload.get("lines") or [], receipt_in_review=not out_of_queue and receipt is not None
+            linhas, receipt_in_review=not out_of_queue and receipt is not None
         ),
         "consolidation": review_queue.consolidation_block(preview, error_text=preview_error),
         "banner": banner,

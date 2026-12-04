@@ -110,6 +110,13 @@ def index(request):
     except api_client.ApiError as exc:
         return _render_estado(request, "unavailable", 503, erro_detalhe=_mensagem(exc))
 
+    # `?recibo=` recorta a lista para os pedidos de uma nota: é o que o botão
+    # "curar os itens desta nota" usa, para não obrigar a caçar 32 linhas no
+    # meio da fila inteira.
+    recibo = _canonical_uuid(request.GET.get("recibo"))
+    if recibo:
+        pedidos = [p for p in pedidos if _canonical_uuid(p.get("receipt_id")) == recibo]
+
     pedido_id = _canonical_uuid(request.GET.get("pedido"))
     selecionado = None
     if pedido_id:
@@ -143,6 +150,7 @@ def index(request):
         eixos=campos_eixo,
         valores=valores,
         total=len(pedidos),
+        recibo=recibo or "",
         ok=request.GET.get("ok", ""),
         erro=request.GET.get("erro", ""),
     ))

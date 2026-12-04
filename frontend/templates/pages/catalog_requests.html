@@ -12,6 +12,12 @@
     decisão de quem pode escrever é da API, não desta página.
   </p>
 
+  {% if recibo %}
+    <p class="t-body-sm">
+      <a href="{% url 'shell:review_detail' recibo %}">← voltar para a nota desta curadoria</a>
+    </p>
+  {% endif %}
+
   {% if ok %}
     <p class="t-body-sm review-resolved-text" role="status">{{ ok }}</p>
   {% endif %}

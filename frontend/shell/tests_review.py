@@ -287,6 +287,23 @@ class ReviewDetailTests(SimpleTestCase):
             self.addCleanup(patcher.stop)
         return self.client.get(detail_url())
 
+    def test_note_with_no_match_lines_offers_the_curation_route(self):
+        """Sem produto não há item aprovado — a nota aponta para a curadoria."""
+        sem_produto = line(LINE_SKIPPED, review_state="NO_MATCH", reviewed=True,
+                           match_note="sem correspondencia",
+                           match_note_parsed={"reason": "no_match"})
+        payload = lines_payload(
+            [sem_produto],
+            progress={"total": 1, "resolved": 1, "pending": 0, "skipped": 0,
+                      "discarded": 0, "consolidated": 0},
+        )
+        response = self._detail(payload=payload,
+                                preview_payload=preview(confirmed_lines=0, pending_lines=0,
+                                                        no_match_lines=1, total_lines=1))
+        content = response.content.decode()
+        self.assertIn("Curar os itens desta nota", content)
+        self.assertIn(f"?recibo={RECEIPT}", content)
+
     def test_note_with_nothing_to_decide_puts_the_confirmation_first(self):
         """Nota só com "não é nenhum": 32 cartões escondiam o único passo restante."""
         sem_produto = line(LINE_SKIPPED, review_state="NO_MATCH", reviewed=True,
