@@ -102,7 +102,7 @@ class FakeConnection:
     def __init__(self, cenario):
         self.c = cenario
 
-    def cursor(self):
+    def cursor(self, **_kwargs):  # tuple_cursor passa cursor_factory
         return FakeCursor(self.c)
 
     def close(self):

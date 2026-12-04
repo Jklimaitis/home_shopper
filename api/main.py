@@ -225,7 +225,8 @@ CATALOG_SQL = """
            count(*) OVER () AS total_matched
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
-     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[])
+            OR coalesce(p.brand, '') ILIKE ANY(%(q_patterns)s::text[]))
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
        AND (%(brand)s::text IS NULL OR lower(p.brand) = lower(%(brand)s::text))
        AND (%(brand_status)s::text IS NULL OR p.brand_status = %(brand_status)s::text)
@@ -240,7 +241,8 @@ CATALOG_SQL = """
 CATALOG_MATCHED_SQL = """
     SELECT count(*)::int AS matched
       FROM products p
-     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[])
+            OR coalesce(p.brand, '') ILIKE ANY(%(q_patterns)s::text[]))
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
        AND (%(brand)s::text IS NULL OR lower(p.brand) = lower(%(brand)s::text))
        AND (%(brand_status)s::text IS NULL OR p.brand_status = %(brand_status)s::text)
@@ -2819,7 +2821,8 @@ STORE_DETAIL_SQL = """
           FROM latest l
           JOIN products p ON p.id = l.product_id
           LEFT JOIN categories c ON c.id = p.category_id
-         WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
+         WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[])
+            OR coalesce(p.brand, '') ILIKE ANY(%(q_patterns)s::text[]))
            AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
          ORDER BY p.name, l.product_id
          LIMIT %(limit)s OFFSET %(offset)s
@@ -2885,7 +2888,8 @@ STORE_DETAIL_MATCHED_SQL = """
     SELECT count(*)::int AS matched
       FROM latest l
       JOIN products p ON p.id = l.product_id
-     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[]))
+     WHERE (%(q)s::text IS NULL OR p.name ILIKE ANY(%(q_patterns)s::text[])
+            OR coalesce(p.brand, '') ILIKE ANY(%(q_patterns)s::text[]))
        AND (%(category_id)s::uuid IS NULL OR p.category_id = %(category_id)s::uuid)
 """
 

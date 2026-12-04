@@ -45,9 +45,11 @@ class FakeCursor:
     presentation.
     """
 
-    def __init__(self, gtin_row=None, desc_rows=None):
+    def __init__(self, gtin_row=None, desc_rows=None, name_rows=None, synonym_rows=None):
         self._gtin_row = gtin_row
         self._desc_rows = list(desc_rows or ())
+        self._name_rows = list(name_rows or ())
+        self._synonym_rows = list(synonym_rows or ())
         self._last_sql = ""
 
     def __enter__(self):
@@ -65,6 +67,10 @@ class FakeCursor:
         return None
 
     def fetchall(self):
+        if "FROM synonyms" in self._last_sql:
+            return list(self._synonym_rows)
+        if "lower(btrim(p.name))" in self._last_sql:
+            return list(self._name_rows)
         return list(self._desc_rows)
 
 
@@ -75,16 +81,20 @@ class FakeConnection:
     ProgrammingError, simulating a connection that has been closed.
     """
 
-    def __init__(self, gtin_row=None, desc_rows=None, closed=False):
+    def __init__(self, gtin_row=None, desc_rows=None, closed=False,
+                 name_rows=None, synonym_rows=None):
         self._gtin_row = gtin_row
         self._desc_rows = desc_rows
+        self._name_rows = name_rows
+        self._synonym_rows = synonym_rows
         self.closed = closed
 
     def cursor(self, **kwargs):
         # psycopg2 real aceita `cursor_factory`; o serviço pede tuplas.
         if self.closed:
             raise RuntimeError("connection closed")
-        return FakeCursor(self._gtin_row, self._desc_rows)
+        return FakeCursor(self._gtin_row, self._desc_rows,
+                          self._name_rows, self._synonym_rows)
 
 
 class TestNormalizeText(unittest.TestCase):
@@ -132,6 +142,24 @@ class TestMatchByDescription(unittest.TestCase):
         self.assertEqual(result.presentation_id, "pres-uuid-3")
         self.assertEqual(result.product_id, "prod-uuid-3")
         self.assertEqual(result.confidence, 0.9)
+
+    def test_exact_canonical_name_is_proposed_as_candidate(self):
+        """Camada 3a: produto já existe com o mesmo nome e apresentação na unidade."""
+        conn = FakeConnection(name_rows=[("pres-uuid-9", "prod-uuid-9")])
+        result = match_staging_line(conn, raw_description="BROCOLIS NINJA PU UN",
+                                    sale_unit="UN")
+        self.assertEqual(result.match_source, "DESCRIPTION")
+        self.assertEqual(result.presentation_id, "pres-uuid-9")
+        self.assertEqual(result.note.get("reason"), "exact_name")
+        self.assertLess(result.confidence, 0.9, "nome não é tão forte quanto a frase aprendida")
+
+    def test_exact_name_with_two_presentations_stays_undecided(self):
+        conn = FakeConnection(name_rows=[("pres-1", "prod-1"), ("pres-2", "prod-1")])
+        result = match_staging_line(conn, raw_description="BROCOLIS NINJA PU UN",
+                                    sale_unit="UN")
+        self.assertEqual(result.match_source, "NONE")
+        self.assertEqual(result.note.get("reason"), "ambiguous_name")
+        self.assertEqual(len(result.note.get("candidates")), 2)
 
     def test_no_match_returns_none(self):
         conn = FakeConnection(gtin_row=None)

@@ -85,7 +85,7 @@ class FakeConnection:
             transaction_status=extensions.TRANSACTION_STATUS_IDLE
         )
 
-    def cursor(self):
+    def cursor(self, **_kwargs):  # tuple_cursor passa cursor_factory
         return FakeCursor(self.registro)
 
     def commit(self):

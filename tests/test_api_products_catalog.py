@@ -95,7 +95,7 @@ class FakeConnection:
     def __init__(self, recorder):
         self.recorder = recorder
 
-    def cursor(self):
+    def cursor(self, **_kwargs):  # tuple_cursor passa cursor_factory
         return FakeCursor(self.recorder)
 
     def close(self):
@@ -164,6 +164,19 @@ class CatalogAsgiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         # `get_connection()` sem argumento: nenhum `user_id` vai para a conexao.
         connect.assert_called_once_with()
+
+    def test_the_search_reaches_name_or_brand_with_the_expanded_forms(self):
+        """`q` casa em nome OU marca, e o termo vai expandido (camada 1)."""
+        recorder = Recorder()
+        app = load_app(recorder)
+        with patch.object(app, "get_connection", return_value=FakeConnection(recorder)):
+            status, _ = request(app, "/products", query_string=b"q=hellmanns")
+        self.assertEqual(status, 200)
+        consultas = [c for c in recorder.calls if "FROM products p" in c[0]]
+        self.assertTrue(consultas, "a rota não consultou o catálogo")
+        sql, params = consultas[0]
+        self.assertIn("coalesce(p.brand, '') ILIKE ANY", sql)
+        self.assertEqual(params["q_patterns"], ["%hellmanns%"])
 
     def test_pagination_out_of_range_is_rejected_before_any_database_access(self):
         recorder = Recorder()

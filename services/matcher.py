@@ -73,14 +73,13 @@ def match_staging_line(
         # Candidatos distintos (loja e global) em conflito não são desempatados
         # por conta própria: escolher um gravaria o preço no produto errado.
         normalized_desc = normalize_text(raw_description)
-        if normalized_desc:
-            # Camada 1: o cupom abrevia (`maion hellmanns`). A frase aprendida
-            # pode estar gravada na forma abreviada ou expandida, então as duas
-            # (e as contrações) entram na mesma consulta — nenhuma delas é
-            # escolhida em Python depois de ler: o recorte é do SQL.
-            from services.synonyms import load as load_synonyms, variants
+        # Camada 1: o cupom abrevia (`maion hellmanns`). As formas expandidas e
+        # contraídas valem para a frase aprendida e para o nome canônico; nenhuma
+        # delas é escolhida em Python depois de ler — o recorte é do SQL.
+        from services.synonyms import load as load_synonyms, variants
 
-            formas_busca = variants(normalized_desc, load_synonyms(conn))
+        formas_busca = variants(normalized_desc, load_synonyms(conn)) if normalized_desc else []
+        if normalized_desc:
             cur.execute("""
                 SELECT DISTINCT ps.presentation_id, pr.product_id
                 FROM presentation_sources ps
@@ -115,6 +114,48 @@ def match_staging_line(
                     confidence=0.9,
                     note={"reason": "description", "confidence": 0.9},
                 )
+
+        # 2b. Camada 3a do desenho: o produto JÁ EXISTE com o mesmo nome
+        # canônico e tem apresentação na mesma unidade de venda. Proposta, nunca
+        # confirmação — a revisão decide. Antes disto o matcher só olhava frase
+        # aprendida, então um produto criado na curadoria não virava candidato
+        # nem para a própria descrição que o originou.
+        if formas_busca:
+            cur.execute("""
+            SELECT pr.id, pr.product_id
+              FROM products p
+              JOIN presentations pr ON pr.product_id = p.id
+             WHERE p.merged_into IS NULL
+               AND lower(btrim(p.name)) = ANY(%s)
+               AND (%s::text IS NULL
+                    OR pr.sale_unit_recognized::text = upper(btrim(%s::text)))
+             ORDER BY pr.created_at
+             LIMIT 2
+        """, (formas_busca, sale_unit, sale_unit))
+        por_nome = cur.fetchall()
+        if len(por_nome) > 1:
+            return MatchResult(
+                product_id=None,
+                presentation_id=None,
+                match_source="NONE",
+                confidence=0.0,
+                note={
+                    "reason": "ambiguous_name",
+                    "candidates": [
+                        {"presentation_id": str(r[0]), "product_id": str(r[1])}
+                        for r in por_nome
+                    ],
+                },
+            )
+        if por_nome:
+            row = por_nome[0]
+            return MatchResult(
+                presentation_id=str(row[0]),
+                product_id=str(row[1]),
+                match_source="DESCRIPTION",
+                confidence=0.8,
+                note={"reason": "exact_name", "confidence": 0.8},
+            )
 
     # 3. Nenhum match encontrado
     return MatchResult(

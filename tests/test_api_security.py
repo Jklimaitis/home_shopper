@@ -224,7 +224,7 @@ class FakeConnection:
         self.closed = False
         self.commits = 0
 
-    def cursor(self):
+    def cursor(self, **_kwargs):  # tuple_cursor passa cursor_factory
         return self.cur
 
     def commit(self):

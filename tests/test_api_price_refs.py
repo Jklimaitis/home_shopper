@@ -88,7 +88,7 @@ class FakeConnection:
         self.cur = FakeCursor(rows)
         self.closed = False
 
-    def cursor(self):
+    def cursor(self, **_kwargs):  # tuple_cursor passa cursor_factory
         return self.cur
 
     def close(self):

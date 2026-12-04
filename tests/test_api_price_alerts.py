@@ -122,7 +122,7 @@ class FakeConnection:
     def __init__(self, recorder):
         self.recorder = recorder
 
-    def cursor(self):
+    def cursor(self, **_kwargs):  # tuple_cursor passa cursor_factory
         return FakeCursor(self.recorder)
 
     def commit(self):

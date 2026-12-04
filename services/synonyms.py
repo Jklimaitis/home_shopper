@@ -38,7 +38,14 @@ def load(conn: psycopg2.extensions.connection) -> dict[str, str]:
         cur.execute("SELECT term, expands_to FROM synonyms")
         linhas = cur.fetchall()
     mapa: dict[str, str] = {}
-    for termo, completo in linhas:
+    for linha in linhas:
+        # A conexão da API usa `RealDictCursor`; `tuple_cursor` já força tuplas,
+        # mas um chamador pode passar cursor de dicionário — aceitar os dois
+        # evita que `load` devolva {"term": "expands_to"} em silêncio.
+        if isinstance(linha, dict):
+            termo, completo = linha.get("term"), linha.get("expands_to")
+        else:
+            termo, completo = linha[0], linha[1]
         chave = normalize_text(termo or "")
         valor = normalize_text(completo or "")
         if chave and valor and chave != valor:
