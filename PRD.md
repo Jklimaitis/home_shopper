@@ -12,10 +12,10 @@
 > existir às 01:56 de 2026-10-05, depois da v2.1). Permanecem abertos: **C-2, C-4, A-1, A-2, A-3** e
 > os bloqueios do parecer de UX. Editar invalidou o hash pinado pelos dois pareceres — eles valem
 > para a v2.0.
-> **v2.3** incorpora o retrato as-built (antes em `docs/PRD-as-built-2026-12.md`, agora fundido
-> aqui): §1.1 ganha o estado medido, §11.0 lista a API que existe, e §15–§18 respondem o que o
-> produto **faz, não faz, é e não é**, com os limites medidos e as divergências em relação à
-> proposta de outubro. **Nenhuma seção foi renumerada e nenhuma âncora `PRD §x.y` mudou.**
+> **v2.3** incorpora o retrato as-built (documento separado que existiu por poucas horas e cujo
+> conteúdo foi fundido aqui): §1.1 ganha o estado medido, §11.0 lista a API que existe, e §15–§18
+> respondem o que o produto **faz, não faz, é e não é**, com os limites medidos e as divergências em
+> relação à proposta de outubro. **Nenhuma seção foi renumerada e nenhuma âncora `PRD §x.y` mudou.**
 > **Substitui:** PRD.md v1.0 (11 seções), commit `374c9ba`. O original está preservado no git.
 > **Compatibilidade de citações:** os âncoras `PRD §x.y` usados por 6 ADRs e 3 specs são preservados
 > em blocos rotulados. Crosswalk completo no **Anexo A**.
