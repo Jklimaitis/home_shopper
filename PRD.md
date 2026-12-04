@@ -1,8 +1,10 @@
 # PRD — home_shopper
 
-> **Versão:** 2.2
-> **Data:** 2026-10-01 · **Revisões:** 2.1 e 2.2 em 2026-10-05
-> **Status:** **Proposta para validação** — não autoriza implementação, migração nem alteração de schema.
+> **Versão:** 2.3
+> **Data:** 2026-10-01 · **Revisões:** 2.1 e 2.2 em 2026-10-05 · **2.3 em 2026-12-04**
+> **Status:** proposta normativa **com retrato as-built** — §1–§14 são a proposta validada em
+> 2026-10-05; **§15–§18** descrevem o que existe, medido em 2026-12-04 (o produto está em operação
+> no servidor, com um titular real).
 > **Validação realizada em 2026-10-05**, sobre a v2.0 (`sha256 3b64c8f7…`):
 > `docs/reviews/2026-10-05-prd-v2-technical-validation.md` (Knuckles, TASK-PRD-VAL-001) e
 > `docs/reviews/2026-10-05-prd-v2-ux-validation.md` (Shadow, TASK-PRD-VAL-002).
@@ -10,6 +12,10 @@
 > existir às 01:56 de 2026-10-05, depois da v2.1). Permanecem abertos: **C-2, C-4, A-1, A-2, A-3** e
 > os bloqueios do parecer de UX. Editar invalidou o hash pinado pelos dois pareceres — eles valem
 > para a v2.0.
+> **v2.3** incorpora o retrato as-built (antes em `docs/PRD-as-built-2026-12.md`, agora fundido
+> aqui): §1.1 ganha o estado medido, §11.0 lista a API que existe, e §15–§18 respondem o que o
+> produto **faz, não faz, é e não é**, com os limites medidos e as divergências em relação à
+> proposta de outubro. **Nenhuma seção foi renumerada e nenhuma âncora `PRD §x.y` mudou.**
 > **Substitui:** PRD.md v1.0 (11 seções), commit `374c9ba`. O original está preservado no git.
 > **Compatibilidade de citações:** os âncoras `PRD §x.y` usados por 6 ADRs e 3 specs são preservados
 > em blocos rotulados. Crosswalk completo no **Anexo A**.
@@ -29,6 +35,14 @@ Três camadas:
 1. **Catálogo canônico** — identidade de produto compartilhada entre lojas.
 2. **Camada de staging** — dados brutos da nota, isolados por usuário, até a revisão humana.
 3. **Camada confiável** — compras consolidadas, preços por unidade-base e comparação entre lojas.
+
+**Estado em 2026-12-04 (medido, não proposto).** O produto está em operação no servidor
+`ubuntu-hermes`: PostgreSQL 16 nativo, API FastAPI com **40 operações**, BFF Django servindo as telas
+por HTTPS, e a cadeia `db/001…039` aplicada (29 tabelas, 14 views, 95 índices, 15 triggers, 8 enums).
+Volume real: 2 titulares · 9 lojas · 448 produtos · 436 apresentações · 49 famílias · 18 notas ·
+697 linhas consolidadas · 549 observações de preço · 176 linhas em staging · 113 pedidos de catálogo ·
+0 alertas. Cobertura de verificação: 776 testes Python + 311 do shell no gate único, sem pulo.
+O retrato completo — o que o produto faz, não faz, é e não é — está em **§15 a §18**.
 
 ### 1.2 Problema que Resolve
 
@@ -1286,11 +1300,29 @@ Wireframes de baixa fidelidade em **`WIREFRAMES.md`** (283 linhas, 4 telas).
 
 ## 11. API Endpoints
 
-**Nenhum endpoint existe.** A tabela abaixo é `PROPOSTA` — o contrato definitivo é decisão do
-Knuckles (§13.1). Fonte: `docs/SPRINTS.md` (upload), spec do painel §6.1 (leitura) e a necessidade da
-tela de revisão (spec de UX §2).
+### 11.0 O que existe hoje (2026-12-04)
 
-### 11.1 Ingestão
+**A API está publicada e em uso: 40 operações.** As tabelas de §11.1–§11.4 são a **proposta de
+outubro**, mantidas como registro histórico; o contrato vigente de cada rota está em `docs/api/`
+(12 documentos datados) e no `/openapi.json` do serviço.
+
+| grupo | operações |
+|---|---|
+| ingestão | `POST /receipts` (201 síncrono — **não** existe `GET /receipts/{job_id}`, ver ADR-0006 em `draft`) |
+| staging e revisão | `GET /staging/receipts` · `GET /staging/receipts/{id}/lines` · `GET /staging/receipts/{id}/consolidation` · `PATCH /staging/receipts/{id}/lines/{line_id}` · `POST …/lines/{line_id}/reopen` · `POST …/consolidate` |
+| catálogo (leitura) | `GET /products` · `GET /products/list` · `GET /products/search` · `GET /brands` · `GET /categories` · `GET /stores` |
+| catálogo (escrita, admin) | `POST /products/{id}/curation` · `POST /products/{id}/edit` · `POST /products/{survivor_id}/merge` |
+| curadoria de pedidos | `GET /catalog/requests` · `GET /catalog/requests/decided` · `POST /catalog/requests/{id}/apply` · `POST …/link` · `POST …/reject` · `GET /catalog/options` · `GET /catalog/categories` |
+| comparação e leitura | `GET /products/{id}/prices` · `GET /price-movements` · `GET /market-summary` · `GET /families/{id}/alternatives` · `GET /stores/{id}/products` · `GET /spending/monthly` · `GET /coverage` · `GET /price_refs` · `GET /price_refs/product/{id}` |
+| alertas | `GET /price-alerts` · `POST /price-alerts/{id}/read` |
+| conta | `POST /login` · `POST /register` · `POST /register/resend` · `POST /verify-email` · `GET /users` · `GET /` (raiz técnica) |
+
+**Removidas em 2026-12-04 (D1 = A):** `GET /products/{product_id}`, `POST /products`,
+`PUT /products/{product_id}` e `DELETE /products/{product_id}` — nenhuma tinha consumidor, e o
+`DELETE` era físico, sem o soft-delete da fusão. Contrato em
+`docs/api/2026-12-04-remocao-superficie-morta-produtos.md`.
+
+### 11.1 Ingestão (proposta de outubro, registro histórico)
 
 | Método | URL | Descrição |
 |---|---|---|
@@ -1576,10 +1608,125 @@ categoria.
 
 ---
 
+## 15. O que o produto é (retrato de 2026-12-04)
+
+As seções §1–§14 descrevem a proposta. Esta parte descreve o que existe, medido. Onde as duas
+divergirem, valem o código, os contratos de `docs/api/` e esta parte.
+
+1. **Um ETL de nota fiscal de consumidor com revisão humana obrigatória.** Entrada pelo PDF da
+   consulta da SEFAZ (camada de texto), validação aritmética por linha e fechamento do total;
+   **nenhuma linha vira histórico sem decisão explícita do dono**.
+2. **Um catálogo canônico em dois níveis:** produto (identidade: nome + marca) e apresentação (como
+   se vende: unidade, conteúdo, multipack). Preço não é atributo de produto: é observação de uma
+   apresentação, numa loja, numa data.
+3. **Um normalizador de unidade.** Toda comparação acontece em unidade-base (`G`, `ML`, `UN`) com
+   fator explícito; preço sem unidade não é exibido.
+4. **Um comparador com recorte declarado.** Janela de 30 dias ancorada na última observação *do
+   titular*, média simples das **outras** lojas, faixa de estabilidade de ±10% inclusiva nos dois
+   limites, nº de amostras sempre visível, ausência nunca convertida em zero.
+5. **Um agregador de família.** Duas marcas ou tamanhos do mesmo tipo podem ser *alternativas de
+   compra*, e o status (`ALTERNATIVES` / `SINGLE_MEMBER` / `NO_FRESH_STORE` / `MIXED_UNITS`) diz o
+   que é possível — em vez de fingir equivalência.
+6. **Um alerta conservador de variação.** Mínimo de 3 observações em 30 dias, silêncio de 7 dias por
+   par (produto, tipo), 1 alerta por titular por dia, `dedup_key` único, e leitura separada da
+   entrega.
+7. **Um produto de LGPD levado a sério:** retenção por tabela em banco, expurgo semanal agendado e
+   provado, minimização na ingestão, direitos do titular documentados.
+8. **Um servidor de verdade:** PostgreSQL 16 nativo, API FastAPI com pool de conexões, BFF Django,
+   Caddy com TLS, backup cifrado diário, healthcheck e timers de manutenção.
+
+## 16. O que o produto não é
+
+1. **Não é app de compra.** Sem carrinho, checkout, pagamento, lista compartilhada ou integração com
+   mercadoria.
+2. **Não é marketplace nem comparador de encarte.** Não lê oferta de terceiro nem raspa site de
+   supermercado: mostra **o preço que o titular registrou**, não "o preço de hoje na loja".
+3. **Não é app de celular.** Interface web responsiva, sem app nativo, sem PWA, sem offline.
+4. **Não é multiusuário colaborativo.** Não existe domicílio com dois logins sobre os mesmos dados
+   nem compartilhar nota com outra pessoa; RLS por titular é regra de dado, não configuração
+   (ADR-0004).
+5. **Não é OCR.** Foto de cupom foi descartada por decisão; o QR sozinho não serve (não traz itens).
+6. **Não é previsão.** Não estima preço futuro, não detecta tendência estatística, não define
+   "preço justo": descreve o observado, com janela e amostra declaradas.
+7. **Não é consultor de economia.** Não calcula "quanto você economizaria" nem recomenda compra
+   (decisão P02).
+8. **Não é relatório fiscal.** Não guarda o PDF da nota como documento do titular nem reemite cupom;
+   a nota completa é da SEFAZ.
+9. **Não é retaguarda de loja.** Sem custo, estoque, fornecedor, margem ou promoção planejada.
+10. **Não é "quatro telas prontas".** Três telas têm contrato de leitura completo, a revisão é a mais
+    madura, e a curadoria é uma tela operacional separada com autoridade própria.
+
+## 17. Fora de escopo declarado (2026-12)
+
+| fora de escopo | por quê | onde está registrado |
+|---|---|---|
+| encerramento de conta (ciclo de vida) | depende da exportação existir primeiro | D2, `docs/lgpd/retention-policy.md` §5 |
+| exportação/portabilidade implementada | spec e plano prontos, sem código | `docs/lgpd/2026-12-04-export-portabilidade-{spec,plano}.md` |
+| ingestão assíncrona (`GET /receipts/{job_id}`) | `POST /receipts` é 201 síncrono | ADR-0006 em `draft` |
+| alerta por e-mail | canal existe no modelo, entrega não | `services/alerts.py` (in-app only) |
+| tela de administração do catálogo | superfície morta removida em 2026-12-04 (D1) | `docs/api/2026-12-04-…` |
+| T11 — limpar apresentação entre abas/BFCache | risco residual aceito | `docs/SPRINTS.md` R5 |
+| comparação por encarte/oferta online | fonte online não escolhida | `docs/superpowers/specs/` (2026-10-18) |
+| similares/"Comprar"/CSV na comparação | P05 não aprovado | `docs/SPRINTS.md` R8 |
+| economia média ("quanto daria para economizar") | P02 recusado | idem |
+| previsão/tendência de preço | fora do problema | — |
+| app mobile nativo | web responsiva resolve | — |
+
+## 18. Limites medidos, métricas e divergências
+
+### 18.1 Limites (medidos em 2026-12-04)
+
+| limite | número | consequência |
+|---|---|---|
+| dado para em 2026-10-23 | 42 dias sem nota | Tela 1, comparação e alertas falam do passado |
+| candidatos a alerta com os dados atuais | **0** | alerta não dispara sem nota nova; a tela vazia é honesta |
+| observações com ≥3 amostras em 30 d | 5 de 549 | a regra de alerta é apertada para a densidade atual |
+| latência do detalhe de loja | **9,4 ms** (era 25,5 ms) | o gargalo era conexão por requisição, não SQL |
+| conexões `hs_app` | 1 (pool 1..12) | — |
+| estatística de tabela pequena | `stores` nunca analisada (`n_live_tup=2` para 9) | inofensivo no volume atual |
+
+### 18.2 Métricas de sucesso
+
+| métrica | meta | hoje |
+|---|---|---|
+| linhas consolidadas sem intervenção manual | crescer | 697 consolidadas, 176 em staging |
+| tempo entre subir a nota e fechar a revisão | < 15 min | não medido |
+| vínculo automático aceito | > 50% | não medido formalmente |
+| erro de preço por unidade em `line_items` | 0 | corrigido em lote (`recomputar_base_price.py`) |
+| alerta falso | 0 tolerado | sem dado recente para medir |
+| exportação/portabilidade disponível | sim | **não** (spec pronta) |
+| latência de leitura (p50) | < 150 ms | 9,4 ms na rota mais cara |
+
+### 18.3 Divergências entre a proposta v2.2 e o construído
+
+**Entrou depois da v2.2:** famílias de produto e alternativas de compra (2026-11-29); fusão de
+produtos com soft-delete (2026-11-28); curadoria de pedidos como tela operacional (2026-12);
+cadastro por convite e verificação de e-mail (`db/031`/`db/032`, 2026-11-29); expurgo de retenção
+agendado; marcar alerta como lido (2026-12-04).
+
+**Saiu por decisão:** a superfície morta de produto (D1, 2026-12-04).
+
+**Continua sem implementação:** exportação/portabilidade, ciclo de vida da conta, ingestão
+assíncrona e entrega de alerta por e-mail.
+
+### 18.4 O que "pronto" significa neste produto
+
+1. A regra vive no **serviço**, com teste que **falha se a regra sumir**.
+2. A leitura tem **recorte declarado** e a ausência é dita, não escondida.
+3. A escrita é **PRG 303** com âncora; decisão terminal tem rota de reabrir.
+4. O dado de outro titular é **impossível** por RLS **e** por teste de integração.
+5. O **gate** fica verde e o CI do SHA exato passa.
+6. O documento que descrevia o estado anterior é corrigido na mesma entrega.
+
+---
+
 ## Anexo A — Mapa de Migração de Citações
 
 O PRD v1.0 usava 11 seções; esta v2.0 usa as 14 do padrão Imersão. Os âncoras `PRD §x.y` são citados
 por **6 ADRs e 3 specs** (~62 pontos). Este anexo é a tabela de tradução.
+
+> **v2.3:** as seções **15 a 18** foram acrescentadas ao fim (retrato as-built). Elas não deslocam
+> nenhuma âncora existente: `PRD §1`–`§14` continuam apontando para o mesmo conteúdo de sempre.
 
 ### A.1 Crosswalk
 
