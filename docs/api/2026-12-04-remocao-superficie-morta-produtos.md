@@ -56,10 +56,11 @@ consumidor de aplicação, nenhum script de operação, nenhuma tela.
 ## 5. Efeito medido
 
 - OpenAPI do serviço: 44 rotas → 40.
-- Varredura de brechas (`scripts/varrer_brechas.py`), achados de "rota sem tela":
-  10 → 6. Os que restam são LGPD (exportação), alerta lido (entregue em
-  `c365c03`), ingestão assíncrona e as duas rotas de `price_refs` que viraram
-  feed do export.
+- Varredura de brechas (`scripts/varrer_brechas.py`): os achados de rota sem
+  consumidor no BFF caem de 10 para 5 — quatro saíram nesta entrega e uma,
+  `POST /price-alerts/*/read`, deixou de ser órfã quando o BFF passou a
+  consumi-la (`c365c03`). Ficam as de LGPD (exportação), ingestão assíncrona e
+  as duas de `price_refs`, que viraram feed do export.
 
 ## 6. Risco e rollback
 
