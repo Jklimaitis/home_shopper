@@ -246,6 +246,39 @@ def _get(path: str, params: dict | None = None) -> object:
     return _request("GET", path, params=params)
 
 
+def export_price_refs(formato: str = "csv", de: str | None = None,
+                      ate: str | None = None) -> tuple[bytes, str]:
+    """`GET /export/price-refs` — o arquivo do titular, cru.
+
+    Não passa por `_request`: a resposta é arquivo, não JSON. O bearer continua
+    sendo o da sessão resolvida pelo middleware; sem sessão, a API responde 401.
+    """
+    params = {"formato": formato}
+    if de:
+        params["de"] = de
+    if ate:
+        params["ate"] = ate
+    url = f"{settings.API_BASE_URL}/export/price-refs?{urllib.parse.urlencode(params)}"
+    token = session_context.current_token() or (settings.API_TOKEN if settings.DEBUG else "")
+    headers = {"Accept": "*/*"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=settings.API_TIMEOUT_SECONDS) as resposta:
+            tipo = resposta.headers.get("Content-Type", "application/octet-stream")
+            return resposta.read(), tipo
+    except urllib.error.HTTPError as exc:
+        detail = _detail_of(exc.read())
+        status = exc.code
+        exc.close()
+        if status == 401:
+            session_context.request_reauth()
+        raise _typed_error(status, "/export/price-refs", detail, None) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ApiUnavailable(f"sem resposta de /export/price-refs: {type(exc).__name__}") from None
+
+
 def search_catalog_options(q: str, *, limit: int = 20) -> dict:
     """`GET /catalog/options` — pares produto+apresentação para o vínculo manual.
 

@@ -28,7 +28,7 @@ import uuid
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django.conf import settings
-from django.http import StreamingHttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.template.loader import render_to_string
@@ -322,3 +322,42 @@ def mark_alert_read(request, alert_id):
         {"lido": "1" if changed else "0"},
         anchor=f"alerta-{canonical}",
     )
+
+
+def _export_unavailable():
+    """Falha da leitura não vira arquivo vazio: o titular precisa saber."""
+    return HttpResponse(
+        "A exportação não pôde ser gerada agora. Nenhum arquivo parcial foi "
+        "entregue; tente de novo em alguns instantes.",
+        status=503, content_type="text/plain; charset=utf-8",
+    )
+
+
+def export_prices(request):
+    """Entrega o arquivo de exportação do titular (LGPD art. 18, V).
+
+    O BFF não monta o arquivo: pede à API com o bearer da sessão e devolve os
+    bytes com `Content-Disposition: attachment`. Nada de link público, nada de
+    URL assinada — o arquivo sai na sessão de quem pediu.
+    """
+    import datetime as _dt
+
+    formato = request.GET.get("formato", "csv")
+    if formato not in ("csv", "json", "ndjson"):
+        formato = "csv"
+    try:
+        conteudo, tipo = api_client.export_price_refs(
+            formato, request.GET.get("de"), request.GET.get("ate"))
+    except api_client.ApiUnauthorized:
+        return redirect("shell:login")
+    except api_client.ApiUnavailable:
+        return _export_unavailable()
+    except api_client.ApiError:
+        return _export_unavailable()
+
+    resposta = HttpResponse(conteudo, content_type=tipo)
+    dia = _dt.date.today().isoformat()
+    resposta["Content-Disposition"] = (
+        f'attachment; filename="home-shopper-precos-{dia}.{formato}"')
+    resposta["Cache-Control"] = "no-store"
+    return resposta

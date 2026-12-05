@@ -16,7 +16,7 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from database import get_connection
 from datetime import date, datetime, timedelta
@@ -28,6 +28,7 @@ from auth import (
 )
 import json
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -51,6 +52,8 @@ from services.presentation import PresentationMeasureConflict  # noqa: E402
 from scripts.ingest_receipt import (  # noqa: E402
     insert_staging_lines, insert_staging_receipt, parse_note,
 )
+
+logger = logging.getLogger("home_shopper.api")
 
 app = FastAPI()
 
@@ -1000,6 +1003,55 @@ PRICE_REF_COLUMNS = """
 
 class User(BaseModel):
     id: UUID
+
+@app.get("/export/price-refs")
+def export_price_refs(
+    formato: Literal["csv", "json", "ndjson"] = "csv",
+    de: date | None = None,
+    ate: date | None = None,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Exportação dos preços do titular — LGPD art. 18, V e art. 19 §3º.
+
+    Recorte é o do token (nunca parâmetro), janela opcional inclusiva nas duas
+    pontas, decimal como string e cabeçalho `no-store`: é dado pessoal, proxy e
+    navegador não guardam. Acima de 5 mil linhas o JSON vira NDJSON para o
+    servidor não montar o documento inteiro em memória.
+    """
+    if de is not None and ate is not None and de > ate:
+        raise HTTPException(status_code=422, detail="de nao pode ser depois de ate")
+
+    from services import price_export
+
+    conn = get_connection(user_id)
+    try:
+        total = price_export.count_rows(conn, user_id, de, ate)
+        escolhido = "ndjson" if (formato == "json" and total > 5000) else formato
+        try:
+            price_export.audit_export(conn, user_id, de, ate, total, escolhido)
+        except psycopg2.Error:
+            # Exportar não pode falhar porque o registro do evento falhou; a
+            # linha de auditoria é registrada como ausente no log do serviço.
+            conn.rollback()
+            logger.warning("export sem linha de auditoria: user=%s total=%s", user_id, total)
+    except Exception:
+        conn.close()
+        raise
+
+    tipos = {
+        "csv": "text/csv; charset=utf-8",
+        "json": "application/json",
+        "ndjson": "application/x-ndjson",
+    }
+    return StreamingResponse(
+        price_export.stream(conn, user_id, de, ate, total, escolhido),
+        media_type=tipos[escolhido],
+        headers={
+            "Content-Disposition": f'attachment; filename="{price_export.filename(user_id, escolhido)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
 
 @app.get("/users", response_model=list[User])
 def list_users(user_id: str = Depends(get_current_user_id)):

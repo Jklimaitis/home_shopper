@@ -1019,3 +1019,43 @@ class AlertReadActionTests(DashboardCase):
         self.assertNotIn("api.interno.invalid", body)
         self.assertNotIn("bearer-super-secreto-123456", body)
         self.assertNotIn("<script", body)
+
+
+@override_settings(SESSION_ENABLED=False, ALLOWED_HOSTS=["testserver"])
+class ExportLinkTests(SimpleTestCase):
+    """O titular baixa os próprios dados: link na Tela 1 e arquivo com cabeçalho."""
+
+    def setUp(self):
+        from django.test import Client
+
+        self.client = Client()
+
+    def test_the_dashboard_template_offers_the_download_links(self):
+        from pathlib import Path
+
+        corpo = (Path(__file__).resolve().parents[1]
+                 / "templates/components/dashboard_body.html").read_text(encoding="utf-8")
+        self.assertIn("shell:export_prices", corpo)
+        self.assertIn("formato=csv", corpo)
+        self.assertIn("formato=json", corpo)
+
+    def test_the_file_comes_as_attachment_without_cache(self):
+        with mock.patch.object(api_client, "export_price_refs",
+                               return_value=(b"ref_date,produto\n", "text/csv; charset=utf-8")):
+            resposta = self.client.get("/export/prices/", {"formato": "csv"})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn("attachment", resposta["Content-Disposition"])
+        self.assertEqual(resposta["Cache-Control"], "no-store")
+        self.assertIn(b"ref_date", resposta.content)
+
+    def test_unknown_format_falls_back_to_csv(self):
+        with mock.patch.object(api_client, "export_price_refs",
+                               return_value=(b"a\n", "text/csv")) as chamada:
+            self.client.get("/export/prices/", {"formato": "pdf"})
+        self.assertEqual(chamada.call_args.args[0], "csv")
+
+    def test_api_unavailable_keeps_the_page_up(self):
+        with mock.patch.object(api_client, "export_price_refs",
+                               side_effect=api_client.ApiUnavailable("fora")):
+            resposta = self.client.get("/export/prices/")
+        self.assertEqual(resposta.status_code, 503)

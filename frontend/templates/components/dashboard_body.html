@@ -12,4 +12,9 @@
   {% include 'components/dashboard_alerts.html' %}
   {% include 'components/dashboard_market.html' %}
   {% include 'components/dashboard_coverage.html' %}
+  <p class="t-caption t-steel">
+    Meus dados: <a class="t-caption-bold" href="{% url 'shell:export_prices' %}?formato=csv" download>CSV</a>
+    · <a class="t-caption-bold" href="{% url 'shell:export_prices' %}?formato=json" download>JSON</a>
+    — histórico completo de preços observados, só deste titular.
+  </p>
 {% endif %}

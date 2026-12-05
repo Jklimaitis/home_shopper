@@ -20,6 +20,8 @@ urlpatterns = [
     # O BFF traduz para `POST /price-alerts/{id}/read` e devolve à visão (PRG).
     path("alerts/<str:alert_id>/read/", dashboard_views.mark_alert_read,
          name="alert_read"),
+    # Exportação do titular (LGPD): arquivo, não tela. Exige sessão como o resto.
+    path("export/prices/", dashboard_views.export_prices, name="export_prices"),
     path("products/", compare_views.search, name="products"),
     # Tela 3 — lojas: lista (cabeçalho) e detalhe da loja, lendo a API no servidor.
     path("stores/", store_views.index, name="stores"),

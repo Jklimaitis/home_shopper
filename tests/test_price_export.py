@@ -1,0 +1,225 @@
+"""Exportação do titular: formato, guarda de fórmula, cabeçalho e recorte.
+
+Camada 1 (ASGI, banco stubado) para a rota; camada 2 pura para os serializadores.
+O que está em prova: o arquivo é o do contrato, o recorte é o do token e o nome
+de produto de terceiro não vira fórmula na planilha.
+"""
+import asyncio
+import importlib.util
+import json
+import os
+import sys
+import types
+import unittest
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SETTINGS = {"JWT_SECRET_KEY": os.urandom(32).hex(), "AUTH_PEPPER": os.urandom(8).hex()}
+USER_ID = "1a1a1a1a-0000-4000-8000-000000000001"
+
+sys.path.insert(0, str(ROOT))
+
+from services import price_export  # noqa: E402
+
+
+class FakeCursor:
+    def __init__(self, owner):
+        self.owner = owner
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.owner.consultas.append((sql, params))
+
+    def fetchone(self):
+        return {"total": self.owner.total}
+
+    def __iter__(self):
+        return iter(self.owner.linhas)
+
+    def close(self):
+        pass
+
+
+class FakeConnection:
+    def __init__(self, linhas=(), total=0):
+        self.linhas = list(linhas)
+        self.total = total
+        self.consultas = []
+        self.commits = 0
+        self.closed = False
+
+    def cursor(self, **_kwargs):
+        return FakeCursor(self)
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+def linha_exemplo():
+    return {
+        "ref_date": date(2026, 10, 23),
+        "produto": "manga tommy kg",
+        "marca": None,
+        "loja": "Sacolão Vila Carrão",
+        "base_price": Decimal("0.00799000"),
+        "base_unit": "G",
+        "price_change_pct": Decimal("-11.12"),
+        "observado_em": datetime(2026, 12, 2, 4, 17, tzinfo=timezone.utc),
+    }
+
+
+class SerializadorTests(unittest.TestCase):
+    def test_csv_header_is_the_contract_order(self):
+        self.assertEqual(
+            price_export.csv_header(),
+            "ref_date,produto,marca,loja,base_price,base_unit,price_change_pct,observado_em\n",
+        )
+
+    def test_csv_line_keeps_decimal_as_string_and_empty_brand(self):
+        texto = price_export.csv_line(linha_exemplo())
+        self.assertEqual(
+            texto,
+            "2026-10-23,manga tommy kg,,Sacolão Vila Carrão,0.00799000,G,-11.12,"
+            "2026-12-02T04:17:00+00:00\n",
+        )
+
+    def test_formula_in_text_column_gets_the_apostrophe_guard(self):
+        for perigoso in ("=1+1", "+SOMA(A1)", "-3", "@import"):
+            with self.subTest(valor=perigoso):
+                celula = price_export.csv_line({**linha_exemplo(), "produto": perigoso})
+                self.assertIn("'" + perigoso, celula)
+
+    def test_number_is_not_a_formula_and_keeps_the_minus(self):
+        celula = price_export.csv_line({**linha_exemplo(), "price_change_pct": Decimal("-11.12")})
+        self.assertIn(",-11.12,", celula)
+
+    def test_comma_and_quotes_are_quoted_rfc4180(self):
+        celula = price_export.csv_line({**linha_exemplo(), "loja": 'Mercado "Bom", Preço'})
+        self.assertIn('"Mercado ""Bom"", Preço"', celula)
+
+    def test_json_envelope_carries_total_and_string_decimals(self):
+        corpo = json.loads(price_export.json_envelope(
+            USER_ID, 1, None, None, [linha_exemplo()]))
+        self.assertEqual(corpo["total"], 1)
+        self.assertEqual(corpo["dados"][0]["base_price"], "0.00799000")
+        self.assertIsNone(corpo["dados"][0]["marca"])
+        self.assertEqual(corpo["unidade"]["preco"], "por unidade-base")
+
+    def test_filename_carries_date_and_owner(self):
+        nome = price_export.filename(USER_ID, "csv", date(2026, 12, 4))
+        self.assertEqual(nome, "home-shopper-precos-2026-12-04-1a1a1a1a.csv")
+
+
+class RotaTests(unittest.TestCase):
+    def setUp(self):
+        self.auth = self._auth()
+        self.main = self._app(self.auth)
+
+    def _auth(self):
+        spec = importlib.util.spec_from_file_location("exp_auth", ROOT / "api/auth.py")
+        modulo = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, SETTINGS, clear=True):
+            spec.loader.exec_module(modulo)
+        return modulo
+
+    def _app(self, auth):
+        database = types.ModuleType("database")
+        setattr(database, "get_connection", lambda *a, **k: FakeConnection())
+        setattr(database, "get_admin_connection", lambda *a, **k: FakeConnection())
+        api_dir = str(ROOT / "api")
+        if api_dir not in sys.path:
+            sys.path.insert(0, api_dir)
+        spec = importlib.util.spec_from_file_location("exp_main", ROOT / "api/main.py")
+        modulo = importlib.util.module_from_spec(spec)
+        with patch.dict("sys.modules", {"database": database, "auth": auth, "exp_main": modulo}):
+            spec.loader.exec_module(modulo)
+        return modulo
+
+    def _get(self, caminho, token=None):
+        headers = [(b"host", b"testserver")]
+        if token:
+            headers.append((b"authorization", ("Bearer " + token).encode()))
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": "GET", "scheme": "http",
+            "path": caminho.split("?")[0], "raw_path": caminho.split("?")[0].encode(),
+            "query_string": (caminho.split("?", 1)[1].encode() if "?" in caminho else b""),
+            "root_path": "", "headers": headers, "client": ("127.0.0.1", 1),
+            "server": ("testserver", 80),
+        }
+        mensagens = []
+
+        async def invoke():
+            enviado = False
+
+            async def receive():
+                nonlocal enviado
+                if not enviado:
+                    enviado = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                # Nunca desconecta: `StreamingResponse` cancela o corpo se receber
+                # `http.disconnect`, e o teste leria resposta vazia.
+                await asyncio.Event().wait()
+
+            async def send(mensagem):
+                mensagens.append(mensagem)
+
+            await self.main.app(scope, receive, send)
+
+        asyncio.run(invoke())
+        inicio = next(m for m in mensagens if m["type"] == "http.response.start")
+        corpo = b"".join(m.get("body", b"") for m in mensagens
+                         if m["type"] == "http.response.body")
+        return inicio["status"], dict(inicio["headers"]), corpo
+
+    def test_without_token_is_401(self):
+        status, _, _ = self._get("/export/price-refs")
+        self.assertEqual(status, 401)
+
+    def test_window_inverted_is_422_before_the_database(self):
+        token = self.auth.create_access_token(USER_ID)
+        status, _, corpo = self._get("/export/price-refs?de=2026-12-01&ate=2026-11-01", token)
+        self.assertEqual(status, 422)
+        self.assertIn(b"de nao pode ser depois de ate", corpo)
+
+    def test_csv_answer_is_an_attachment_with_no_store(self):
+        token = self.auth.create_access_token(USER_ID)
+        with patch.object(self.main, "get_connection",
+                          return_value=FakeConnection([linha_exemplo()], total=1)):
+            status, headers, corpo = self._get("/export/price-refs?formato=csv", token)
+        self.assertEqual(status, 200)
+        self.assertIn(b"text/csv", headers[b"content-type"])
+        self.assertTrue(headers[b"content-disposition"].startswith(b"attachment"))
+        self.assertEqual(headers[b"cache-control"], b"no-store")
+        self.assertTrue(corpo.startswith(price_export.csv_header().encode()))
+        self.assertIn(b"manga tommy kg", corpo)
+
+    def test_json_answer_has_the_envelope(self):
+        token = self.auth.create_access_token(USER_ID)
+        with patch.object(self.main, "get_connection",
+                          return_value=FakeConnection([linha_exemplo()], total=1)):
+            status, headers, corpo = self._get("/export/price-refs?formato=json", token)
+        self.assertEqual(status, 200)
+        self.assertIn(b"application/json", headers[b"content-type"])
+        corpo = json.loads(corpo)
+        self.assertEqual(corpo["total"], 1)
+        self.assertEqual(corpo["dados"][0]["base_price"], "0.00799000")
+
+
+if __name__ == "__main__":
+    unittest.main()
