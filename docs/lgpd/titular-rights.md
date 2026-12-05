@@ -146,5 +146,9 @@ asserção R3 de `tests/smoke_test.sql` cobre isso a cada execução dos testes.
    aberto e continua em aberto: pedir CPF para conferir identidade criaria mais dado pessoal do
    que o pedido coleta; não conferir permite que terceiro apague dados alheios. A decisão
    precisa ser escrita antes do canal entrar no ar.
-3. **Portabilidade (V)** e **formato de exportação** — não implementados.
+3. **Portabilidade (V)** — **implementada em 2026-12-04**: `GET /export/price-refs` (CSV, JSON e
+   NDJSON acima de 5 mil linhas) e o link "Meus dados" na Tela 1. Campos, recorte, janela, nome do
+   arquivo e o que NÃO entra estão em
+   [`2026-12-04-export-portabilidade-spec.md`](./2026-12-04-export-portabilidade-spec.md). Cada
+   exportação grava uma linha em `audit_log` (ator, recorte, total), sem conteúdo.
 4. **Agendamento** do expurgo por prazo: ver `retention-policy.md`.

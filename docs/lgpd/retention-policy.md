@@ -154,6 +154,9 @@ Declarado para não ser confundido com implementado:
    atrasa no máximo 7 dias; e `Persistent=true` é o que faz o job rodar no próximo boot quando
    a máquina estava desligada.
 2. **Ciclo de vida da conta — fora de escopo declarado (decisão de Jonas, 2026-12-04, D2 = A).**
+   **Atualização (2026-12-05):** a portabilidade já existe (`GET /export/price-refs` e o link na
+   Tela 1), então o pré-requisito da ordem "exportar antes de apagar" está cumprido; o ciclo de
+   vida volta à mesa como decisão de produto, não como bloqueio técnico.
    `users.email` "enquanto houver conta ativa" pressupõe um caminho de encerramento de conta
    que não existe: a exclusão de hoje é a do art. 18, VI (a pedido do titular) e o
    encerramento por iniciativa do titular exige exportação antes da remoção. A ordem

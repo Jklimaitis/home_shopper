@@ -1694,7 +1694,7 @@ divergirem, valem o código, os contratos de `docs/api/` e esta parte.
 | fora de escopo | por quê | onde está registrado |
 |---|---|---|
 | encerramento de conta (ciclo de vida) | depende da exportação existir primeiro | D2, `docs/lgpd/retention-policy.md` §5 |
-| exportação/portabilidade implementada | spec e plano prontos, sem código | `docs/lgpd/2026-12-04-export-portabilidade-{spec,plano}.md` |
+| exportação/portabilidade | **implementada em 2026-12-04** (`GET /export/price-refs` + link na Tela 1) | `docs/lgpd/2026-12-04-export-portabilidade-{spec,plano}.md` |
 | ingestão assíncrona (`GET /receipts/{job_id}`) | decisão **medida**: 204 ms no caminho completo; gatilho de revisão em p95 > 2 s | ADR-0006 (accepted, revisado 2026-12-04) |
 | alerta por e-mail | canal existe no modelo, entrega não | `services/alerts.py` (in-app only) |
 | tela de administração do catálogo | superfície morta removida em 2026-12-04 (D1) | `docs/api/2026-12-04-…` |
@@ -1735,7 +1735,7 @@ divergirem, valem o código, os contratos de `docs/api/` e esta parte.
 **Entrou depois da v2.2:** famílias de produto e alternativas de compra (2026-11-29); fusão de
 produtos com soft-delete (2026-11-28); curadoria de pedidos como tela operacional (2026-12);
 cadastro por convite e verificação de e-mail (`db/031`/`db/032`, 2026-11-29); expurgo de retenção
-agendado; marcar alerta como lido (2026-12-04).
+agendado; marcar alerta como lido (2026-12-04); **exportação do titular** (2026-12-04).
 
 **Saiu por decisão:** a superfície morta de produto (D1, 2026-12-04) e a **camada 3b do
 matching** (sugestão por similaridade), descartada após o passo 0 — candidato ruim custa mais
@@ -1749,8 +1749,9 @@ código a lê** (medido em 2026-12-04). A ADR-0001 a nomeia como casa dos fatos 
 implementação escolheu `presentation_sources` (476 frases, escopo por loja/produto). É o mesmo
 caso do D1: superfície que não tem quem use, e que só pode confundir quem ler o modelo.
 
-**Continua sem implementação:** exportação/portabilidade, ciclo de vida da conta e entrega de
-alerta por e-mail. A **ingestão assíncrona saiu da lista em 2026-12-04**: ficou decidida como
+**Continua sem implementação:** ciclo de vida da conta e entrega de alerta por e-mail.
+A **exportação/portabilidade saiu da lista em 2026-12-04**: rota, CSV/JSON/NDJSON, auditoria e link
+na Tela 1. A **ingestão assíncrona saiu da lista em 2026-12-04**: ficou decidida como
 síncrona com leitura isolada, com gatilho de revisão explícito (ADR-0006).
 
 ### 18.4 O que "pronto" significa neste produto
