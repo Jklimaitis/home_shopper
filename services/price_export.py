@@ -182,6 +182,11 @@ def stream(conn, user_id: str, de: date | None, ate: date | None,
            total: int, formato: str) -> Iterator[str]:
     """Corpo da resposta, linha a linha. Fecha a conexão no fim (ou no erro)."""
     try:
+        # Contexto do titular de novo: a auditoria comita a própria transação, e
+        # o `set_config(..., true)` da abertura é LOCAL — sem isto a RLS devolve
+        # zero linha e o arquivo sai só com cabeçalho.
+        with conn.cursor() as cur:
+            cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
         if formato == "csv":
             yield csv_header()
             for row in iter_rows(conn, user_id, de, ate):
