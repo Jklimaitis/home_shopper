@@ -125,7 +125,8 @@ class TestMatchByBarcode(unittest.TestCase):
     def test_no_gtin_falls_through_to_description(self):
         # No barcode provided -> the GTIN query returns None, description query
         # is the next step.
-        desc_row = ("pres-uuid-2", "prod-uuid-2")
+        # O cupom declara 1 kg: a apresentação do candidato tem de ser 1 kg.
+        desc_row = ("pres-uuid-2", "prod-uuid-2", "FIXED", 1000, "G", None)
         conn = FakeConnection(gtin_row=None, desc_rows=[desc_row])
         result = match_staging_line(conn, raw_description="FEIJAO 1KG")
         self.assertEqual(result.match_source, "DESCRIPTION")
@@ -135,8 +136,9 @@ class TestMatchByBarcode(unittest.TestCase):
 
 class TestMatchByDescription(unittest.TestCase):
     def test_normalized_description_resolves(self):
-        desc_row = ("pres-uuid-3", "prod-uuid-3")
+        desc_row = ("pres-uuid-3", "prod-uuid-3", "FIXED", 500, "G", None)
         conn = FakeConnection(gtin_row=None, desc_rows=[desc_row])
+        # Sem medida no cupom não há contradição: o candidato passa.
         result = match_staging_line(conn, raw_description="  CARNE   MOIDA  ")
         self.assertEqual(result.match_source, "DESCRIPTION")
         self.assertEqual(result.presentation_id, "pres-uuid-3")
@@ -145,7 +147,7 @@ class TestMatchByDescription(unittest.TestCase):
 
     def test_exact_canonical_name_is_proposed_as_candidate(self):
         """Camada 3a: produto já existe com o mesmo nome e apresentação na unidade."""
-        conn = FakeConnection(name_rows=[("pres-uuid-9", "prod-uuid-9")])
+        conn = FakeConnection(name_rows=[("pres-uuid-9", "prod-uuid-9", "FIXED", 500, "G", None)])
         result = match_staging_line(conn, raw_description="BROCOLIS NINJA PU UN",
                                     sale_unit="UN")
         self.assertEqual(result.match_source, "DESCRIPTION")
@@ -154,12 +156,39 @@ class TestMatchByDescription(unittest.TestCase):
         self.assertLess(result.confidence, 0.9, "nome não é tão forte quanto a frase aprendida")
 
     def test_exact_name_with_two_presentations_stays_undecided(self):
-        conn = FakeConnection(name_rows=[("pres-1", "prod-1"), ("pres-2", "prod-1")])
+        conn = FakeConnection(name_rows=[("pres-1", "prod-1", "FIXED", 500, "G", None), ("pres-2", "prod-1", "FIXED", 1000, "G", None)])
         result = match_staging_line(conn, raw_description="BROCOLIS NINJA PU UN",
                                     sale_unit="UN")
         self.assertEqual(result.match_source, "NONE")
         self.assertEqual(result.note.get("reason"), "ambiguous_name")
         self.assertEqual(len(result.note.get("candidates")), 2)
+
+    def test_candidate_whose_measure_contradicts_the_coupon_is_not_proposed(self):
+        """Camada 4: cupom de 200 g não recebe proposta de apresentação de 500 g."""
+        desc_row = ("pres-uuid-7", "prod-uuid-7", "FIXED", 500, "G", None)
+        conn = FakeConnection(desc_rows=[desc_row])
+        result = match_staging_line(conn, raw_description="BISCOITO SINTETICO 200 G",
+                                    sale_unit="UN")
+        self.assertEqual(result.match_source, "NONE")
+        self.assertEqual(result.note.get("reason"), "measure_conflict")
+        self.assertEqual(len(result.note.get("candidates")), 1)
+
+    def test_candidate_with_the_same_measure_is_proposed(self):
+        desc_row = ("pres-uuid-8", "prod-uuid-8", "FIXED", 200, "G", None)
+        conn = FakeConnection(desc_rows=[desc_row])
+        result = match_staging_line(conn, raw_description="BISCOITO SINTETICO 200 G",
+                                    sale_unit="UN")
+        self.assertEqual(result.match_source, "DESCRIPTION")
+        self.assertEqual(result.presentation_id, "pres-uuid-8")
+
+    def test_barcode_wins_even_when_the_printed_measure_differs(self):
+        """GTIN é identidade declarada: a medida do cupom não derruba o vínculo."""
+        conn = FakeConnection(gtin_row=("pres-uuid-5", "prod-uuid-5"),
+                              desc_rows=[("pres-uuid-6", "prod-uuid-6", "FIXED", 900, "G", None)])
+        result = match_staging_line(conn, raw_description="PRODUTO 200 G",
+                                    barcode="7891000100103")
+        self.assertEqual(result.match_source, "BARCODE")
+        self.assertEqual(result.presentation_id, "pres-uuid-5")
 
     def test_no_match_returns_none(self):
         conn = FakeConnection(gtin_row=None)
@@ -201,7 +230,7 @@ class TestMatchNoteVocabulary(unittest.TestCase):
                                        "source_field": "gtin"})
 
     def test_description_records_confidence_in_note(self):
-        conn = FakeConnection(gtin_row=None, desc_rows=[("pres-uuid-3", "prod-uuid-3")])
+        conn = FakeConnection(gtin_row=None, desc_rows=[("pres-uuid-3", "prod-uuid-3", "FIXED", 500, "G", None)])
         result = match_staging_line(conn, raw_description="  CARNE   MOIDA  ")
         self.assertEqual(result.match_source, "DESCRIPTION")
         self.assertEqual(result.note, {"reason": "description", "confidence": 0.9})

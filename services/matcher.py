@@ -22,6 +22,42 @@ def normalize_text(text: str) -> str:  # reexportado de `services.text_norm`
     return _normalize(text)
 
 
+def _medida_confere(descricao: str, kind, quantidade, unidade) -> bool:
+    """O cupom contradiz a apresentação declarada?
+
+    Só filtra quando há evidência dos dois lados: apresentação FIXED com conteúdo
+    e cupom declarando medida da MESMA dimensão (UN contra UN, massa/volume
+    contra massa/volume). Ausência de medida não é contradição — filtrar por
+    falta de dado esconderia justamente os cupons abreviados.
+    """
+    from decimal import Decimal
+
+    from services.presentation import declared_measures
+
+    if (kind or "").upper() != "FIXED" or quantidade is None:
+        return True
+    medidas = declared_measures(descricao or "")
+    if not medidas:
+        return True
+    alvo_unidade = (unidade or "").upper()
+    compativeis = [(q, u) for q, u in medidas if (u == "UN") == (alvo_unidade == "UN")]
+    if not compativeis:
+        return True
+    alvo = Decimal(str(quantidade)).normalize()
+    return all(q == alvo and u == alvo_unidade for q, u in compativeis)
+
+
+def _partir_por_medida(descricao: str, rows) -> tuple[list, list]:
+    """Separa candidatos (compatíveis, contraditórios) pela medida impressa."""
+    bons, ruins = [], []
+    for row in rows:
+        if _medida_confere(descricao, row[2], row[3], row[4]):
+            bons.append(row)
+        else:
+            ruins.append(row)
+    return bons, ruins
+
+
 def barcode_note(source_field: str) -> dict:
     """Motivo do vínculo por código de barras, com a procedência do número.
 
@@ -81,7 +117,9 @@ def match_staging_line(
         formas_busca = variants(normalized_desc, load_synonyms(conn)) if normalized_desc else []
         if normalized_desc:
             cur.execute("""
-                SELECT DISTINCT ps.presentation_id, pr.product_id
+                SELECT DISTINCT ps.presentation_id, pr.product_id,
+                       pr.content_kind::text, pr.content_quantity,
+                       pr.content_unit::text, pr.multipack_quantity
                 FROM presentation_sources ps
                 JOIN presentations pr ON pr.id = ps.presentation_id
                 WHERE ps.description_search = ANY(%s)
@@ -91,6 +129,19 @@ def match_staging_line(
                 LIMIT 2
             """, (formas_busca, store_id, sale_unit))
             rows = cur.fetchall()
+            rows, recusados = _partir_por_medida(raw_description, rows)
+            if not rows and recusados:
+                return MatchResult(
+                    product_id=None, presentation_id=None, match_source="NONE",
+                    confidence=0.0,
+                    note={
+                        "reason": "measure_conflict",
+                        "candidates": [
+                            {"presentation_id": str(r[0]), "product_id": str(r[1])}
+                            for r in recusados
+                        ],
+                    },
+                )
             if len(rows) > 1:
                 return MatchResult(
                     product_id=None,
@@ -129,7 +180,9 @@ def match_staging_line(
             nomes_busca = sorted({normalize_name(formas) for formas in formas_busca}
                                  | {normalize_name(raw_description)})
             cur.execute("""
-            SELECT pr.id, pr.product_id
+            SELECT pr.id, pr.product_id,
+                   pr.content_kind::text, pr.content_quantity,
+                   pr.content_unit::text, pr.multipack_quantity
               FROM products p
               JOIN presentations pr ON pr.product_id = p.id
              WHERE p.merged_into IS NULL
@@ -140,6 +193,19 @@ def match_staging_line(
              LIMIT 2
         """, (nomes_busca, sale_unit, sale_unit))
         por_nome = cur.fetchall()
+        por_nome, recusados_nome = _partir_por_medida(raw_description, por_nome)
+        if not por_nome and recusados_nome:
+            return MatchResult(
+                product_id=None, presentation_id=None, match_source="NONE",
+                confidence=0.0,
+                note={
+                    "reason": "measure_conflict",
+                    "candidates": [
+                        {"presentation_id": str(r[0]), "product_id": str(r[1])}
+                        for r in recusados_nome
+                    ],
+                },
+            )
         if len(por_nome) > 1:
             return MatchResult(
                 product_id=None,

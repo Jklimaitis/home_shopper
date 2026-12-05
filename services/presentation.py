@@ -39,6 +39,24 @@ def truncation_width(lengths) -> int | None:
     return maior if repetidas >= MIN_TRUNCATION_EVIDENCE else None
 
 
+def declared_measures(description: str) -> list[tuple[Decimal, str]]:
+    """Medidas de conteúdo que o cupom declara, já na unidade-base.
+
+    Serve para o matcher NÃO propor candidato cuja apresentação contradiz o que
+    está impresso ("500 g" no cupom contra apresentação de 200 g). Devolve lista
+    vazia quando não há medida — ausência não é contradição.
+    """
+    medidas: list[tuple[Decimal, str]] = []
+    for match in _MEASURE.finditer(description or ""):
+        if match["pack"] is not None:
+            # `2X500G` declara duas embalagens: a medida do conteúdo é 500 G.
+            pass
+        unit, factor = _UNITS[match["unit"].lower()]
+        quantidade = Decimal(match["quantity"].replace(",", ".")) * factor
+        medidas.append((quantidade.normalize(), unit))
+    return medidas
+
+
 def _count_was_cut(description: str, description_width: int | None) -> bool:
     """A contagem `C/N` termina uma descrição que bate a largura da coluna."""
     if description_width is None or len(description) < description_width:
