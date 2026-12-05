@@ -121,17 +121,24 @@ def match_staging_line(
         # aprendida, então um produto criado na curadoria não virava candidato
         # nem para a própria descrição que o originou.
         if formas_busca:
+            # Mesma normalização do nome canônico dos DOIS lados: o nome foi
+            # gravado por `normalize_name` (espaço antes da unidade), então
+            # comparar com `lower(btrim())` perdia `200ML` contra `200 ml`.
+            from services.catalog_curation import normalize_name
+
+            nomes_busca = sorted({normalize_name(formas) for formas in formas_busca}
+                                 | {normalize_name(raw_description)})
             cur.execute("""
             SELECT pr.id, pr.product_id
               FROM products p
               JOIN presentations pr ON pr.product_id = p.id
              WHERE p.merged_into IS NULL
-               AND lower(btrim(p.name)) = ANY(%s)
+               AND app.normalize_name(p.name) = ANY(%s)
                AND (%s::text IS NULL
                     OR pr.sale_unit_recognized::text = upper(btrim(%s::text)))
              ORDER BY pr.created_at
              LIMIT 2
-        """, (formas_busca, sale_unit, sale_unit))
+        """, (nomes_busca, sale_unit, sale_unit))
         por_nome = cur.fetchall()
         if len(por_nome) > 1:
             return MatchResult(

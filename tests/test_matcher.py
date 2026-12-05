@@ -69,7 +69,7 @@ class FakeCursor:
     def fetchall(self):
         if "FROM synonyms" in self._last_sql:
             return list(self._synonym_rows)
-        if "lower(btrim(p.name))" in self._last_sql:
+        if "app.normalize_name(p.name)" in self._last_sql:
             return list(self._name_rows)
         return list(self._desc_rows)
 
