@@ -1418,7 +1418,10 @@ são.
   (ex.: `CALDO SAZON` contra `feijão kicaldo`), com similaridade máxima de 0,70. Em vez dela
   entrou a **camada 3a por nome canônico** com a normalização do próprio catálogo
   (`app.normalize_name`, `db/040`), que cobre **12 das 52** linhas sem inventar nada
-- ✅ Verificação de atributos por categoria — `category_attributes`, eixos no formulário de curadoria
+- ✅ Verificação de atributos — `category_attributes` e eixos no formulário de curadoria; e a **camada 4**
+  entrou como filtro de medida (2026-12-04): candidato cuja apresentação contradiz o conteúdo
+  impresso no cupom não é proposto (`reason=measure_conflict`). Só filtra com evidência dos dois
+  lados; cupom sem medida continua aceito, e GTIN não é derrubado por medida
 - ✅ Decisão: automático (candidato único) vs pendente (ambiguidade / não encontrado) — candidatos
   conflitantes ficam **não selecionados** (`test_conflicting_global_and_store_candidates_remain_unselected`)
 - ✅ Casos de teste da spec de equivalência versionados em `tests/` — 20 testes de matcher
