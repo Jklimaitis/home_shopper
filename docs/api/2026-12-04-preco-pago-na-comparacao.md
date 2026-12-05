@@ -47,7 +47,8 @@ mentira silenciosa, do tipo que estraga a confiança no histórico.
 - O número grande continua sendo `R$ 0,007990/G` (unidade-base) — é o **único comparável** entre
   embalagens de tamanhos diferentes.
 - Abaixo, em texto secundário: `última compra: 400 ml · R$ 24,90 · 31/10/2026`.
-- Peso variável usa a quantidade pesada: `última compra: 0,38 KG · R$ 6,84 · 23/10/2026`.
+- Peso variável usa a quantidade pesada: `última compra: 0,38 kg · R$ 6,84 · 23/10/2026`.
+- Quantidade grande sobe de escala: `1000 ML` → `1 L`, `2500 G` → `2,5 kg`; `500 ml` e `380 g` ficam como estão.
 - `last_purchase` ausente → a linha não mostra o texto (não aparece "R$ 0,00").
 
 O que **não** entra: "economia", "quanto daria para economizar", ranking por valor absoluto —
