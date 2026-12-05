@@ -60,7 +60,19 @@ class MatcherIntegrationTests(unittest.TestCase):
         self.assertEqual(resultado.product_id, product_id)
 
     def test_measure_that_contradicts_the_coupon_is_filtered(self):
-        self._produto("BISC SINT PESADO 500 G", 500, "G")
+        """A frase aprendida aponta 500 g; o cupom imprime 200 g. Não propõe."""
+        product_id = self._produto("BISC SINT PESADO", 500, "G")
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT id FROM presentations WHERE product_id = %s", (product_id,))
+            presentation_id = cur.fetchone()["id"]
+            cur.execute(
+                "INSERT INTO presentation_sources "
+                "(presentation_id, store_id, sale_unit, description_raw, description_search) "
+                "VALUES (%s, NULL, 'UN', 'BISC SINT PESADO 200G', 'bisc sint pesado 200g')",
+                (presentation_id,),
+            )
+        self.conn.commit()
+
         resultado = match_staging_line(self.conn, "BISC SINT PESADO 200G", sale_unit="UN")
         self.assertEqual(resultado.match_source, "NONE")
         self.assertEqual(resultado.note.get("reason"), "measure_conflict")
