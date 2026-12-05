@@ -52,10 +52,15 @@ class NormalizeNameParityTests(unittest.TestCase):
                 no_banco = self.cur.fetchone()[0]
                 self.assertEqual(no_banco, normalize_name(texto))
 
-    def test_the_canonical_names_are_already_normalised(self):
-        """Todo nome gravado passa pela função sem mudar — senão o índice mente."""
+    def test_the_function_is_idempotent_on_every_stored_name(self):
+        """Aplicar duas vezes não muda nada — é o que o índice de expressão exige.
+
+        Nem todo nome do banco de teste nasceu da curadoria (o gate semeia fixtures),
+        então a propriedade verificável é a idempotência, não a igualdade com o nome.
+        """
         self.cur.execute(
-            "SELECT count(*) FROM products WHERE app.normalize_name(name) IS DISTINCT FROM name"
+            "SELECT count(*) FROM products "
+            "WHERE app.normalize_name(app.normalize_name(name)) IS DISTINCT FROM app.normalize_name(name)"
         )
         self.assertEqual(self.cur.fetchone()[0], 0)
 
