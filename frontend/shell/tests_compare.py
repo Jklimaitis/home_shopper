@@ -532,8 +532,20 @@ class PaidPriceTextTests(SimpleTestCase):
                 "paid_total": 6.84, "sale_unit": "KG", "content_kind": "VARIABLE",
             },
         })
-        self.assertIn("0,38 KG", texto)
+        self.assertIn("0,38 kg", texto)
         self.assertIn("R$ 6,84", texto)
+
+    def test_large_quantities_use_the_unit_people_say(self):
+        def rotulo(quantidade, unidade):
+            return comparison._human_quantity(quantidade, unidade)
+
+        self.assertEqual(rotulo(1000, "ML"), "1 L")
+        self.assertEqual(rotulo(1500, "ML"), "1,5 L")
+        self.assertEqual(rotulo(500, "ML"), "500 ml")
+        self.assertEqual(rotulo(1000, "G"), "1 kg")
+        self.assertEqual(rotulo(2500, "G"), "2,5 kg")
+        self.assertEqual(rotulo(380, "G"), "380 g")
+        self.assertEqual(rotulo(1, "UN"), "1 un")
 
     def test_absence_is_empty_and_never_zero(self):
         self.assertEqual(comparison.paid_text({"store_id": "s1"}), "")

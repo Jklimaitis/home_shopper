@@ -215,19 +215,35 @@ def _status_block(status: str, comparison: dict, lines: list[dict], scope: dict)
     }
 
 
+def _human_quantity(quantidade: object, unidade: str) -> str:
+    """`1000 ML` vira `1 L`, `2500 G` vira `2,5 kg` — a unidade que a pessoa usa.
+
+    Não é conversão de dado: é a mesma quantidade escrita na escala em que se
+    fala. Abaixo de 1000 fica como está (`500 ml`, `380 g`), e `UN` nunca sobe.
+    """
+    valor = Decimal(str(quantidade))
+    un = (unidade or "").upper()
+    if un == "ML" and valor >= 1000:
+        rotulo = "L"
+        valor = valor / 1000
+    elif un == "G" and valor >= 1000:
+        rotulo = "kg"
+        valor = valor / 1000
+    else:
+        rotulo = unidade.lower() if unidade else ""
+    texto = f"{valor.normalize():f}".replace(".", ",")
+    return f"{texto} {rotulo}".strip()
+
+
 def _pack_label(ultima: dict) -> str:
     """Quantidade da embalagem comprada, do jeito que a pessoa lê no cupom."""
     quantidade_conteudo = ultima.get("content_quantity")
     if ultima.get("content_kind") == "FIXED" and quantidade_conteudo:
-        unidade = (ultima.get("content_unit") or "").lower()
-        valor = f"{Decimal(str(quantidade_conteudo)).normalize():f}".replace(".", ",")
-        return f"{valor} {unidade}".strip()
+        return _human_quantity(quantidade_conteudo, ultima.get("content_unit") or "")
     quantidade = ultima.get("quantity")
     if quantidade is None:
         return ""
-    unidade = (ultima.get("sale_unit") or "").upper()
-    valor = f"{Decimal(str(quantidade)).normalize():f}".replace(".", ",")
-    return f"{valor} {unidade}".strip()
+    return _human_quantity(quantidade, ultima.get("sale_unit") or "")
 
 
 def paid_text(row: dict) -> str:
