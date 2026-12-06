@@ -128,6 +128,13 @@ Consumo previsto (card `[TASK-FE-BRAND]`, não implementado aqui): o `brand` da
 lista alimenta direto `GET /products?brand=<valor>`, com "todas" mandando o
 parâmetro vazio ou ausente.
 
+> **Nota de atualização (2026-12-06).** O parágrafo acima é o estado de 2026-11-01 e ficou como
+> registro histórico: **o consumo foi implementado**. A Tela 2 lê `GET /brands`
+> (`frontend/shell/compare_views.py:269`), monta o `<select>` com "Todas as marcas"
+> (`frontend/shell/brand.py:180`, template `frontend/templates/components/product_brand.html`) e
+> manda `?brand=` por `frontend/shell/api_client.py:308-322`; "todas" chega como valor vazio e não
+> vira parâmetro. Coberto por `frontend/shell/tests_brand.py`.
+
 ---
 
 ## 4. Decisões declaradas (e o que foi descartado)
