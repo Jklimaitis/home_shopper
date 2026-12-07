@@ -166,8 +166,8 @@ def build_sql(user_id: str | None) -> str:
 # Quando o job não roda depois de uma consolidação, a tabela fica atrás da view
 # e NADA avisa: a Tela 2, o "preço pago" e a exportação trabalham com uma foto
 # mais velha do que o dado permite (medido em 2026-12-07: 28 referências de
-# 2026-10-31 faltando, 8 dias de silêncio). Este modo é o aviso: mede e sai com
-# código 1 quando há defasagem, sem emitir SQL de escrita e sem tocar o banco.
+# 2026-10-31 faltando, com a referência mais nova da tabela em 2026-10-23). Este
+# modo é o aviso: mede e sai com código 1 quando há defasagem.
 #
 # A pergunta que ele responde é a mesma do batch: para cada chave da view, já
 # existe linha em `price_refs` com os mesmos valores? O que falta é o que o
