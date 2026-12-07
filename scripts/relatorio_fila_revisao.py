@@ -129,7 +129,21 @@ SELECT p.id,
            AS apresentacoes,
        EXISTS (SELECT 1 FROM presentations x
                 WHERE x.product_id = p.id
-                  AND x.sale_unit_recognized::text = %s) AS tem_unidade
+                  AND x.sale_unit_recognized::text = %s) AS tem_unidade,
+       -- A apresentação na unidade da linha, com o conteúdo declarado: sem o
+       -- tamanho, "200 g" e "400 g" leem iguais e o candidato vira armadilha.
+       -- O corte dos zeros de escala é só de apresentação ("1000.000000ml" não
+       -- é o que uma pessoa lê; "1 l" é).
+       (SELECT string_agg(DISTINCT
+                   CASE WHEN x.content_quantity IS NULL THEN 'conteúdo não declarado'
+                        ELSE (CASE WHEN position('.' in x.content_quantity::text) > 0
+                                   THEN rtrim(rtrim(x.content_quantity::text, '0'), '.')
+                                   ELSE x.content_quantity::text END)
+                             || lower(coalesce(x.content_unit::text, ''))
+                   END, ', ')
+          FROM presentations x
+         WHERE x.product_id = p.id
+           AND x.sale_unit_recognized::text = %s) AS conteudo_na_unidade
   FROM products p
  WHERE p.merged_into IS NULL
    AND (NOT %s::boolean OR EXISTS (
@@ -285,7 +299,7 @@ def candidatos(
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             CANDIDATOS_SQL,
-            (descricao, unidade, filtrar_unidade, unidade, min_score, limite),
+            (descricao, unidade, unidade, filtrar_unidade, unidade, min_score, limite),
         )
         return [
             {
@@ -295,6 +309,7 @@ def candidatos(
                 "unidade_base": row["base_unit"],
                 "score": round(float(row["score"]), 3),
                 "apresentacoes": row["apresentacoes"],
+                "conteudo": row["conteudo_na_unidade"] or "",
                 "tem_unidade_da_linha": bool(row["tem_unidade"]),
             }
             for row in cur.fetchall()
@@ -423,9 +438,10 @@ CSV_CAMPOS = [
 
 
 def _render_candidato(cand: dict) -> str:
-    marca = f" / {cand['marca']}" if cand["marca"] else ""
+    marca = f" / {cand['marca']}" if cand.get("marca") else ""
+    conteudo = f", {cand['conteudo']}" if cand.get("conteudo") else ""
     unidade = "unidade ok" if cand["tem_unidade_da_linha"] else "sem unidade da linha"
-    return f"{cand['nome']}{marca} ({cand['score']:.2f}; {unidade})"
+    return f"{cand['nome']}{marca} ({cand['score']:.2f}; {unidade}{conteudo})"
 
 
 def escrever_csv(caminho: str, relatorio: dict) -> int:

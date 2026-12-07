@@ -230,7 +230,8 @@ class TestPlanilha(unittest.TestCase):
                     "candidatos": [
                         {"product_id": "p", "nome": "BOMBOM NESTLE 220G",
                          "marca": "Nestlé", "unidade_base": "G", "score": 0.81,
-                         "apresentacoes": 2, "tem_unidade_da_linha": True}
+                         "apresentacoes": 2, "conteudo": "220g",
+                         "tem_unidade_da_linha": True}
                     ],
                 }
             ],
@@ -302,8 +303,8 @@ class RelatorioIntegracaoTest(unittest.TestCase):
                 cur.execute(
                     """
                     INSERT INTO products (id, name, category_id, base_unit)
-                    VALUES (%s, 'ARROZ BRANCO TIPO 1 5KG', %s, 'G')
-                    ON CONFLICT (name, brand) DO NOTHING
+                    VALUES (%s, 'ARROZ FILA REVISAO 5KG', %s, 'G')
+                    ON CONFLICT (id) DO NOTHING
                     """,
                     (PRODUTO_ID, CATEGORY_ID),
                 )
@@ -357,6 +358,8 @@ class RelatorioIntegracaoTest(unittest.TestCase):
                      APRESENTACAO_ID, "PENDING"),
                     # 5. decisão já tomada: não é nenhum produto existente
                     (5, "BOLINHO QUEIJO KG", "KG", "0.5", "69.99", None, None, "NO_MATCH"),
+                    # 6. sem produto, mas com candidato real no catálogo sintético
+                    (6, "ARROZ FILA REVISAO 5KG", "PC", "1", "20.00", None, None, "PENDING"),
                 ]
                 for (no, descr, unidade, qtd, preco, prod, pres, estado) in linhas:
                     cur.execute(
@@ -394,13 +397,29 @@ class RelatorioIntegracaoTest(unittest.TestCase):
     def test_baldes_da_nota_sintetica(self):
         relatorio = self._relatorio()
         linhas = [l for l in relatorio["linhas"] if l["nota"] == self.receipt]
-        self.assertEqual(len(linhas), 5)
+        self.assertEqual(len(linhas), 6)
         por_linha = {l["linha"]: l["bucket"] for l in linhas}
         self.assertEqual(por_linha[1], "sem_produto")
         self.assertEqual(por_linha[2], "sem_apresentacao")
         self.assertEqual(por_linha[3], "pronta_para_confirmar")
         self.assertEqual(por_linha[4], "pronta_para_confirmar")
         self.assertEqual(por_linha[5], "marcada_sem_correspondencia")
+        self.assertEqual(por_linha[6], "sem_produto")
+
+    def test_candidato_traz_o_conteudo_da_apresentacao(self):
+        # Sem o tamanho, "200 g" e "400 g" leem iguais e o candidato vira armadilha.
+        relatorio = self._relatorio()
+        decisao = [
+            d for d in relatorio["decisoes"]
+            if d["bucket"] == "sem_produto"
+            and any(ref["nota"] == self.receipt and ref["linha"] == 6
+                    for ref in d["linhas"])
+        ]
+        self.assertEqual(len(decisao), 1)
+        candidatos = decisao[0]["candidatos"]
+        self.assertTrue(candidatos, "o produto sintético deveria aparecer como candidato")
+        self.assertTrue(candidatos[0]["tem_unidade_da_linha"])
+        self.assertIn("5000g", candidatos[0]["conteudo"])
 
     def test_mesma_descricao_e_uma_decisao(self):
         relatorio = self._relatorio()
