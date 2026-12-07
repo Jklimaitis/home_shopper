@@ -26,6 +26,7 @@ What is being pinned down, and why it is worth a test
 """
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -134,6 +135,80 @@ class TestUserScope(unittest.TestCase):
     def test_invalid_uuid_is_refused(self):
         with self.assertRaises(SystemExit):
             load_price_refs.build_sql("not-a-uuid")
+
+
+class TestCheckSemEscrever(unittest.TestCase):
+    """`--check`: mede a defasagem e não escreve nada.
+
+    O defeito que ele cobre (medido em 2026-12-07): a nota do Pirueta foi
+    consolidada em 2026-12-04 e o job não rodou depois — 28 referências ficaram
+    fora de `price_refs` sem nenhum aviso. O check existe para o silêncio não
+    repetir, e por isso ele não pode emitir SQL de escrita.
+    """
+
+    def test_check_sql_e_somente_leitura(self):
+        sql = load_price_refs.build_check_sql(None)
+        limpo = "\n".join(linha.split("--")[0] for linha in sql.splitlines())
+        instrucoes = {
+            m.group(1).upper()
+            for m in re.finditer(
+                r"\b(select|insert|update|delete|truncate|drop|alter|create)\b",
+                limpo,
+                re.I,
+            )
+        }
+        self.assertEqual(instrucoes, {"SELECT"})
+
+    def test_check_recorta_por_titular(self):
+        uid = "00000000-0000-0000-0000-000000000001"
+        sql = load_price_refs.build_check_sql(uid)
+        self.assertIn(f"WHERE v.user_id = '{uid}'::uuid", sql)
+
+    def test_check_recusa_uuid_invalido(self):
+        with self.assertRaises(SystemExit):
+            load_price_refs.build_check_sql("nao-e-uuid")
+
+    def test_codigo_de_saida(self):
+        self.assertEqual(load_price_refs.avaliar({"faltando": 0, "atualizaria": 0}), 0)
+        self.assertEqual(load_price_refs.avaliar({"faltando": 28, "atualizaria": 0}), 1)
+        self.assertEqual(load_price_refs.avaliar({"faltando": 0, "atualizaria": 3}), 1)
+
+    def test_verificar_le_uma_linha_e_fecha_o_cursor(self):
+        class FakeCursor:
+            def __init__(self):
+                self.sql = None
+                self.closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.closed = True
+                return False
+
+            def execute(self, sql, *args):
+                self.sql = sql
+
+            def fetchone(self):
+                return (28, 0, 577)
+
+        class FakeConn:
+            def __init__(self):
+                self.cursor_obj = FakeCursor()
+
+            def cursor(self):
+                return self.cursor_obj
+
+            def close(self):  # pragma: no cover - conexão injetada não fecha
+                raise AssertionError("conexão injetada não deve ser fechada")
+
+        conn = FakeConn()
+        resultado = load_price_refs.verificar(None, conn=conn)
+        self.assertEqual(resultado["faltando"], 28)
+        self.assertEqual(resultado["chaves"], 577)
+        self.assertEqual(resultado["codigo"], 1)
+        self.assertIn("v_price_aggregation", conn.cursor_obj.sql)
+        self.assertTrue(conn.cursor_obj.closed)
 
 
 if __name__ == "__main__":

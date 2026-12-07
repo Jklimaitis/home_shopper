@@ -68,10 +68,22 @@ Output -- SQL on stdout, applied with the same client the README documents:
 Nothing here is personal data -- the batch reads no receipt and writes no access
 key -- so the SQL is plain and safe to log. For the canonical database the run
 still needs Jonas's go (TASK-DM-019): prove it on a disposable base first.
+
+Checking without writing -- `--check`
+-------------------------------------
+`price_refs` is written by a JOB, not a trigger (ADR-0003 5). When the job does
+not run after a consolidation, the table silently falls behind the view that
+feeds it: the comparison screen, the "price paid" and the export then read an
+older picture than the data allows. `--check` measures that gap in a read-only
+session and exits 1 when there is anything to materialise -- no SQL on stdout,
+nothing written:
+
+    python3 scripts/load_price_refs.py --check      # 0 = em dia, 1 = defasado
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 
@@ -147,6 +159,106 @@ def build_sql(user_id: str | None) -> str:
     return BATCH_SQL % {"user_filter": user_filter}
 
 
+# ---------------------------------------------------------------------------
+# --check: a defasagem medida sem escrever
+# ---------------------------------------------------------------------------
+# Por que existe: `price_refs` é escrito por job, não por gatilho (ADR-0003 5).
+# Quando o job não roda depois de uma consolidação, a tabela fica atrás da view
+# e NADA avisa: a Tela 2, o "preço pago" e a exportação trabalham com uma foto
+# mais velha do que o dado permite (medido em 2026-12-07: 28 referências de
+# 2026-10-31 faltando, 8 dias de silêncio). Este modo é o aviso: mede e sai com
+# código 1 quando há defasagem, sem emitir SQL de escrita e sem tocar o banco.
+#
+# A pergunta que ele responde é a mesma do batch: para cada chave da view, já
+# existe linha em `price_refs` com os mesmos valores? O que falta é o que o
+# batch inseriria; o que difere é o que ele atualizaria.
+CHECK_SQL = """
+WITH diff AS (
+    SELECT
+        (r.product_id IS NULL)                       AS falta,
+        (r.product_id IS NOT NULL
+         AND (r.base_price, r.base_unit)
+             IS DISTINCT FROM (v.weighted_price, v.base_unit)) AS difere
+      FROM v_price_aggregation v
+      LEFT JOIN price_refs r
+        ON r.user_id = v.user_id AND r.product_id = v.product_id
+       AND r.store_id = v.store_id AND r.ref_date = v.ref_date
+     %(user_filter)s
+)
+SELECT count(*) FILTER (WHERE falta)      AS faltando,
+       count(*) FILTER (WHERE difere)     AS atualizaria,
+       count(*)                           AS chaves
+  FROM diff
+"""
+
+
+def build_check_sql(user_id: str | None) -> str:
+    """A consulta do `--check`, opcionalmente recortada por titular."""
+    if user_id is None:
+        user_filter = ""
+    else:
+        if not _UUID_RE.match(user_id):
+            raise SystemExit(f"error: --user-id is not a UUID: {user_id!r}")
+        user_filter = f"WHERE v.user_id = '{user_id}'::uuid\n"
+    return CHECK_SQL % {"user_filter": user_filter}
+
+
+def avaliar(check: dict) -> int:
+    """Código de saída do `--check`: 0 quando a tabela alcança a view."""
+    faltando = int(check.get("faltando") or 0)
+    atualizaria = int(check.get("atualizaria") or 0)
+    return 0 if faltando == 0 and atualizaria == 0 else 1
+
+
+def _connect_readonly():
+    """Conexão em sessão read-only, com o mesmo TLS de `api/database.py`."""
+    import psycopg2
+
+    ssl_mode = os.environ.get("DB_SSL_MODE", "prefer")
+    ssl_root_cert = os.environ.get("DB_SSL_ROOT_CERT", "").strip()
+    if ssl_mode == "verify-full" and not ssl_root_cert:
+        raise SystemExit(
+            "error: DB_SSL_MODE=verify-full exige DB_SSL_ROOT_CERT (CA do banco)"
+        )
+    args = dict(
+        host=os.environ.get("DB_HOST", "localhost"),
+        port=int(os.environ.get("DB_PORT", "5432")),
+        dbname=os.environ.get("DB_NAME", "home_shopper"),
+        user=os.environ.get("DB_USER", "home_shopper"),
+        password=os.environ.get("DB_PASSWORD", ""),
+        sslmode=ssl_mode,
+    )
+    if ssl_root_cert:
+        args["sslrootcert"] = ssl_root_cert
+    conn = psycopg2.connect(**args)
+    conn.set_session(readonly=True)
+    return conn
+
+
+def verificar(user_id: str | None = None, *, conn=None) -> dict:
+    """Mede a defasagem e devolve os números (e o código de saída em `codigo`).
+
+    `conn` existe para o teste provar a leitura sem banco; no uso real abre uma
+    conexão própria, read-only, e fecha.
+    """
+    propria = conn is None
+    if propria:
+        conn = _connect_readonly()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(build_check_sql(user_id))
+            faltando, atualizaria, chaves = cur.fetchone()
+    finally:
+        if propria:
+            conn.close()
+    return {
+        "faltando": int(faltando),
+        "atualizaria": int(atualizaria),
+        "chaves": int(chaves),
+        "codigo": avaliar({"faltando": faltando, "atualizaria": atualizaria}),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate the SQL that populates price_refs "
@@ -157,7 +269,27 @@ def main() -> int:
     parser.add_argument("--no-transaction", dest="transaction",
                         action="store_false",
                         help="emit bare statements (no BEGIN/COMMIT)")
+    parser.add_argument("--check", action="store_true",
+                        help="mede a defasagem price_refs x v_price_aggregation "
+                             "sem escrever; sai 1 quando há o que materializar")
     args = parser.parse_args()
+
+    if args.check:
+        resultado = verificar(args.user_id)
+        print(
+            f"price_refs: {resultado['chaves']} chave(s) na view · "
+            f"{resultado['faltando']} faltando · "
+            f"{resultado['atualizaria']} com valor divergente",
+            file=sys.stderr,
+        )
+        if resultado["codigo"]:
+            print(
+                "# defasagem: rode `scripts/load_price_refs.py` e aplique o SQL",
+                file=sys.stderr,
+            )
+        else:
+            print("# em dia: a tabela alcança a view", file=sys.stderr)
+        return resultado["codigo"]
 
     statements = []
     if args.transaction:
