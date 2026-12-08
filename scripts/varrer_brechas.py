@@ -36,6 +36,8 @@ CODE_DIRS = ("api", "services", "scripts", "frontend/shell")
 SKIP_DIRS = {".venv", ".worktrees", "__pycache__", ".git", "node_modules"}
 # Documentos que declaram pendência: raiz do repositório + docs/.
 DOC_GLOBS = ("*.md", "docs/**/*.md")
+# Onde mora a decisão sobre o que já foi julgado (N-05 e as noites seguintes).
+REGISTRO_REL = Path("docs/varredura/pendencias-aceitas.json")
 
 _ROUTE_RE = re.compile(r'^@app\.(get|post|patch|put|delete)\("([^"]+)"')
 _CALL_RE = re.compile(r'_request\(\s*"(GET|POST|PATCH|PUT|DELETE)"\s*,\s*f?"([^"]+)"')
@@ -77,9 +79,9 @@ def _files(base: Path, suffix: str) -> list[Path]:
     return sorted(c for c in base.rglob(f"*{suffix}") if c.is_file() and not _ignorar(c))
 
 
-def _rel(path: Path) -> str:
+def _rel(path: Path, base: Path | None = None) -> str:
     try:
-        return str(path.relative_to(ROOT))
+        return str(path.relative_to(base or ROOT))
     except ValueError:
         return str(path)
 
@@ -219,10 +221,46 @@ def detectar_estados_sem_saida(codigo: str) -> list[dict]:
     return achados
 
 
-def detectar_pendencias_declaradas() -> list[dict]:
+def carregar_registro(base: Path | None = None) -> list[dict]:
+    """Pendências declaradas que já foram julgadas (o registro durável).
+
+    Três passadas noturnas classificaram as mesmas frases à mão (N-05, mais as
+    de 2026-12-06 e 2026-12-07) e todas voltaram como achado na noite seguinte:
+    sem lugar onde a decisão mora, o relatório repete o trabalho e a pessoa
+    relê o mesmo documento. O registro é um JSON com `arquivo` + `trecho`
+    (substring da linha), `etiqueta`, `justificativa` e `decidido_em`.
+
+    Registro ausente não é erro: a varredura volta a tratar tudo como nova.
+    """
+    caminho = (base or ROOT) / REGISTRO_REL
+    if not caminho.is_file():
+        return []
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    entradas = dados.get("pendencias_aceitas", [])
+    if not isinstance(entradas, list):
+        raise SystemExit(f"{REGISTRO_REL}: 'pendencias_aceitas' tem de ser lista")
+    return entradas
+
+
+def _casa_registro(arquivo_rel: str, limpa: str, registro: list[dict]) -> dict | None:
+    for entrada in registro:
+        if entrada.get("arquivo") != arquivo_rel:
+            continue
+        trecho = (entrada.get("trecho") or "").strip()
+        if trecho and trecho.lower() in limpa.lower():
+            return entrada
+    return None
+
+
+def detectar_pendencias_declaradas(
+    base: Path | None = None, registro: list[dict] | None = None
+) -> list[dict]:
+    raiz = base or ROOT
+    aceitas = carregar_registro(raiz) if registro is None else registro
     achados = []
+    usadas: set[int] = set()
     for padrao in DOC_GLOBS:
-        for arquivo in sorted(ROOT.glob(padrao)):
+        for arquivo in sorted(raiz.glob(padrao)):
             if not arquivo.is_file() or _ignorar(arquivo):
                 continue
             for numero, linha in enumerate(
@@ -236,11 +274,39 @@ def detectar_pendencias_declaradas() -> list[dict]:
                 if "PENDENTE" in limpa:
                     continue
                 if (_PENDENCIA_RE.search(limpa) or _MARCADOR_RE.search(limpa)) and len(limpa) > 25:
+                    rel = _rel(arquivo, raiz)
+                    entrada = _casa_registro(rel, limpa, aceitas)
+                    if entrada is not None:
+                        usadas.add(id(entrada))
+                        achados.append({
+                            "tipo": "pendência aceita",
+                            "evidencia": f"{rel}:{numero}",
+                            "detalhe": f"[{entrada.get('etiqueta', 'aceita')}] {limpa[:200]}",
+                        })
+                        continue
                     achados.append({
                         "tipo": "pendência declarada",
-                        "evidencia": f"{_rel(arquivo)}:{numero}",
+                        "evidencia": f"{rel}:{numero}",
                         "detalhe": limpa[:220],
                     })
+
+    # O registro não pode apodrecer: entrada que não casa com nada é um pedido
+    # de revisão (o documento mudou) e sai como UM achado, com a lista.
+    orfas = [
+        f"{e.get('arquivo')} · {(e.get('trecho') or '')[:60]}"
+        for e in aceitas
+        if id(e) not in usadas
+    ]
+    if orfas:
+        achados.append({
+            "tipo": "registro órfão",
+            "evidencia": str(REGISTRO_REL),
+            "detalhe": (
+                f"{len(orfas)} entrada(s) do registro não casam com nenhuma linha: "
+                + "; ".join(orfas[:8]) + ("…" if len(orfas) > 8 else "")
+                + " -- revisar (documento mudou ou a pendência foi resolvida)"
+            ),
+        })
     return achados
 
 
