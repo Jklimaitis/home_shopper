@@ -192,6 +192,9 @@ class ApplyTest(unittest.TestCase):
         self.assertNotIn(str(self.alvo), auditoria,
                          "o caminho do cupom nao pode entrar na auditoria")
         self.assertIn("'file_path', 'redacted'", auditoria)
+        # last_purged_at do alvo DELETE_FILE passa a registrar a execucao.
+        self.assertIn("UPDATE retention_policy SET last_purged_at = now()", sql)
+        self.assertIn("table_name = 'staging_receipts'", sql)
 
     def test_alvo_fora_das_raizes_recusa_e_nao_apaga(self):
         fora = self.tmp / "fora.json"

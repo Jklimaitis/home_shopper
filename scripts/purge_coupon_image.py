@@ -316,6 +316,16 @@ def main(argv: list[str] | None = None) -> int:
                 ausentes += 1
                 existia = False
             comandos.append(sql_expurgo(record_id, caminho, existia, motivo))
+        if plano:
+            # Rastro de "a politica agiu", igual ao purge_expired.py: sem isto a
+            # coluna `last_purged_at` do alvo DELETE_FILE nunca sai de NULL e
+            # ninguem sabe quando este expurgo rodou de verdade. So muda quando
+            # houve alvo -- 0 expurgado nao e execucao bem-sucedida.
+            comandos.append(
+                "UPDATE retention_policy SET last_purged_at = now()"
+                " WHERE table_name = 'staging_receipts'"
+                "   AND column_name = 'file_path';"
+            )
         comandos.append("COMMIT;")
         rc.rodar_sql(args, "\n".join(comandos))
 
