@@ -333,6 +333,7 @@ def _export_unavailable():
     )
 
 
+@require_safe
 def export_prices(request):
     """Entrega o arquivo de exportação do titular (LGPD art. 18, V).
 
