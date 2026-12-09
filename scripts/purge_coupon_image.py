@@ -35,10 +35,20 @@ Guarda de contencao (por que o caminho do banco nao e obedecido cegamente)
 -------------------------------------------------------------------------
 O caminho vem de uma coluna do banco. Apagar um caminho arbitrario a partir
 disso seria um jeito silencioso de transformar dado em comando. Por isso o alvo
-tem de resolver DENTRO da raiz de armazenamento (`STORAGE_DIR` no ambiente,
-`--storage-dir`, ou `./storage` na raiz do repo). Fora dela: recusa, nada e
-apagado e nada e zerado para aquele alvo (zerar sem apagar deixaria o arquivo
-orfao).
+tem de resolver DENTRO de uma das raizes de armazenamento declaradas. Fora
+delas: recusa, nada e apagado e nada e zerado para aquele alvo (zerar sem
+apagar deixaria o arquivo orfao).
+
+Sao duas raizes, e a segunda existe por um defeito real: a foto do cupom fica
+em `storage` (o upload), mas o payload preservado da ingestao fica em
+`HS_INGEST_PRESERVE_DIR` (default `~/.local/share/home_shopper/private/
+receipt-audit/ingest`, o mesmo destino que `scripts/ingest_receipt.py` usa).
+Com uma raiz so, todo `file_path` que apontava para a copia preservada era
+recusado -- e o job semanal passou a falhar inteiro com 3 alvos vencidos,
+deixando cupom com CPF, endereco e cesta no disco depois do prazo. Raizes
+extras entram por `--extra-root` (repetivel) ou `STORAGE_EXTRA_DIRS`
+(separado por `:`); a comparacao e por caminho resolvido, entao `..`, symlink
+e prefixo parecido (`storage-evil`) nao passam.
 
 Dry-run e o padrao: sem `--apply` o script so LE o banco e faz `stat` no disco.
 
@@ -83,6 +93,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import retention_common as rc  # noqa: E402
 
 ENV_STORAGE = "STORAGE_DIR"
+ENV_EXTRA = "STORAGE_EXTRA_DIRS"
+# Mesma variavel e mesmo default de `scripts/ingest_receipt.py`: o payload
+# preservado que vira `file_path` de `staging_receipts` mora aqui, nao em
+# `storage`. Uma lista de raizes so com `storage` recusava esses alvos.
+ENV_PRESERVE = "HS_INGEST_PRESERVE_DIR"
 ACAO = "DELETE_FILE"
 
 UUID_RE = re.compile(
@@ -121,6 +136,48 @@ def raiz_armazenamento(args) -> Path:
     return Path(os.path.normpath(raiz))
 
 
+def raiz_preservado() -> Path:
+    """Onde `ingest_receipt.py` grava a copia duravel do payload.
+
+    Mesmo nome de variavel e mesmo default: se a ingestao mudar de lugar, o
+    expurgo acompanha sem uma segunda constante para esquecer.
+    """
+    bruto = os.environ.get(ENV_PRESERVE)
+    caminho = Path(bruto) if bruto else (
+        Path.home() / ".local/share/home_shopper/private/receipt-audit/ingest"
+    )
+    return Path(os.path.normpath(caminho))
+
+
+def raizes_armazenamento(args) -> list[Path]:
+    """Raizes onde o expurgo pode apagar: a primaria, as extras e a preservada.
+
+    Ordem: `--storage-dir`/`STORAGE_DIR` (onde o caminho relativo resolve),
+    `--extra-root` e `STORAGE_EXTRA_DIRS` (declaracao explicita do operador) e
+    por fim a raiz da ingestao. Duplicata sai; caminho relativo das extras sai
+    da raiz do repo, como a primaria.
+    """
+    candidatos: list[Path] = [raiz_armazenamento(args)]
+    extras: list[str] = list(args.extra_root or [])
+    if os.environ.get(ENV_EXTRA):
+        extras.extend(p for p in os.environ[ENV_EXTRA].split(os.pathsep) if p.strip())
+    for bruto in extras:
+        caminho = Path(bruto)
+        candidatos.append(caminho if caminho.is_absolute() else rc.raiz_do_repo() / caminho)
+    candidatos.append(raiz_preservado())
+
+    raizes: list[Path] = []
+    vistos: set[str] = set()
+    for caminho in candidatos:
+        normal = Path(os.path.normpath(caminho))
+        chave = str(Path(normal).resolve()) if normal.exists() else str(normal)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        raizes.append(normal)
+    return raizes
+
+
 def resolver(alvo_bruto: str, raiz: Path) -> Path:
     alvo = Path(alvo_bruto)
     return alvo if alvo.is_absolute() else raiz / alvo
@@ -131,6 +188,10 @@ def dentro(caminho: Path, raiz: Path) -> bool:
         return caminho.resolve().is_relative_to(raiz.resolve())
     except (OSError, ValueError):
         return False
+
+
+def dentro_de_alguma(caminho: Path, raizes: list[Path]) -> bool:
+    return any(dentro(caminho, raiz) for raiz in raizes)
 
 
 def sql_expurgo(record_id: str, caminho: str, existia: bool, motivo: str) -> str:
@@ -172,6 +233,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="executa (apaga o arquivo e grava no banco); sem a flag, so o plano")
     ap.add_argument("--storage-dir", metavar="DIR",
                     help=f"raiz do armazenamento (default: ${ENV_STORAGE} ou ./storage)")
+    ap.add_argument("--extra-root", metavar="DIR", action="append", default=None,
+                    help="raiz adicional de armazenamento (repetivel; tambem via "
+                         f"${ENV_EXTRA}). A raiz da ingestao ({ENV_PRESERVE}) entra sozinha")
     ap.add_argument("--user-id", metavar="UUID",
                     help="modo art. 18, VI: todas as imagens do titular, sem janela. "
                          "Rode ANTES do DELETE FROM users (o cascade apaga os caminhos)")
@@ -180,6 +244,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         raiz = raiz_armazenamento(args)
+        raizes = raizes_armazenamento(args)
 
         if args.user_id:
             if not UUID_RE.match(args.user_id):
@@ -196,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
             fila = rc.linhas(rc.rodar_sql(args, SQL_FILA))
 
         print(f"RAIZ DE ARMAZENAMENTO: {raiz}")
+        for extra in raizes[1:]:
+            print(f"  + raiz adicional     : {extra}")
         if not fila:
             print("  (vazia)")
             print()
@@ -214,9 +281,10 @@ def main(argv: list[str] | None = None) -> int:
                 plano.append((record_id, caminho, Path(), "vazio"))
                 continue
             alvo = resolver(caminho, raiz)
-            if not dentro(alvo, raiz):
+            if not dentro_de_alguma(alvo, raizes):
                 recusas.append(
-                    f"{record_id}: {caminho!r} resolve para fora de {raiz} -- "
+                    f"{record_id}: {caminho!r} resolve para fora das raizes "
+                    f"[{', '.join(str(r) for r in raizes)}] -- "
                     "recusado (nada apagado, caminho NAO zerado)"
                 )
                 continue
@@ -248,6 +316,16 @@ def main(argv: list[str] | None = None) -> int:
                 ausentes += 1
                 existia = False
             comandos.append(sql_expurgo(record_id, caminho, existia, motivo))
+        if plano:
+            # Rastro de "a politica agiu", igual ao purge_expired.py: sem isto a
+            # coluna `last_purged_at` do alvo DELETE_FILE nunca sai de NULL e
+            # ninguem sabe quando este expurgo rodou de verdade. So muda quando
+            # houve alvo -- 0 expurgado nao e execucao bem-sucedida.
+            comandos.append(
+                "UPDATE retention_policy SET last_purged_at = now()"
+                " WHERE table_name = 'staging_receipts'"
+                "   AND column_name = 'file_path';"
+            )
         comandos.append("COMMIT;")
         rc.rodar_sql(args, "\n".join(comandos))
 
