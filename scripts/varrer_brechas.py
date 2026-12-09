@@ -21,6 +21,7 @@ Uso: `python scripts/varrer_brechas.py [--json PATH] [--md PATH] [--quiet]`
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -43,7 +44,6 @@ _CALL_RE = re.compile(r'_request\(\s*"(GET|POST|PATCH|PUT|DELETE)"\s*,\s*f?"([^"
 # convenção do módulo ("`GET /products` — ..."). Ler as duas fontes evita o
 # falso positivo em massa de "rota sem tela" para tudo que usa variável.
 _DOC_ROUTE_RE = re.compile(r"`(GET|POST|PATCH|PUT|DELETE) (/[^`\s]+)`")
-_SKIP_RE = re.compile(r"raise unittest\.SkipTest\(([^)]*)\)")
 # Só frases que dizem "isto não está no código". A palavra "pendente" solta é
 # vocabulário do domínio (o estado PENDENTE da revisão) e num PRD aparece
 # centenas de vezes: usá-la como gatilho produzia 250 falsos positivos em 298
@@ -244,27 +244,97 @@ def detectar_pendencias_declaradas() -> list[dict]:
     return achados
 
 
-def detectar_testes_pulados() -> list[dict]:
-    """Um achado só, com a contagem: teste que pula em silêncio não é 37 brechas.
+def _nome_do_skip(func: ast.AST) -> str:
+    """`unittest.SkipTest` e `SkipTest` contam igual."""
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return getattr(func, "id", "")
 
-    O que interessa é a pergunta "quantos testes provam o quê, quando o banco
-    descartável não sobe?" — não a linha de cada `SkipTest`.
+
+def _testes_de(node: ast.AST) -> int:
+    """Quantos `def test_*` existem dentro do nó (classe ou função)."""
+    return sum(
+        1 for filho in ast.walk(node)
+        if isinstance(filho, ast.FunctionDef) and filho.name.startswith("test_")
+    )
+
+
+def _base_nome(base: ast.AST) -> str:
+    """`Base` e `modulo.Base` viram o mesmo nome para casar herança."""
+    if isinstance(base, ast.Name):
+        return base.id
+    if isinstance(base, ast.Attribute):
+        return base.attr
+    return ""
+
+
+def detectar_testes_pulados(raiz: Path | None = None) -> list[dict]:
+    """Guarda de DSN: quantos testes só provam com banco descartável.
+
+    Contar `raise unittest.SkipTest` sozinho não mede cobertura: a guarda mora
+    no `setUpClass` e derruba a classe inteira. O número que interessa é o de
+    métodos de teste atrás da guarda. E o texto não pode chamá-los de
+    "pulados": no gate, com os bancos descartáveis, eles rodam e o placar é
+    zero pulado — o que existe é uma suíte local menor do que a real.
     """
-    arquivos = []
-    total = 0
-    for arquivo in _files(ROOT / "tests", ".py"):
-        texto = arquivo.read_text(encoding="utf-8", errors="ignore")
-        quantos = len(_SKIP_RE.findall(texto))
-        if quantos:
-            total += quantos
-            arquivos.append(f"{_rel(arquivo)} ({quantos})")
-    if not total:
+    pasta = raiz or (ROOT / "tests")
+    guardas = 0
+    condicionais = 0
+    por_arquivo: list[tuple[str, int]] = []
+    for arquivo in _files(pasta, ".py"):
+        try:
+            tree = ast.parse(arquivo.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        achadas = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
+            and _nome_do_skip(node.exc.func) == "SkipTest"
+        ]
+        if not achadas:
+            continue
+        guardas += len(achadas)
+        classes = [
+            classe for classe in ast.walk(tree)
+            if isinstance(classe, ast.ClassDef)
+            and any(guarda in ast.walk(classe) for guarda in achadas)
+        ]
+        if classes:
+            # `setUpClass` é herdado: subclasse de classe guardada também pula,
+            # e é onde mora a maior parte dos testes de integração.
+            guardadas = {classe.name for classe in classes}
+            todas = [c for c in ast.walk(tree) if isinstance(c, ast.ClassDef)]
+            mudou = True
+            while mudou:
+                mudou = False
+                for classe in todas:
+                    if classe.name in guardadas:
+                        continue
+                    if any(_base_nome(base) in guardadas for base in classe.bases):
+                        guardadas.add(classe.name)
+                        classes.append(classe)
+                        mudou = True
+            quantos = sum(_testes_de(classe) for classe in classes)
+        else:  # guarda no nível do módulo: derruba o arquivo inteiro
+            quantos = sum(
+                _testes_de(node) for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+            )
+        condicionais += quantos
+        por_arquivo.append((_rel(arquivo), quantos))
+    if not guardas:
         return []
+    por_arquivo.sort(key=lambda item: (-item[1], item[0]))
     return [{
         "tipo": "cobertura condicional",
         "evidencia": "tests/*.py",
-        "detalhe": f"{total} teste(s) pulam sem ambiente dedicado, em {len(arquivos)} arquivo(s): "
-                   + ", ".join(arquivos[:8]) + ("…" if len(arquivos) > 8 else ""),
+        "detalhe": (
+            f"{guardas} guarda(s) de DSN em {len(por_arquivo)} arquivo(s): "
+            f"{condicionais} teste(s) só provam com banco descartável. No gate eles rodam "
+            "(zero pulado); sem banco, a suíte verde é menor do que a real. Maiores: "
+            + ", ".join(f"{arquivo} ({quantos})" for arquivo, quantos in por_arquivo[:4])
+            + ("…" if len(por_arquivo) > 4 else "")
+        ),
     }]
 
 
