@@ -1,6 +1,7 @@
 # Revisão — segmento 2: colunas, unicidade e FKs de presentations/products
 
-**Status:** **PROPOSTA TÉCNICA — não aceita, não implementada** (`ddl_applied: false`)
+**Status:** **PROPOSTA TÉCNICA** (`ddl_applied: false` na data desta revisão) · **implementada em
+2026-10-05** por `db/005` (`ddl_applied: true`) — ver a nota de atualização abaixo
 **Decisão de:** **Jonas** (dono da decisão) · **revisão técnica:** knuckles
 **Data:** 2026-10-05
 **Card:** `t_0d7430c1` (`TASK-DM-007`)
@@ -10,6 +11,16 @@
 [`docs/decisions/2026-10-05-apresentacoes-conteudo-unidade-embalagem.md`](../decisions/2026-10-05-apresentacoes-conteudo-unidade-embalagem.md)
 (4 decisões do segmento 1), [`docs/adr/0001`](../adr/0001-product-identity-and-presentations.md),
 [`CONTEXT.md`](../../CONTEXT.md), [`db/001_schema.sql`](../../db/001_schema.sql)
+
+> **Nota de atualização (2026-12-06).** O `ddl_applied: false` acima é o estado na data da
+> proposta, não o estado atual. O DDL do `TASK-DM-009` aplicou o desenho em
+> [`db/005_presentations_form_model.sql`](../../db/005_presentations_form_model.sql):
+> `presentation_sources` (mapeamento por loja), `presentation_identifiers` (N GTINs por
+> apresentação), `uk_presentations_form`, `products.ean` removido e `ck_presentations_sale_unit`
+> revisto. A execução está registrada como implementada em
+> [`docs/decisions/2026-10-05-ddl-apresentacoes-implementacao.md`](../decisions/2026-10-05-ddl-apresentacoes-implementacao.md)
+> e em `docs/DECISIONS.md`. O corpo do parecer abaixo fica como está: é o raciocínio que
+> produziu o desenho.
 
 ---
 
