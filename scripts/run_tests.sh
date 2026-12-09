@@ -48,7 +48,7 @@ DB_NAME="home_shopper"
 DB_PASSWORD="$(openssl rand -hex 16)"
 CONTAINER="hs-tests-$(date +%Y%m%d%H%M%S)-$$"
 LOGDIR="$(mktemp -d "${TMPDIR:-/tmp}/hs-tests.XXXXXX")"
-DISPOSABLE_DBS=(hs_ingest_test_local hs_consolidation_test_local hs_catalog_requests_test_local hs_product_merge_test_local)
+DISPOSABLE_DBS=(hs_ingest_test_local hs_consolidation_test_local hs_catalog_requests_test_local hs_product_merge_test_local hs_export_test_local)
 
 log()  { printf '%s\n' "$*"; }
 titulo() { printf '\n=== %s ===\n' "$*"; }
@@ -272,6 +272,7 @@ HS_INGEST_TEST_DSN="$DSN_BASE/${DISPOSABLE_DBS[0]}" \
 HS_CONSOLIDATION_TEST_DSN="$DSN_BASE/${DISPOSABLE_DBS[1]}" \
 HS_CATALOG_REQUESTS_TEST_DSN="$DSN_BASE/${DISPOSABLE_DBS[2]}" \
 HS_PRODUCT_MERGE_TEST_DSN="$DSN_BASE/${DISPOSABLE_DBS[3]}" \
+HS_EXPORT_TEST_DSN="$DSN_BASE/${DISPOSABLE_DBS[4]}" \
     "$SUITE_PY" -m unittest discover -s tests -p 'test_*.py' >"$LOGDIR/python.log" 2>&1 \
     || { tail -40 "$LOGDIR/python.log" >&2; erro "suite Python vermelha"; }
 

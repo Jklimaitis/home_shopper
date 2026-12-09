@@ -21,6 +21,7 @@ Uso: `python scripts/varrer_brechas.py [--json PATH] [--md PATH] [--quiet]`
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -35,6 +36,8 @@ CODE_DIRS = ("api", "services", "scripts", "frontend/shell")
 SKIP_DIRS = {".venv", ".worktrees", "__pycache__", ".git", "node_modules"}
 # Documentos que declaram pendência: raiz do repositório + docs/.
 DOC_GLOBS = ("*.md", "docs/**/*.md")
+# Onde mora a decisão sobre o que já foi julgado (N-05 e as noites seguintes).
+REGISTRO_REL = Path("docs/varredura/pendencias-aceitas.json")
 
 _ROUTE_RE = re.compile(r'^@app\.(get|post|patch|put|delete)\("([^"]+)"')
 _CALL_RE = re.compile(r'_request\(\s*"(GET|POST|PATCH|PUT|DELETE)"\s*,\s*f?"([^"]+)"')
@@ -43,7 +46,6 @@ _CALL_RE = re.compile(r'_request\(\s*"(GET|POST|PATCH|PUT|DELETE)"\s*,\s*f?"([^"
 # convenção do módulo ("`GET /products` — ..."). Ler as duas fontes evita o
 # falso positivo em massa de "rota sem tela" para tudo que usa variável.
 _DOC_ROUTE_RE = re.compile(r"`(GET|POST|PATCH|PUT|DELETE) (/[^`\s]+)`")
-_SKIP_RE = re.compile(r"raise unittest\.SkipTest\(([^)]*)\)")
 # Só frases que dizem "isto não está no código". A palavra "pendente" solta é
 # vocabulário do domínio (o estado PENDENTE da revisão) e num PRD aparece
 # centenas de vezes: usá-la como gatilho produzia 250 falsos positivos em 298
@@ -77,9 +79,9 @@ def _files(base: Path, suffix: str) -> list[Path]:
     return sorted(c for c in base.rglob(f"*{suffix}") if c.is_file() and not _ignorar(c))
 
 
-def _rel(path: Path) -> str:
+def _rel(path: Path, base: Path | None = None) -> str:
     try:
-        return str(path.relative_to(ROOT))
+        return str(path.relative_to(base or ROOT))
     except ValueError:
         return str(path)
 
@@ -219,10 +221,46 @@ def detectar_estados_sem_saida(codigo: str) -> list[dict]:
     return achados
 
 
-def detectar_pendencias_declaradas() -> list[dict]:
+def carregar_registro(base: Path | None = None) -> list[dict]:
+    """Pendências declaradas que já foram julgadas (o registro durável).
+
+    Três passadas noturnas classificaram as mesmas frases à mão (N-05, mais as
+    de 2026-12-06 e 2026-12-07) e todas voltaram como achado na noite seguinte:
+    sem lugar onde a decisão mora, o relatório repete o trabalho e a pessoa
+    relê o mesmo documento. O registro é um JSON com `arquivo` + `trecho`
+    (substring da linha), `etiqueta`, `justificativa` e `decidido_em`.
+
+    Registro ausente não é erro: a varredura volta a tratar tudo como nova.
+    """
+    caminho = (base or ROOT) / REGISTRO_REL
+    if not caminho.is_file():
+        return []
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    entradas = dados.get("pendencias_aceitas", [])
+    if not isinstance(entradas, list):
+        raise SystemExit(f"{REGISTRO_REL}: 'pendencias_aceitas' tem de ser lista")
+    return entradas
+
+
+def _casa_registro(arquivo_rel: str, limpa: str, registro: list[dict]) -> dict | None:
+    for entrada in registro:
+        if entrada.get("arquivo") != arquivo_rel:
+            continue
+        trecho = (entrada.get("trecho") or "").strip()
+        if trecho and trecho.lower() in limpa.lower():
+            return entrada
+    return None
+
+
+def detectar_pendencias_declaradas(
+    base: Path | None = None, registro: list[dict] | None = None
+) -> list[dict]:
+    raiz = base or ROOT
+    aceitas = carregar_registro(raiz) if registro is None else registro
     achados = []
+    usadas: set[int] = set()
     for padrao in DOC_GLOBS:
-        for arquivo in sorted(ROOT.glob(padrao)):
+        for arquivo in sorted(raiz.glob(padrao)):
             if not arquivo.is_file() or _ignorar(arquivo):
                 continue
             for numero, linha in enumerate(
@@ -236,35 +274,133 @@ def detectar_pendencias_declaradas() -> list[dict]:
                 if "PENDENTE" in limpa:
                     continue
                 if (_PENDENCIA_RE.search(limpa) or _MARCADOR_RE.search(limpa)) and len(limpa) > 25:
+                    rel = _rel(arquivo, raiz)
+                    entrada = _casa_registro(rel, limpa, aceitas)
+                    if entrada is not None:
+                        usadas.add(id(entrada))
+                        achados.append({
+                            "tipo": "pendência aceita",
+                            "evidencia": f"{rel}:{numero}",
+                            "detalhe": f"[{entrada.get('etiqueta', 'aceita')}] {limpa[:200]}",
+                        })
+                        continue
                     achados.append({
                         "tipo": "pendência declarada",
-                        "evidencia": f"{_rel(arquivo)}:{numero}",
+                        "evidencia": f"{rel}:{numero}",
                         "detalhe": limpa[:220],
                     })
+
+    # O registro não pode apodrecer: entrada que não casa com nada é um pedido
+    # de revisão (o documento mudou) e sai como UM achado, com a lista.
+    orfas = [
+        f"{e.get('arquivo')} · {(e.get('trecho') or '')[:60]}"
+        for e in aceitas
+        if id(e) not in usadas
+    ]
+    if orfas:
+        achados.append({
+            "tipo": "registro órfão",
+            "evidencia": str(REGISTRO_REL),
+            "detalhe": (
+                f"{len(orfas)} entrada(s) do registro não casam com nenhuma linha: "
+                + "; ".join(orfas[:8]) + ("…" if len(orfas) > 8 else "")
+                + " -- revisar (documento mudou ou a pendência foi resolvida)"
+            ),
+        })
     return achados
 
 
-def detectar_testes_pulados() -> list[dict]:
-    """Um achado só, com a contagem: teste que pula em silêncio não é 37 brechas.
+def _nome_do_skip(func: ast.AST) -> str:
+    """`unittest.SkipTest` e `SkipTest` contam igual."""
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return getattr(func, "id", "")
 
-    O que interessa é a pergunta "quantos testes provam o quê, quando o banco
-    descartável não sobe?" — não a linha de cada `SkipTest`.
+
+def _testes_de(node: ast.AST) -> int:
+    """Quantos `def test_*` existem dentro do nó (classe ou função)."""
+    return sum(
+        1 for filho in ast.walk(node)
+        if isinstance(filho, ast.FunctionDef) and filho.name.startswith("test_")
+    )
+
+
+def _base_nome(base: ast.AST) -> str:
+    """`Base` e `modulo.Base` viram o mesmo nome para casar herança."""
+    if isinstance(base, ast.Name):
+        return base.id
+    if isinstance(base, ast.Attribute):
+        return base.attr
+    return ""
+
+
+def detectar_testes_pulados(raiz: Path | None = None) -> list[dict]:
+    """Guarda de DSN: quantos testes só provam com banco descartável.
+
+    Contar `raise unittest.SkipTest` sozinho não mede cobertura: a guarda mora
+    no `setUpClass` e derruba a classe inteira. O número que interessa é o de
+    métodos de teste atrás da guarda. E o texto não pode chamá-los de
+    "pulados": no gate, com os bancos descartáveis, eles rodam e o placar é
+    zero pulado — o que existe é uma suíte local menor do que a real.
     """
-    arquivos = []
-    total = 0
-    for arquivo in _files(ROOT / "tests", ".py"):
-        texto = arquivo.read_text(encoding="utf-8", errors="ignore")
-        quantos = len(_SKIP_RE.findall(texto))
-        if quantos:
-            total += quantos
-            arquivos.append(f"{_rel(arquivo)} ({quantos})")
-    if not total:
+    pasta = raiz or (ROOT / "tests")
+    guardas = 0
+    condicionais = 0
+    por_arquivo: list[tuple[str, int]] = []
+    for arquivo in _files(pasta, ".py"):
+        try:
+            tree = ast.parse(arquivo.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        achadas = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
+            and _nome_do_skip(node.exc.func) == "SkipTest"
+        ]
+        if not achadas:
+            continue
+        guardas += len(achadas)
+        classes = [
+            classe for classe in ast.walk(tree)
+            if isinstance(classe, ast.ClassDef)
+            and any(guarda in ast.walk(classe) for guarda in achadas)
+        ]
+        if classes:
+            # `setUpClass` é herdado: subclasse de classe guardada também pula,
+            # e é onde mora a maior parte dos testes de integração.
+            guardadas = {classe.name for classe in classes}
+            todas = [c for c in ast.walk(tree) if isinstance(c, ast.ClassDef)]
+            mudou = True
+            while mudou:
+                mudou = False
+                for classe in todas:
+                    if classe.name in guardadas:
+                        continue
+                    if any(_base_nome(base) in guardadas for base in classe.bases):
+                        guardadas.add(classe.name)
+                        classes.append(classe)
+                        mudou = True
+            quantos = sum(_testes_de(classe) for classe in classes)
+        else:  # guarda no nível do módulo: derruba o arquivo inteiro
+            quantos = sum(
+                _testes_de(node) for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+            )
+        condicionais += quantos
+        por_arquivo.append((_rel(arquivo), quantos))
+    if not guardas:
         return []
+    por_arquivo.sort(key=lambda item: (-item[1], item[0]))
     return [{
         "tipo": "cobertura condicional",
         "evidencia": "tests/*.py",
-        "detalhe": f"{total} teste(s) pulam sem ambiente dedicado, em {len(arquivos)} arquivo(s): "
-                   + ", ".join(arquivos[:8]) + ("…" if len(arquivos) > 8 else ""),
+        "detalhe": (
+            f"{guardas} guarda(s) de DSN em {len(por_arquivo)} arquivo(s): "
+            f"{condicionais} teste(s) só provam com banco descartável. No gate eles rodam "
+            "(zero pulado); sem banco, a suíte verde é menor do que a real. Maiores: "
+            + ", ".join(f"{arquivo} ({quantos})" for arquivo, quantos in por_arquivo[:4])
+            + ("…" if len(por_arquivo) > 4 else "")
+        ),
     }]
 
 

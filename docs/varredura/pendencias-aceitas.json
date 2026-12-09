@@ -1,0 +1,100 @@
+{
+  "_comentario": [
+    "Pendências declaradas que JÁ foram julgadas. A varredura as reporta como",
+    "'pendência aceita' em vez de 'pendência declarada', para o relatório da",
+    "noite parar de reclassificar as mesmas frases à mão (N-05, 2026-12-05, e",
+    "as passadas seguintes).",
+    "Chave de casamento: 'arquivo' (caminho relativo à raiz do repo) + 'trecho'",
+    "(substring da linha, sem diferenciar maiúsculas). 'trecho' tem de ser curto",
+    "e estável: ele é o que sobrevive a uma edição de contexto na linha.",
+    "Etiquetas: 'decisão registrada' | 'obsoleta com nota datada' | 'falso positivo'.",
+    "Entrada que deixa de casar sai como 'registro órfão' -- revisar e remover."
+  ],
+  "atualizado_em": "2026-12-09",
+  "pendencias_aceitas": [
+    {
+      "arquivo": "docs/SPRINTS.md",
+      "trecho": "T11 fora de escopo",
+      "etiqueta": "decisão registrada",
+      "justificativa": "T11 é escopo declarado fora do produto (M-01, 2026-12-04): G06 saiu de 'parcial' e o que resta é decisão de escopo, não atraso. A frase vale para as duas linhas (FE-004 e FE-006).",
+      "decidido_em": "2026-12-04"
+    },
+    {
+      "arquivo": "docs/adr/0006-ingestion-idempotency-and-pipeline.md",
+      "trecho": "só passa a fazer sentido se o gatilho",
+      "etiqueta": "decisão registrada",
+      "justificativa": "ADR-0006 foi aceita com ingestão síncrona: não existe job para retentar, e o próprio texto declara o gatilho de revisão (p95 > 2 s, PDF de muitas páginas ou lote). M-05 foi descartada por isso.",
+      "decidido_em": "2026-12-04"
+    },
+    {
+      "arquivo": "docs/api/2026-11-01-product-brand-contract.md",
+      "trecho": "Consumo previsto",
+      "etiqueta": "obsoleta com nota datada",
+      "justificativa": "Documento de contrato da API sobre `GET /brands`; o consumo pelo BFF foi entregue depois (frontend/shell/tests_brand.py). A nota datada de 2026-12-06 no próprio arquivo registra a mudança; a linha original fica como histórico.",
+      "decidido_em": "2026-12-06"
+    },
+    {
+      "arquivo": "docs/decisions/2026-10-05-apresentacoes-forma-mapeamento-gtin.md",
+      "trecho": "material, tampa e selo",
+      "etiqueta": "decisão registrada",
+      "justificativa": "Decisão de modelagem: material, tampa e selo não viram colunas de apresentação. É escopo do modelo, não pendência de implementação.",
+      "decidido_em": "2026-10-05"
+    },
+    {
+      "arquivo": "docs/decisions/2026-10-05-ddl-apresentacoes-implementacao.md",
+      "trecho": "Material, tampa e selo",
+      "etiqueta": "decisão registrada",
+      "justificativa": "Mesma decisão de modelagem de 2026-10-05, agora no documento de implementação do DDL.",
+      "decidido_em": "2026-10-05"
+    },
+    {
+      "arquivo": "docs/decisions/2026-10-06-renumeracao-db014-db015.md",
+      "trecho": "um arquivo que ainda não existe em",
+      "etiqueta": "decisão registrada",
+      "justificativa": "A frase descreve o conserto de órfão que virou `db/015_staging_presentation_requires_product.sql`; o arquivo existe na cadeia. É a justificativa histórica da renumeração, não uma pendência.",
+      "decidido_em": "2026-10-06"
+    },
+    {
+      "arquivo": "docs/lgpd/2026-12-04-export-portabilidade-plano.md",
+      "trecho": "portabilidade deixa de ser",
+      "etiqueta": "falso positivo",
+      "justificativa": "A linha é a instrução da tarefa T7 (documentação) do plano, não uma afirmação de ausência: ela manda atualizar outro documento. O T7 foi executado.",
+      "decidido_em": "2026-12-05"
+    },
+    {
+      "arquivo": "docs/lgpd/2026-12-04-export-portabilidade-spec.md",
+      "trecho": "Origem: fila noturna, item G-04",
+      "etiqueta": "falso positivo",
+      "justificativa": "Cabeçalho de status de uma spec datada de 2026-12-04, escrita antes da implementação; o export foi entregue em `1b59c79`/`df5c2cf`. O detector lê cabeçalho como pendência.",
+      "decidido_em": "2026-12-05"
+    },
+    {
+      "arquivo": "docs/lgpd/retention-policy.md",
+      "trecho": "Ciclo de vida da conta — fora de escopo",
+      "etiqueta": "decisão registrada",
+      "justificativa": "D2 = A, decisão de Jonas de 2026-12-04: o ciclo de vida da conta está fora de escopo até decisão em contrário; a portabilidade (pré-requisito) já existe.",
+      "decidido_em": "2026-12-04"
+    },
+    {
+      "arquivo": "docs/lgpd/retention-policy.md",
+      "trecho": "O ciclo de vida da conta não existe",
+      "etiqueta": "decisão registrada",
+      "justificativa": "Mesma decisão D2 = A, no resumo do estado do documento; as sete perguntas do ciclo de vida estão em projetos/home-shopper-ciclo-de-vida-conta.md.",
+      "decidido_em": "2026-12-04"
+    },
+    {
+      "arquivo": "docs/reviews/2026-10-05-prd-v2-ux-validation.md",
+      "trecho": "nem erro visível",
+      "etiqueta": "obsoleta com nota datada",
+      "justificativa": "Revisão do PRD v2 de outubro/2026; a tela de upload existe desde então (`/review/upload/`). A nota datada de 2026-12-06 no arquivo registra o fechamento; o parecer fica como histórico.",
+      "decidido_em": "2026-12-06"
+    },
+    {
+      "arquivo": "docs/superpowers/specs/2026-10-29-correcao-apresentacao-por-adjustment.md",
+      "trecho": "Fica registrado como escolha",
+      "etiqueta": "falso positivo",
+      "justificativa": "A linha explica que `kind` sem aplicação responde 409 \"não no sentido de erro do servidor\": é discussão do vocabulário do contrato, não ausência de implementação.",
+      "decidido_em": "2026-12-05"
+    }
+  ]
+}

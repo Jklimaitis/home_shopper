@@ -82,6 +82,15 @@ Percorrendo o `flowchart` de `PRD.md` §7.1 contra as telas existentes:
   `[+ Adicionar nota fiscal]` (§1, linha 54). F01 define a resposta HTTP, não a tela. Não há
   desenho para: seleção de origem (XML / QR / imagem), estado "processando", polling de
   `GET /receipts/{job_id}` (§11.1), nem erro visível (`B1 → "Erro visível ao usuário"`, sem tela).
+
+  > **Nota de atualização (2026-12-06).** Este parecer descreve o PRD v2.0 de 2026-10-05.
+  > O upload **tem tela** hoje: `frontend/shell/upload_views.py:53` renderiza
+  > `pages/upload_receipt.html` (formulário multipart com CSRF, recusa de arquivo inválido e motivo
+  > do servidor visível), coberto por `frontend/shell/tests_upload.py` (7 testes). E a ingestão é
+  > **síncrona**: `POST /receipts` responde `201` com o recibo (`api/main.py:2093`), então não
+  > existe `202 + job_id` nem polling de `GET /receipts/{job_id}` — a ADR-0006 fixou a ingestão
+  > síncrona em 2026-12-04.
+
 - **Checksum / divergência (`IN_REVIEW`)** — o valor aparece no card de nota (`WIREFRAMES.md` §4,
   "Divergência: R$ 0,12"), mas não há desenho de *ação* sobre a divergência. A fila ordena por
   `|divergence_cents|` (spec §1), então a divergência é o primeiro critério de prioridade e o
