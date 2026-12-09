@@ -10,7 +10,7 @@
     "Etiquetas: 'decisão registrada' | 'obsoleta com nota datada' | 'falso positivo'.",
     "Entrada que deixa de casar sai como 'registro órfão' -- revisar e remover."
   ],
-  "atualizado_em": "2026-12-08",
+  "atualizado_em": "2026-12-09",
   "pendencias_aceitas": [
     {
       "arquivo": "docs/SPRINTS.md",
@@ -87,13 +87,6 @@
       "trecho": "nem erro visível",
       "etiqueta": "obsoleta com nota datada",
       "justificativa": "Revisão do PRD v2 de outubro/2026; a tela de upload existe desde então (`/review/upload/`). A nota datada de 2026-12-06 no arquivo registra o fechamento; o parecer fica como histórico.",
-      "decidido_em": "2026-12-06"
-    },
-    {
-      "arquivo": "docs/reviews/2026-10-05-presentations-columns-uniqueness-fks.md",
-      "trecho": "PROPOSTA TÉCNICA",
-      "etiqueta": "obsoleta com nota datada",
-      "justificativa": "A proposta foi implementada por `db/005` (apresentações com conteúdo/unidade/embalagem); o `ddl_applied: false` do cabeçalho é estado de outubro. Nota datada de 2026-12-06 no arquivo.",
       "decidido_em": "2026-12-06"
     },
     {

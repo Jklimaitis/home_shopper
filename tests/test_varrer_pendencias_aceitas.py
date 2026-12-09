@@ -120,7 +120,11 @@ class PendenciasAceitasTest(unittest.TestCase):
 
     def test_registro_real_nao_repete_alvo_e_tem_as_chaves(self):
         entradas = self.modulo.carregar_registro(ROOT)
-        self.assertGreaterEqual(len(entradas), 13)
+        # 12 entradas cobrem as 13 linhas: uma entrada de `docs/SPRINTS.md`
+        # casa com as duas linhas de FE-004/FE-006. Eram 13 entradas em
+        # 2026-12-08; a de presentations-columns saiu quando a nota datada de
+        # N-06 removeu a declaração de ausência (ver o teste da fotografia).
+        self.assertGreaterEqual(len(entradas), 12)
         alvos = [(e["arquivo"], e["trecho"]) for e in entradas]
         self.assertEqual(len(alvos), len(set(alvos)), "entrada repetida no registro")
         for entrada in entradas:
@@ -133,19 +137,25 @@ class PendenciasAceitasTest(unittest.TestCase):
                               ("decisão registrada", "obsoleta com nota datada", "falso positivo"))
 
     def test_registro_real_e_json_valido_e_cobre_todas_as_pendencias_de_hoje(self):
-        """O registro de hoje absorve as 14 linhas que a varredura listou.
+        """O registro de hoje absorve as 13 linhas que a varredura lista.
 
         Não é um pin de conteúdo: se um documento mudar, a varredura passa a
         reportar a linha como `pendência declarada` (e não quebra o gate) --
         este teste só prova que o arquivo entregue hoje cobre a fotografia.
+
+        Eram 14 em 2026-12-08. A de `docs/reviews/2026-10-05-presentations-
+        columns-uniqueness-fks.md` saiu em 2026-12-09: a nota datada de N-06
+        (branch `doc-obsoletos`) tirou a declaração de ausência do documento,
+        então a entrada deixou de casar e virou `registro órfão` — a integração
+        dos dois branches é que revela isso, cada um sozinho fica verde.
         """
         dados = json.loads(REGISTRO.read_text(encoding="utf-8"))
-        self.assertEqual("2026-12-08", dados["atualizado_em"])
+        self.assertEqual("2026-12-09", dados["atualizado_em"])
         achados = self.modulo.detectar_pendencias_declaradas(ROOT)
         self.assertEqual([], [a for a in achados if a["tipo"] == "pendência declarada"])
         self.assertEqual([], [a for a in achados if a["tipo"] == "registro órfão"])
         aceitas = [a for a in achados if a["tipo"] == "pendência aceita"]
-        self.assertEqual(14, len(aceitas))
+        self.assertEqual(13, len(aceitas))
 
 
 if __name__ == "__main__":
