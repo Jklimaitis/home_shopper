@@ -171,9 +171,9 @@ def cmd_apply(args):
             plano, conflitos, pendentes = calcular(conn)
             escritos = 0
             for p in plano:
-                estado_atual = (p["marca"], p["origem"], p["status"])
-                desejado = (p["marca"], p["origem"], p["status"])
-                if p["origem"] == "derivado" and (p["marca"], p["origem"]) == (None, None):
+                # Derivado sem marca não é escrita: não há o que gravar, e o
+                # `sem_marca` tem decisão própria (`produtos-sem-marca-*.csv`).
+                if p["origem"] == "derivado" and p["marca"] is None:
                     continue
                 # nunca sobrescrever informado com derivado
                 cur.execute("SELECT brand, brand_origem FROM products WHERE id=%s FOR UPDATE", (p["id"],))

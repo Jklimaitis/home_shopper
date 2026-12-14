@@ -121,7 +121,6 @@ def diagnosticar(conn, itens: list[dict]) -> tuple[list[dict], list[str]]:
             plano.append({"item": item, "categoria_id": str(cat["id"]),
                           "pedidos": [{"id": str(p["id"]), "nome": p["nome"]} for p in pedidos]})
     cobertos = sum(len(p["pedidos"]) for p in plano)
-    abertos = conn.cursor()
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM catalog_write_requests WHERE kind='PRODUCT' AND status='OPEN'")
         total_abertos = cur.fetchone()["n"]

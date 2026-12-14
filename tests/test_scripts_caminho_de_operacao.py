@@ -305,6 +305,30 @@ class TestRecomputarBasePrice(unittest.TestCase):
                 self.assertEqual(self.mod.main(), 7)
             funcao.assert_called_once()
 
+    def test_ler_env_fecha_o_arquivo(self):
+        """O `.env` é lido com o arquivo fechado, não deixado ao coletor de lixo.
+
+        Antes a leitura acontecia dentro de um gerador: o descritor ficava aberto
+        e o `--apply`, que chama o batch em seguida, mantinha dois `.env` abertos
+        pelo processo inteiro.
+        """
+        fechado = {}
+
+        class ArquivoFalso:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                fechado["sim"] = True
+
+            def readlines(self):
+                return ["DB_PASSWORD=segredo\n", "# comentario\n", "sem_igual\n"]
+
+        with patch("builtins.open", return_value=ArquivoFalso()):
+            env = self.mod.ler_env()
+        self.assertEqual(env, {"DB_PASSWORD": "segredo"})
+        self.assertTrue(fechado.get("sim"), "o arquivo do .env não foi fechado")
+
 
 
 class TestRecoverMissingInputs(unittest.TestCase):

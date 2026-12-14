@@ -129,14 +129,12 @@ class NomeFantasiaTests(unittest.TestCase):
         self.assertEqual(params[0], self.mod.ATOR)
         self.assertEqual(params[1], "s-1")
         self.assertEqual(json.loads(params[2]), {"trade_name": None})
-        # ACHADO: o banco recebe `nome.strip()`, mas o rastro grava o valor como
-        # veio. Com espaco na ponta, `audit_log.after_data` nao e o que ficou
-        # gravado. Comportamento atual pinado de proposito; a correcao e um diff
-        # de uma linha em `definir` e este assert cai junto.
+        # Banco, rastro e mensagem dizem a MESMA coisa. Era o achado de 12/12:
+        # a coluna recebia `nome.strip()` e o `audit_log` o valor cru, então com
+        # espaço na ponta o rastro mentia sobre o que ficou gravado.
         self.assertEqual(update_call.args[1], ("Sacolão", "s-1"))
-        self.assertEqual(json.loads(params[3]), {"trade_name": "  Sacolão  "})
-        # O mesmo vale para a mensagem: mostra o valor como veio, nao o gravado.
-        self.assertIn("ARMAZEM BRASIL LTDA: fantasia =   Sacolão", texto)
+        self.assertEqual(json.loads(params[3]), {"trade_name": "Sacolão"})
+        self.assertIn("ARMAZEM BRASIL LTDA: fantasia = Sacolão", texto)
 
     def test_clear_volta_para_a_razao_social(self):
         conn, cur = conn_falsa()

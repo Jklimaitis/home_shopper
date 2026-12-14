@@ -23,12 +23,16 @@ temporario.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import importlib.util
+import io
 import os
 import sys
 import tempfile
 import unittest
+import uuid
+from contextlib import redirect_stdout
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -682,6 +686,48 @@ class TestCarregarBrand(unittest.TestCase):
         with patch("sys.argv", ["x", "--apply"]):
             with self.assertRaises(SystemExit):
                 self.mod.main()
+
+    # -- cmd_apply ------------------------------------------------------------
+
+    def _apply(self, plano, respostas):
+        conn = MagicMock()
+        cur = conn.cursor.return_value
+        cur.fetchone.side_effect = list(respostas)
+        args = argparse.Namespace(lote=str(uuid.uuid4()), autor="autor-teste")
+        buffer = io.StringIO()
+        with patch.object(self.mod, "connect", return_value=conn), \
+                patch.object(self.mod, "calcular", return_value=(plano, [], [])):
+            with redirect_stdout(buffer):
+                self.mod.cmd_apply(args)
+        updates = [c.args for c in cur.execute.call_args_list
+                   if str(c.args[0]).startswith("UPDATE products")]
+        return updates, buffer.getvalue()
+
+    def test_apply_pula_derivado_sem_marca(self):
+        """`calcular` nunca produz derivado sem marca; se produzir, não se escreve.
+
+        A guarda anterior era `origem == "derivado" and (marca, origem) ==
+        (None, None)` — impossível: exigia `origem` "derivado" e `None` ao mesmo
+        tempo. O caso real (derivado com marca nula) passaria direto para o
+        UPDATE e gravaria `brand = NULL` como se fosse derivação.
+        """
+        plano = [
+            {"id": "p1", "produto": "um", "marca": None, "origem": "derivado",
+             "status": "com_marca", "fonte": "dicionário de tokens"},
+            {"id": "p2", "produto": "dois", "marca": "cassini", "origem": "derivado",
+             "status": "com_marca", "fonte": "dicionário de tokens"},
+        ]
+        updates, texto = self._apply(plano, [{"brand": None, "brand_origem": None}])
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][1][-1], "p2")
+        self.assertIn("1 produto(s) escritos", texto)
+
+    def test_apply_nao_sobrescreve_informado_com_derivado(self):
+        plano = [{"id": "p1", "produto": "um", "marca": "cassini", "origem": "derivado",
+                  "status": "com_marca", "fonte": "dicionário de tokens"}]
+        updates, texto = self._apply(plano, [{"brand": "outra", "brand_origem": "informado"}])
+        self.assertEqual(updates, [])
+        self.assertIn("0 produto(s) escritos", texto)
 
 
 if __name__ == "__main__":

@@ -47,12 +47,25 @@ DIVERGENTES = """
 """
 
 
-def conectar(readonly: bool = False):
-    env = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.join(ROOT, ".env"))
-        if "=" in line and not line.strip().startswith("#")
+def ler_env() -> dict[str, str]:
+    """Config do `.env` lida uma vez, com o arquivo fechado.
+
+    Antes o arquivo era lido dentro de um gerador: o descritor ficava aberto até
+    o coletor de lixo passar, e o `--apply` (que chama o batch em seguida)
+    mantinha dois `.env` abertos pelo processo inteiro.
+    """
+    caminho = os.path.join(ROOT, ".env")
+    with open(caminho, encoding="utf-8") as arquivo:
+        linhas = arquivo.readlines()
+    return dict(
+        linha.strip().split("=", 1)
+        for linha in linhas
+        if "=" in linha and not linha.strip().startswith("#")
     )
+
+
+def conectar(readonly: bool = False):
+    env = ler_env()
     conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper",
                             user="home_shopper", password=env["DB_PASSWORD"].strip('"'))
     if readonly:
@@ -106,11 +119,7 @@ def apply() -> int:
     env = dict(os.environ)
     env.update({"LD_LIBRARY_PATH": "/home/hermes/pg16/usr/lib/x86_64-linux-gnu:"
                                   "/home/hermes/pg16/usr/lib/postgresql/16/lib"})
-    env["PGPASSWORD"] = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.join(ROOT, ".env"))
-        if "=" in line and not line.strip().startswith("#")
-    )["DB_PASSWORD"].strip('"')
+    env["PGPASSWORD"] = ler_env()["DB_PASSWORD"].strip('"')
     sql = subprocess.run(
         [sys.executable, os.path.join(ROOT, "scripts/load_price_refs.py")],
         capture_output=True, text=True, env=env, check=True,
