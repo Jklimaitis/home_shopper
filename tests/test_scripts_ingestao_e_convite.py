@@ -152,11 +152,12 @@ class AprenderDescricoesTests(unittest.TestCase):
                                              ([(1,)], 0, "RESULT: PASS")):
             with self.subTest(marcador=marcador):
                 conn, cur = conn_falsa()
-                # `main` coleta antes de verificar: a primeira leitura e a de
-                # `coletar`, a terceira e a das linhas confirmadas.
-                cur.fetchall.side_effect = [[self.linha("ARROZ")], [], [self.linha("ARROZ")]]
+                # `--verify` só lê: a única varredura é a das linhas confirmadas.
+                cur.fetchall.side_effect = [[self.linha("ARROZ")]]
                 cur.fetchone.side_effect = resposta
                 with patch.object(self.mod, "conectar", return_value=conn), \
+                        patch.object(self.mod, "coletar", side_effect=AssertionError(
+                            "verify nao paga a varredura de coletar")), \
                         patch.object(sys, "argv", ["aprender_descricoes.py", "--verify"]):
                     texto, rc = saida(self.mod.main)
                 self.assertEqual(rc, esperado)
@@ -166,8 +167,7 @@ class AprenderDescricoesTests(unittest.TestCase):
         # A verificacao tem de usar `normalize_text`, o mesmo do matcher: um
         # regex de SQL em acento faria o verificador mentir sobre a memoria.
         conn, cur = conn_falsa()
-        cur.fetchall.side_effect = [[self.linha("AÇÚCAR UNIÃO")], [],
-                                    [self.linha("AÇÚCAR UNIÃO")]]
+        cur.fetchall.side_effect = [[self.linha("AÇÚCAR UNIÃO")]]
         cur.fetchone.side_effect = [(1,)]
         with patch.object(self.mod, "conectar", return_value=conn), \
                 patch.object(sys, "argv", ["aprender_descricoes.py", "--verify"]):
