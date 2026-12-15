@@ -18,13 +18,11 @@ Modos: --dry-run | --apply | --verify
 """
 from __future__ import annotations
 
-import argparse
 import csv
 import os
 import sys
-import unicodedata
 
-import psycopg2
+from _comum import conectar, executar_modos, limpar
 
 CSV = os.path.expanduser("~/.local/share/home_shopper/catalogo/revisao-jonas-higiene.csv")
 
@@ -45,26 +43,6 @@ NORMALIZACOES: dict[str, dict[str, str]] = {}
 
 # Nenhuma linha retida nesta rodada.
 RETIDAS: dict[str, str] = {}
-
-
-def conectar(readonly: bool = False):
-    env = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.expanduser("~/projects/home_shopper/.env"))
-        if "=" in line and not line.strip().startswith("#")
-    )
-    conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper",
-                            user="home_shopper", password=env["DB_PASSWORD"].strip('"'))
-    if readonly:
-        conn.set_session(readonly=True, autocommit=True)
-    return conn
-
-
-def limpar(texto: str) -> str:
-    t = (texto or "").strip().replace("_", " ")
-    t = unicodedata.normalize("NFKD", t)
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    return " ".join(t.lower().split())
 
 
 def ler_plano() -> tuple[list[dict], list[str], list[str]]:
@@ -237,17 +215,7 @@ def verify() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--dry-run", action="store_true")
-    g.add_argument("--apply", action="store_true")
-    g.add_argument("--verify", action="store_true")
-    args = ap.parse_args()
-    if args.dry_run:
-        return dry_run()
-    if args.apply:
-        return apply()
-    return verify()
+    return executar_modos(__doc__, dry_run, apply, verify)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,6 @@ Modos:
 """
 from __future__ import annotations
 
-import argparse
 import csv
 import os
 import sys
@@ -30,6 +29,7 @@ from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 import psycopg2
+from _comum import executar_comandos
 
 ROOT = "/home/hermes/projects/home_shopper"
 CAT = "/home/hermes/.local/share/home_shopper/catalogo"
@@ -170,18 +170,7 @@ def cmd_verify():
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--dry-run", action="store_true")
-    g.add_argument("--apply", action="store_true")
-    g.add_argument("--verify", action="store_true")
-    a = ap.parse_args()
-    if a.dry_run:
-        cmd_dry_run()
-    elif a.apply:
-        cmd_apply()
-    elif a.verify:
-        cmd_verify()
+    return executar_comandos(cmd_dry_run, cmd_apply, cmd_verify)
 
 
 if __name__ == "__main__":
