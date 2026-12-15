@@ -111,6 +111,18 @@ class LoginAgainstRlsTests(unittest.TestCase):
         with admin:
             with admin.cursor() as cur:
                 cur.execute(f"ALTER ROLE hs_app PASSWORD '{APP_ROLE_PASSWORD}'")
+                # `login_attempt` conta a cota (5 falhas na janela) por origem E
+                # por e-mail: sem apagar as tentativas das origens desta classe
+                # e dos titulares fixos, a segunda passada no mesmo banco nasce
+                # `throttled` (429 no lugar de 401/200).
+                cur.execute("DELETE FROM login_attempt WHERE source LIKE %s",
+                            ("2001:db8:%",))
+                for principal in (EMAIL, f"nao-existe-{USER_ID.hex}@example.invalid"):
+                    cur.execute(
+                        "DELETE FROM login_attempt"
+                        " WHERE principal_fingerprint = encode(digest(lower(%s), 'sha256'), 'hex')",
+                        (principal,),
+                    )
                 cur.execute(
                     """
                     INSERT INTO users (id, email, name, email_verified_at)
