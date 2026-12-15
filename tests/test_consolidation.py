@@ -922,5 +922,213 @@ class TestConsolidationConcurrency(ConsolidationTestBase):
         conn_b.close()
 
 
+class _FakeFetchedCursor:
+    """Cursor falso de uma resposta só — o que cada ramo recusado precisa."""
+
+    def __init__(self, row):
+        self.row = row
+
+    def execute(self, *args, **kwargs):
+        pass
+
+    def fetchone(self):
+        return self.row
+
+    def fetchall(self):
+        return []
+
+    def close(self):
+        pass
+
+
+class _FakeConn:
+    def __init__(self, row):
+        self.row = row
+
+    def cursor(self, cursor_factory=None):
+        return _FakeFetchedCursor(self.row)
+
+
+class TestConsolidationErrorPaths(ConsolidationTestBase):
+    """Os ramos de erro e os bloqueios que nenhum teste executava."""
+
+    def test_unknown_line_is_refused_by_each_entry_point(self):
+        from services.consolidation import apply_review_decision, line_eligibility, reopen_review_line
+
+        unknown = str(uuid.uuid4())
+        for chamada in (
+            lambda: apply_review_decision(self.conn, unknown, "NO_MATCH", match_note="motivo"),
+            lambda: reopen_review_line(self.conn, unknown),
+            lambda: line_eligibility(self.conn, unknown),
+        ):
+            with self.subTest(chamada=chamada), self.assertRaisesRegex(
+                    ValueError, "staging line .* not found"):
+                chamada()
+            self.conn.rollback()
+
+    def test_unknown_receipt_is_refused_by_blockers_and_progress(self):
+        from services.consolidation import get_receipt_progress, header_blockers
+
+        unknown = str(uuid.uuid4())
+        with self.assertRaisesRegex(ValueError, "staging receipt .* not found"):
+            header_blockers(self.conn, unknown)
+        with self.assertRaisesRegex(ValueError, "staging receipt .* not found"):
+            get_receipt_progress(self.conn, unknown)
+
+    def test_discarded_line_takes_no_decision(self):
+        from services.consolidation import apply_review_decision
+
+        rid = self.make_receipt()
+        lid = self.make_line(rid, 1, discarded=True)
+        with self.assertRaisesRegex(ValueError, "discarded"):
+            apply_review_decision(self.conn, lid, "NO_MATCH", match_note="motivo")
+        self.conn.rollback()
+        self.assertEqual(self.fetch_line(lid)[0], "PENDING")
+
+    def test_blocker_when_neither_amount_paid_nor_total_gross_is_known(self):
+        from services.consolidation import consolidate_receipt, header_blockers
+
+        rid = self.make_receipt(total_gross=None, amount_paid=None)
+        self.assertIn(
+            "total pago desconhecido (amount_paid e total_gross NULL)",
+            header_blockers(self.conn, rid),
+        )
+        result = consolidate_receipt(self.conn, rid)
+        self.assertFalse(result["written"])
+        self.assertIn("total pago desconhecido", " ".join(result["blockers"]))
+
+    def test_receipt_still_pending_moves_to_in_review_without_a_note(self):
+        from services.consolidation import consolidate_receipt
+
+        rid = self.make_receipt(status="PENDING", total_gross=Decimal("20.00"),
+                                amount_paid=Decimal("20.00"))
+        self.make_line(rid, 1)  # PENDING: nenhuma linha elegível
+        result = consolidate_receipt(self.conn, rid)
+        self.assertFalse(result["written"])
+        self.assertEqual(result["status"], "IN_REVIEW")
+        self.assertEqual(self.fetch_receipt(rid)[0], "IN_REVIEW")
+
+    def test_paid_falls_back_to_total_gross_minus_discount(self):
+        from services.consolidation import consolidate_receipt
+
+        rid = self.make_receipt(total_gross=Decimal("20.00"), amount_paid=None)
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("UPDATE staging_receipts SET discount_total = 2.00 WHERE id = %s", (rid,))
+        lid = self.make_line(rid, 1)
+        from services.consolidation import apply_review_decision
+        apply_review_decision(
+            self.conn, lid, "CONFIRMED",
+            product_id="33333333-3333-3333-3333-333333333333",
+            presentation_id="55555555-5555-5555-5555-555555555555",
+            actor_user_id=self.user,
+        )
+        result = consolidate_receipt(self.conn, rid)
+        self.assertTrue(result["written"])
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT amount_paid FROM purchase_notes WHERE id = %s",
+                        (result["purchase_note_id"],))
+            self.assertEqual(cur.fetchone()[0], Decimal("18.00"))
+
+    def test_cut_count_warning_lands_in_the_match_note(self):
+        from services.consolidation import apply_review_decision
+
+        produto = str(uuid.uuid4())
+        apresentacao = str(uuid.uuid4())
+        descricao = "CHOC GAR BATON LEITE C/3"  # 24 caracteres, como no cupom do Pirueta
+        self.assertEqual(len(descricao), 24)
+        try:
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO products (id, name, category_id, base_unit) "
+                        "VALUES (%s, %s, '22222222-2222-2222-2222-222222222222', 'UN')",
+                        (produto, f"CHOC SINTETICO {produto[:8]}"),
+                    )
+                    cur.execute(
+                        "INSERT INTO presentations (id, product_id, factor_base, "
+                        "  sale_unit_recognized, content_kind, content_quantity, content_unit) "
+                        "VALUES (%s, %s, 30, 'UN', 'FIXED', 30, 'UN')",
+                        (apresentacao, produto),
+                    )
+            rid = self.make_receipt()
+            lid = self.make_line(rid, 1, description=descricao, sale_unit="UN")
+            self.make_line(rid, 2, description=descricao, sale_unit="UN")
+            result = apply_review_decision(
+                self.conn, lid, "CONFIRMED",
+                product_id=produto, presentation_id=apresentacao,
+                actor_user_id=self.user,
+            )
+            self.assertIn("pode estar cortado", result["match_note"])
+        finally:
+            self.conn.rollback()
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute("DELETE FROM products WHERE id = %s", (produto,))
+
+
+class TestLineEligibilityReasons(unittest.TestCase):
+    """Cada recusa de `line_eligibility`, na ordem do negócio.
+
+    O banco tem constraints que impedem fator zero, preço negativo ou
+    CONFIRMED sem vínculo — o cursor falso é o único jeito de exercitar a
+    defesa que lê a linha.
+    """
+
+    NOMES = ("state", "quantity", "unit_price", "discount", "line_total",
+             "product_id", "presentation_id", "factor", "sale_unit")
+    BASE = ("CONFIRMED", Decimal("1"), Decimal("10"), Decimal("0"), Decimal("10"),
+            "p-1", "pr-1", 1000, "UN")
+
+    def _row(self, **over):
+        dados = dict(zip(self.NOMES, self.BASE))
+        dados.update(over)
+        return tuple(dados[n] for n in self.NOMES)
+
+    def test_positive_line_is_eligible(self):
+        from services.consolidation import line_eligibility
+
+        self.assertEqual(
+            line_eligibility(_FakeConn(self._row()), "l-1"), (True, None))
+
+    def test_each_refusal_names_its_reason(self):
+        from services.consolidation import line_eligibility
+
+        casos = [
+            ({"product_id": None}, "vínculo incompleto"),
+            ({"factor": None}, "apresentação não encontrada"),
+            ({"factor": 0}, "fator de conversão não positivo"),
+            ({"unit_price": Decimal("-1")}, "preço unitário negativo"),
+            ({"discount": Decimal("-1")}, "desconto negativo"),
+            ({"line_total": Decimal("-1")}, "total da linha negativo"),
+        ]
+        for over, esperado in casos:
+            with self.subTest(esperado=esperado):
+                ok, motivo = line_eligibility(_FakeConn(self._row(**over)), "l-1")
+                self.assertFalse(ok)
+                self.assertIn(esperado, motivo)
+
+
+class TestAprendizadoDeDescricao(unittest.TestCase):
+    """Aprender e esquecer descrição não gravam a partir de linha incompleta."""
+
+    def test_aprender_refuses_every_incomplete_row(self):
+        from services.consolidation import _aprender_descricao
+
+        loja = "11111111-1111-1111-1111-111111111111"
+        casos = [None, (None, "UN", loja), ("ARROZ", "UN", None), ("   ", "UN", loja),
+                 ("ARROZ", "  ", loja), ("\u0301", "UN", loja)]
+        for row in casos:
+            with self.subTest(row=row):
+                self.assertFalse(_aprender_descricao(_FakeFetchedCursor(row), "l-1", "p-1"))
+
+    def test_esquecer_refuses_missing_or_incomplete_rows(self):
+        from services.consolidation import _esquecer_descricao
+
+        for row in (None, ("", "loja"), ("ARROZ", None)):
+            with self.subTest(row=row):
+                self.assertFalse(_esquecer_descricao(_FakeFetchedCursor(row), "l-1", "p-1"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -218,5 +218,45 @@ class TruncationWidthTests(unittest.TestCase):
         self.assertEqual(truncation_width([42, 42, 30]), 42)
 
 
+class PresentationBranchesTests(unittest.TestCase):
+    """Os ramos de `validate_receipt_measure` que nenhum teste executava."""
+
+    def validate(self, description, **kwargs):
+        params = dict(content_kind="FIXED", content_quantity=Decimal("500"),
+                      content_unit="G")
+        params.update(kwargs)
+        return validate_receipt_measure(description, **params)
+
+    def test_declared_measures_accepts_pack_prefix_and_kg(self):
+        from services.presentation import declared_measures
+
+        self.assertEqual(declared_measures("2X500G"), [(Decimal("500"), "G")])
+        self.assertEqual(declared_measures("ARROZ 5KG"), [(Decimal("5000"), "G")])
+
+    def test_unit_count_must_match_the_multipack(self):
+        with self.assertRaisesRegex(ValueError, "multipack"):
+            self.validate("3UN 500G", content_quantity=500, content_unit="G",
+                          multipack_quantity=2)
+
+    def test_unit_count_equal_to_the_multipack_is_not_a_rival_measure(self):
+        self.assertEqual(
+            self.validate("2UN 500G", content_quantity=500, content_unit="G",
+                          multipack_quantity=2),
+            [],
+        )
+
+    def test_bare_unit_count_declares_total_pieces(self):
+        # 6UN = 3 por pacote x 2 pacotes: conta as peças totais, não recusa.
+        self.assertEqual(
+            self.validate("CAIXA 6UN", content_quantity=3, content_unit="UN",
+                          multipack_quantity=2),
+            [],
+        )
+
+    def test_two_different_measures_without_kit_or_plus_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "medidas diferentes"):
+            self.validate("ARROZ 500G 400G", content_quantity=500, content_unit="G")
+
+
 if __name__ == "__main__":
     unittest.main()

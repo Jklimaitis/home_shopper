@@ -124,6 +124,9 @@ class DedupKeyTests(unittest.TestCase):
 
 
 class NotifiableTests(unittest.TestCase):
+    def test_a_movement_without_variation_is_not_notifiable(self):
+        self.assertFalse(is_notifiable(movement(var_pct=None)))
+
     def test_needs_three_samples(self):
         self.assertFalse(is_notifiable(movement(samples=2)))
         self.assertTrue(is_notifiable(movement(samples=3)))
@@ -173,6 +176,48 @@ class PlanTests(unittest.TestCase):
         result = plan([movement(samples=2)], user_id=USER_ID, now=self.NOW)
         self.assertEqual(result.considered, 0)
         self.assertEqual(result.planned, ())
+
+    def test_recent_alerts_without_key_are_still_read(self):
+        # Forma antiga (product_id, alert_type, created_at), sem dedup_key.
+        recent = [(PRODUCT, ALERT_DROP, self.NOW - timedelta(days=3))]
+        result = plan([movement()], user_id=USER_ID, now=self.NOW, recent_alerts=recent)
+        self.assertEqual(result.planned, ())
+        self.assertEqual(result.deferred, ())
+
+
+class RaiseAllTests(unittest.TestCase):
+    """`raise_all` percorre os titulares presentes em `price_refs`."""
+
+    def test_raise_all_returns_one_evaluation_per_user(self):
+        from unittest import mock
+
+        from services import alerts
+
+        class _Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def execute(self, sql, params=None):
+                self.sql = sql
+
+            def fetchall(self):
+                return [("u-1",), ("u-2",)]
+
+        class _Conn:
+            def cursor(self):
+                return _Cursor()
+
+        with mock.patch.object(alerts, "raise_alerts", return_value={"planned": []}) as chamada:
+            resultado = alerts.raise_all(
+                _Conn(), as_of=date(2026, 6, 29),
+                now=datetime(2026, 6, 30, 12, tzinfo=timezone.utc), dry_run=True,
+            )
+        self.assertEqual(resultado, [{"planned": []}, {"planned": []}])
+        self.assertEqual([c.args[1] for c in chamada.call_args_list], ["u-1", "u-2"])
+        self.assertTrue(all(c.kwargs["dry_run"] is True for c in chamada.call_args_list))
 
 
 class IntegrationBase(unittest.TestCase):
@@ -413,6 +458,26 @@ class RaiseAlertsTests(IntegrationBase):
             now=datetime(2026, 7, 8, 12, tzinfo=timezone.utc),  # 8 dias depois: fora do silencio de 7 d
         )
         self.assertEqual(len(result["inserted"]), 1)
+
+    def test_naive_now_is_refused_before_reading_anything(self):
+        from services.alerts import raise_alerts
+
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            raise_alerts(self.conn, USER_ID, as_of=date(2026, 6, 29),
+                         now=datetime(2026, 6, 30, 12, 0))
+
+    def test_commit_false_rolls_back_what_was_inserted(self):
+        from services.alerts import raise_alerts
+
+        result = raise_alerts(
+            self.conn, USER_ID, as_of=date(2026, 6, 29),
+            now=datetime(2026, 6, 30, 12, tzinfo=timezone.utc), commit=False,
+        )
+        self.assertEqual(len(result["inserted"]), 1)
+        self.conn.rollback()
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM price_alerts WHERE user_id = %s", (str(USER_ID),))
+            self.assertEqual(cur.fetchone()[0], 0)
 
 
 if __name__ == "__main__":

@@ -221,5 +221,63 @@ class RotaTests(unittest.TestCase):
         self.assertEqual(corpo["dados"][0]["base_price"], "0.00799000")
 
 
+class ContagemETiposTests(unittest.TestCase):
+    """`count_rows` com cursor de tupla e os conversores fora do tipo esperado."""
+
+    class _Cursor:
+        def __init__(self, row):
+            self.row = row
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def execute(self, sql, params=None):
+            self.sql = sql
+
+        def fetchone(self):
+            return self.row
+
+    class _Conn:
+        def __init__(self, row):
+            self.row = row
+
+        def cursor(self, **_kwargs):
+            return ContagemETiposTests._Cursor(self.row)
+
+    def test_count_rows_accepts_a_plain_tuple_row(self):
+        conn = self._Conn((7,))
+        self.assertEqual(
+            price_export.count_rows(conn, USER_ID, date(2026, 10, 1), date(2026, 10, 31)),
+            7,
+        )
+
+    def test_non_decimal_and_non_date_values_become_text(self):
+        self.assertEqual(price_export._decimal(7), "7")
+        self.assertEqual(price_export._decimal("0,5"), "0,5")
+        self.assertEqual(price_export._iso("2026-10-23"), "2026-10-23")
+
+    def test_ndjson_header_carries_window_and_newline(self):
+        cabecalho = price_export.ndjson_cabecalho(
+            USER_ID, 2, date(2026, 10, 1), date(2026, 10, 31))
+        self.assertTrue(cabecalho.endswith("\n"))
+        corpo = json.loads(cabecalho)
+        self.assertEqual(corpo["janela"], {"de": "2026-10-01", "ate": "2026-10-31"})
+        self.assertEqual(corpo["total"], 2)
+        self.assertEqual(corpo["titular"], {"id": USER_ID})
+
+    def test_ndjson_stream_yields_header_then_one_json_per_row(self):
+        conn = FakeConnection([linha_exemplo()], total=1)
+        texto = "".join(price_export.stream(conn, USER_ID, None, None, 1, "ndjson"))
+        linhas = texto.splitlines()
+        self.assertEqual(len(linhas), 2)
+        self.assertEqual(json.loads(linhas[0])["total"], 1)
+        self.assertEqual(json.loads(linhas[1])["base_price"], "0.00799000")
+        self.assertEqual(json.loads(linhas[1])["produto"], "manga tommy kg")
+        self.assertTrue(conn.closed)
+
+
 if __name__ == "__main__":
     unittest.main()
