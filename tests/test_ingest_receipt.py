@@ -516,7 +516,17 @@ class ReviewInstructionIntegrationTests(unittest.TestCase):
         with self.conn.cursor() as cur:
             cur.execute('SELECT id FROM staging_lines WHERE receipt_id=%s',(str(rid),))
             row=cur.fetchone(); assert row is not None
-            return str(row[0])
+            line_id=str(row[0])
+        if with_proposed_link:
+            # A regra determinística (2026-12-15) confirma sozinha descrição
+            # aprendida/dal GS1; este teste exercita a linha que JÁ estava
+            # pendente com vínculo (fila anterior à regra) e o comando de
+            # recusa do operador. Devolve a linha ao estado pré-regra.
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute("UPDATE staging_lines SET review_state='PENDING', reviewed=FALSE "
+                                "WHERE id=%s", (line_id,))
+        return line_id
 
     def test_confirmation_instruction_is_accepted_by_the_schema(self):
         line_id=self.pending_line()

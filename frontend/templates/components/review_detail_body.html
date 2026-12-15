@@ -117,9 +117,11 @@
 <section class="stack tw:gap-md" aria-labelledby="review-lines-title">
   <h2 class="t-heading-sm" id="review-lines-title">1. Linhas da nota</h2>
   <p class="t-body-sm t-steel">
-    Uma decisão por linha, sempre explícita: confirmar a seleção, “não é nenhum” com motivo, ou pular.
-    Não existe botão que decida várias linhas, nem por confiança.
+    Linhas com sugestão do matcher podem ser confirmadas em lote pelo botão abaixo; linha sem
+    sugestão é decidida uma a uma (confirmar seleção, “não é nenhum” com motivo, ou pular).
+    Nenhuma linha é decidida sem uma ação explícita da revisão.
   </p>
+  {% include 'components/review_bulk_confirm.html' %}
   {% if form_error %}
     <p class="review-form-error t-body-sm" role="alert">{{ form_error }}</p>
   {% endif %}

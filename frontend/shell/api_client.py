@@ -563,6 +563,16 @@ def consolidate_receipt(receipt_id: str) -> dict:
     return payload
 
 
+def confirm_proposals(receipt_id: str) -> dict:
+    """`POST /staging/receipts/{id}/confirm-proposals` — confirma em lote as
+    sugestões do matcher (ação explícita do titular; linha sem sugestão fica).
+    """
+    payload = _request("POST", f"/staging/receipts/{receipt_id}/confirm-proposals")
+    if not isinstance(payload, dict):
+        raise ApiUnavailable("resposta inesperada da confirmação em lote")
+    return payload
+
+
 # ── Autenticação (contrato P10 §§3–4) ────────────────────────────────────────
 # Só o login do BFF usa estas duas: `login` não carrega credencial de sessão e
 # `whoami` é a confirmação do titular do access token recém-emitido.

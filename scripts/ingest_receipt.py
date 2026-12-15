@@ -16,6 +16,7 @@ import psycopg2
 from dotenv import load_dotenv
 from services.cursors import tuple_cursor
 from services.matcher import MatchResult, match_staging_line
+from services.consolidation import auto_confirm_deterministic_lines
 # Reuso do crivo que o loader histórico já aplica ao código observado, em vez de
 # uma segunda regra para a mesma coluna.
 from scripts.load_receipts import classify_observed_code, iso_date
@@ -346,6 +347,10 @@ def insert_staging_lines(conn, receipt_id: uuid.UUID, items: list[dict]) -> dict
                 json.dumps(match.note) if match.note is not None else None
             ))
 
+    # Com todas as linhas gravadas, aplica a regra determinística: a largura da
+    # coluna impressa (truncamento) é medida sobre a nota inteira, então a
+    # confirmação só pode acontecer depois do laço.
+    stats["AUTO_CONFIRMED"] = auto_confirm_deterministic_lines(conn, str(receipt_id))
     return stats
 
 

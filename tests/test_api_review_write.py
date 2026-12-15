@@ -203,6 +203,35 @@ class StagingWriteContractTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertEqual(recorder.calls, [])
 
+    def test_confirm_proposals_requires_authentication(self):
+        recorder = Recorder()
+        app, _ = load_app(recorder)
+        status, _ = request(app, "POST", f"/staging/receipts/{RECEIPT_ID}/confirm-proposals")
+        self.assertEqual(status, 401)
+        self.assertEqual(recorder.calls, [])
+
+    def test_confirm_proposals_foreign_note_is_forbidden(self):
+        recorder = Recorder(receipt_rows=[])
+        app, auth = load_app(recorder)
+        status, body = request(
+            app, "POST", f"/staging/receipts/{RECEIPT_ID}/confirm-proposals",
+            token=auth.create_access_token(USER_ID),
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(body, {"detail": "Nota não disponível para este titular"})
+        self.assertEqual(recorder.writes(), [])
+
+    def test_confirm_proposals_outside_review_conflicts(self):
+        recorder = Recorder(receipt_rows=[receipt_row(status="DONE")])
+        app, auth = load_app(recorder)
+        status, body = request(
+            app, "POST", f"/staging/receipts/{RECEIPT_ID}/confirm-proposals",
+            token=auth.create_access_token(USER_ID),
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("fora da revisão", body["detail"])
+        self.assertEqual(recorder.writes(), [])
+
     def test_preview_requires_authentication(self):
         recorder = Recorder()
         app, _ = load_app(recorder)
@@ -603,6 +632,62 @@ class StagingWriteIntegrationTests(unittest.TestCase):
         state, _, _, pres, _ = self._state(rice)
         self.assertEqual(state, "CONFIRMED")
         self.assertEqual(str(pres), PRES_RICE)
+
+    def _propose(self, line, *, product=PROD_MILK, presentation=PRES_MILK,
+                 source="DESCRIPTION", note=None):
+        if note is None:
+            note = {"reason": "description", "confidence": 0.9}
+        if isinstance(note, (dict, list)):
+            note = json.dumps(note)
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE staging_lines SET product_id=%s, presentation_id=%s, "
+                    "match_source=%s, match_note=%s WHERE id=%s",
+                    (product, presentation, source, note, line),
+                )
+
+    # -- confirmação em lote das sugestões -----------------------------------
+
+    def test_bulk_confirm_confirms_proposed_lines_only(self):
+        rid, rice, milk = self._pair()
+        self._propose(milk)
+        result = self.app.confirm_staging_proposals(receipt_id=rid, user_id=self.a)
+        self.assertEqual(result["confirmed_lines"], 1)
+        self.assertEqual(result["conflict_lines"], 0)
+        self.assertEqual(result["remaining_pending_lines"], 1)
+        state, reviewed, pid, pres, note = self._state(milk)
+        self.assertEqual((state, reviewed), ("CONFIRMED", True))
+        self.assertEqual((str(pid), str(pres)), (PROD_MILK, PRES_MILK))
+        self.assertIn("confirmado em lote", note)
+        state_rice, reviewed_rice, _, _, _ = self._state(rice)
+        self.assertEqual((state_rice, reviewed_rice), ("PENDING", False))
+        self._assert_status(409, lambda: self.app.confirm_staging_proposals(
+            receipt_id=rid, user_id=self.a))
+
+    def test_bulk_confirm_keeps_conflict_line_pending(self):
+        rid, rice, milk = self._pair()
+        self._propose(rice, product=PROD_RICE, presentation=PRES_RICE)
+        # O leite (1 L) apontado para a apresentação do arroz (5 kg) é conflito
+        # de medida: fica PENDING e conta em conflict_lines, sem derrubar o lote.
+        self._propose(milk, product=PROD_RICE, presentation=PRES_RICE)
+        result = self.app.confirm_staging_proposals(receipt_id=rid, user_id=self.a)
+        self.assertEqual(result["confirmed_lines"], 1)
+        self.assertEqual(result["conflict_lines"], 1)
+        self.assertEqual(result["remaining_pending_lines"], 1)
+        state_rice, _, _, _, _ = self._state(rice)
+        self.assertEqual(state_rice, "CONFIRMED")
+        state_milk, reviewed_milk, _, _, _ = self._state(milk)
+        self.assertEqual((state_milk, reviewed_milk), ("PENDING", False))
+
+    def test_bulk_confirm_without_proposals_is_409_and_writes_nothing(self):
+        rid, _, _ = self._pair()
+        self._assert_status(409, lambda: self.app.confirm_staging_proposals(
+            receipt_id=rid, user_id=self.a))
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM staging_lines WHERE receipt_id=%s "
+                        "AND review_state='CONFIRMED'", (rid,))
+            self.assertEqual(cur.fetchone()[0], 0)
 
     # -- consolidação --------------------------------------------------------
 

@@ -18,6 +18,7 @@ O que cada bloco prova — os critérios de aceite do card FE-006:
 * nenhuma URL de API, bearer ou `<script>` chega ao navegador.
 """
 from unittest import mock
+import json
 
 from django.test import Client, SimpleTestCase, override_settings
 from django.urls import reverse
@@ -112,6 +113,20 @@ def pending_line(candidates=False):
     return line(
         LINE_PENDING,
         match_note='{"reason": "ambiguous_description"}',
+        match_note_parsed=note,
+    )
+
+
+def proposed_line(line_id=LINE_PENDING, *, source="DESCRIPTION",
+                  reason="description", confidence=0.9):
+    """Linha PENDING com vínculo proposto pelo matcher (produto+apresentação)."""
+    note = {"reason": reason, "confidence": confidence}
+    return line(
+        line_id,
+        product_id=PRODUCT,
+        presentation_id=PRESENTATION,
+        match_source=source,
+        match_note=json.dumps(note),
         match_note_parsed=note,
     )
 
@@ -365,6 +380,37 @@ class ReviewDetailTests(SimpleTestCase):
         self.assertContains(response, "Linha descartada: está fora da revisão")
         # Uma linha decidível, uma descartada: um único formulário de decisão.
         self.assertEqual(response.content.decode().count("/decide/"), 1)
+
+    def test_bulk_confirm_button_lists_only_proposed_pending_lines(self):
+        payload = lines_payload(
+            [
+                proposed_line(LINE_PENDING, reason="description", confidence=0.9),
+                line(
+                    "11111111-0000-4000-8000-0000000000a5",
+                    line_no=2,
+                    product_id=PRODUCT_2,
+                    presentation_id=PRESENTATION_2,
+                    match_source="BARCODE",
+                    match_note='{"reason":"gtin_candidate_from_store_code"}',
+                    match_note_parsed={"reason": "gtin_candidate_from_store_code"},
+                ),
+                pending_line(),
+            ]
+        )
+        response = self._detail(payload=payload)
+        content = response.content.decode()
+        self.assertIn("confirm-proposals/", content)
+        self.assertIn("Confirmar as 2 sugestões do matcher", content)
+        self.assertIn("1 por código de barras", content)
+        self.assertIn("1 por descrição da loja", content)
+        # A linha sem proposta continua com a decisão individual.
+        self.assertIn("/decide/", content)
+
+    def test_bulk_confirm_button_is_absent_without_proposed_lines(self):
+        response = self._detail()
+        content = response.content.decode()
+        self.assertNotIn("confirm-proposals/", content)
+        self.assertNotIn("Sugestões do matcher prontas para confirmar", content)
 
     def test_only_one_form_per_decidable_line_and_no_bulk_action(self):
         payload = lines_payload(
@@ -748,6 +794,74 @@ class ReviewConsolidateTests(SimpleTestCase):
         self.assertContains(response, "A API não respondeu", status_code=503)
 
 
+@override_settings(PROGRESSIVE_LOADING=False)
+class ReviewBulkConfirmTests(SimpleTestCase):
+    """Botão de confirmação em lote das sugestões do matcher (ação explícita)."""
+
+    def _post(self, result):
+        with mock.patch.object(
+            api_client, "list_staging_receipts", return_value=[queue_item()]
+        ), mock.patch.object(
+            api_client, "fetch_receipt_lines",
+            return_value=lines_payload([proposed_line(), pending_line()]),
+        ), mock.patch.object(
+            api_client, "fetch_consolidation_preview", return_value=preview()
+        ), mock.patch.object(api_client, "confirm_proposals", **result) as sent:
+            response = self.client.post(
+                reverse("shell:review_confirm_proposals", args=[RECEIPT])
+            )
+        return response, sent
+
+    def test_successful_bulk_confirmation_shows_the_result(self):
+        response, sent = self._post({
+            "return_value": {
+                "receipt_id": RECEIPT,
+                "confirmed_lines": 10,
+                "conflict_lines": 0,
+                "remaining_pending_lines": 0,
+            }
+        })
+        sent.assert_called_once_with(RECEIPT)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Sugestões confirmadas")
+        self.assertContains(response, "10 linha(s) com sugestão do matcher foram confirmadas")
+        self.assertContains(response, "Nada foi criado ou alterado no catálogo")
+
+    def test_bulk_confirmation_reports_conflict_lines_kept_pending(self):
+        response, _ = self._post({
+            "return_value": {
+                "receipt_id": RECEIPT,
+                "confirmed_lines": 1,
+                "conflict_lines": 2,
+                "remaining_pending_lines": 3,
+            }
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "2 linha(s) ficaram para revisão individual")
+        self.assertContains(response, "3 linha(s) continuam pendentes")
+
+    def test_bulk_confirmation_refusal_shows_server_detail(self):
+        response, _ = self._post({
+            "side_effect": api_client.ApiConflict(
+                "409", detail="Nenhuma linha pendente com sugestão do matcher para confirmar"
+            )
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertContains(
+            response, "Nenhuma linha pendente com sugestão do matcher para confirmar", status_code=409
+        )
+
+    def test_bulk_confirmation_with_invalid_receipt_is_404_without_api_call(self):
+        with mock.patch.object(
+            api_client, "confirm_proposals", side_effect=AssertionError("não deveria chamar")
+        ) as sent:
+            response = self.client.post(
+                reverse("shell:review_confirm_proposals", args=["nao-e-uuid"])
+            )
+        self.assertEqual(response.status_code, 404)
+        sent.assert_not_called()
+
+
 class ReviewBoundaryTests(SimpleTestCase):
     """A tela não escreve no catálogo e não inventa rota."""
 
@@ -770,6 +884,7 @@ class ReviewBoundaryTests(SimpleTestCase):
             used <= {
                 "decide_line",
                 "consolidate_receipt",
+                "confirm_proposals",
                 "fetch_consolidation_preview",
                 "fetch_receipt_lines",
                 "list_staging_receipts",

@@ -5,6 +5,12 @@ Decisão aplicável: **P09 = A** (DEC-HS-FRONTEND-20261029-01 r1) — confirmaç
 como etapa no detalhe da nota, com resumo, bloqueios reais e CTA "Consolidar
 itens aprovados"; **sem** ação em massa por confiança e **sem** descarte
 implícito.
+**Atualização 2026-12-15:** a decisão de Jonas ("Pode começar pelo A então")
+acrescentou `POST /staging/receipts/{receipt_id}/confirm-proposals`, que
+confirma em lote **somente** linhas pendentes que já têm vínculo proposto pelo
+matcher (produto + apresentação); decisão arbitrária continua uma a uma e o
+descarte implícito continua inexistente. Ver
+[`../decisions/2026-12-15-auto-confirmacao-deterministica-e-unidade-por-loja.md`](../decisions/2026-12-15-auto-confirmacao-deterministica-e-unidade-por-loja.md).
 Consumidor: TASK-FE-006 (revisão e confirmação da nota).
 
 Este documento é o contrato que faltava (lacuna **G13** da especificação de

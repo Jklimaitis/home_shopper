@@ -81,6 +81,8 @@ ROUTES = (
      f"/review/{RECEIPT}/lines/{LINE}/reopen/", "post", "private"),
     ("review_consolidate", "review/<str:receipt_id>/consolidate/",
      f"/review/{RECEIPT}/consolidate/", "post", "private"),
+    ("review_confirm_proposals", "review/<str:receipt_id>/confirm-proposals/",
+     f"/review/{RECEIPT}/confirm-proposals/", "post", "private"),
     ("compare_search", "compare/", "/compare/", "safe", "private"),
     ("compare_product", "compare/<uuid:product_id>/", f"/compare/{PRODUCT}/", "safe", "private"),
 )
@@ -99,6 +101,7 @@ REVERSE_KWARGS = {
     "review_decide": {"receipt_id": RECEIPT, "line_id": LINE},
     "review_reopen": {"receipt_id": RECEIPT, "line_id": LINE},
     "review_consolidate": {"receipt_id": RECEIPT},
+    "review_confirm_proposals": {"receipt_id": RECEIPT},
     "compare_product": {"product_id": PRODUCT},
 }
 

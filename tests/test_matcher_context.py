@@ -123,8 +123,12 @@ class MatcherContextTests(unittest.TestCase):
         self.add_source(self.prc,self.sb)
         row = self.ingest_item(store='B',description='CONTEXT ITEM')
         self.assertEqual(row[:3],(self.pb,self.prc,'DESCRIPTION'))
-        self.assertEqual(row[3:5],('PENDING',False))
-        self.assertEqual(json.loads(row[6])['reason'],'description')
+        # 2026-12-15: descrição com mapeamento da loja (0.9) é confirmada na
+        # ingestão pela regra determinística; o isolamento por loja continua
+        # provado pelo produto escolhido (B, não A).
+        self.assertEqual(row[3:5],('CONFIRMED',True))
+        note = json.loads(row[6])
+        self.assertEqual(note.get('reason'),'description')
 
 
     def test_conflicting_global_and_store_candidates_remain_unselected(self):

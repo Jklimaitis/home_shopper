@@ -1,0 +1,20 @@
+{% if bulk_confirm.available %}
+<section class="card-stat stack tw:gap-xs" aria-labelledby="review-bulk-title">
+  <h2 class="t-heading-sm" id="review-bulk-title">Sugestões do matcher prontas para confirmar</h2>
+  <p class="t-body-sm t-ink-deep">
+    {{ bulk_confirm.count }} linha{{ bulk_confirm.count|pluralize }} desta nota já
+    {{ bulk_confirm.count|pluralize:"tem, têm" }} um vínculo proposto pelo matcher{% if bulk_confirm.detail %}
+    ({{ bulk_confirm.detail }}){% endif %}.
+  </p>
+  <p class="t-body-sm t-steel">
+    O botão confirma esses vínculos em uma única ação da revisão. Só entram linhas que já
+    apontam para um produto e uma apresentação existentes; linha sem sugestão continua
+    precisando de busca ou curadoria, item por item. Nada é criado no catálogo e cada linha
+    continua podendo ser reaberta.
+  </p>
+  <form method="post" action="{% url 'shell:review_confirm_proposals' receipt_id %}">
+    {% csrf_token %}
+    <button class="btn-primary" type="submit">{{ bulk_confirm.label }}</button>
+  </form>
+</section>
+{% endif %}

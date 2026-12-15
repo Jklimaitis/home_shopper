@@ -74,6 +74,7 @@ PINNED_ROUTES = {
     ("POST", "/register/resend"),
     ("GET", "/spending/monthly"),
     ("GET", "/staging/receipts"),
+    ("POST", "/staging/receipts/{receipt_id}/confirm-proposals"),
     ("POST", "/staging/receipts/{receipt_id}/consolidate"),
     ("GET", "/staging/receipts/{receipt_id}/consolidation"),
     ("GET", "/staging/receipts/{receipt_id}/lines"),

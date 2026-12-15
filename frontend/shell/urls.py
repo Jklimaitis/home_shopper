@@ -62,6 +62,11 @@ urlpatterns = [
         review_views.consolidate,
         name="review_consolidate",
     ),
+    path(
+        "review/<str:receipt_id>/confirm-proposals/",
+        review_views.confirm_proposals,
+        name="review_confirm_proposals",
+    ),
     # Tela 2 — comparação de produto lendo a API no servidor (BFF).
     path("compare/", compare_views.search, name="compare_search"),
     path("compare/<uuid:product_id>/", compare_views.compare, name="compare_product"),

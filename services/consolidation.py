@@ -71,6 +71,8 @@ def apply_review_decision(
     presentation_id: Optional[str] = None,
     match_note: Optional[str] = None,
     actor_user_id: Optional[str] = None,
+    confirm_note: Optional[str] = None,
+    require_no_warnings: bool = False,
 ) -> dict:
     """Record a human review decision on one staging line.
 
@@ -176,19 +178,44 @@ def apply_review_decision(
                 multipack_quantity=multipack,
                 description_width=truncation_width(comprimentos or []),
             )
+            # Confirmação automática não herda os avisos do caminho humano: se
+            # a validação de medida levantou aviso, a linha espera revisão.
+            if require_no_warnings and avisos:
+                raise ValueError(
+                    "confirmacao automatica recusada: validacao de medida gerou aviso"
+                )
             # Provenance of the LINK: a proposal the matcher found keeps the
             # match_source that explains it (db/008: match_source is the
             # provenance, not the review decision); a line nobody linked is
             # linked by the human review itself.
             new_source = match_source if (had_product or had_presentation) else "MANUAL"
+            suffix = confirm_note or "confirmado em revisao humana"
+            merged_old = None
             if old_note and old_note.strip():
-                note = f"{old_note} ; confirmado em revisao humana"
+                try:
+                    parsed_old = json.loads(old_note)
+                except ValueError:
+                    parsed_old = None
+                if isinstance(parsed_old, dict):
+                    merged_old = parsed_old
+            if merged_old is not None:
+                # Mantém o JSON do matcher legível: a confirmação entra como
+                # chave em vez de texto solto depois do objeto.
+                merged_old["confirmation"] = suffix
+                if actor_user_id:
+                    merged_old["confirmation_actor"] = str(actor_user_id)
+                if avisos:
+                    merged_old["confirmation_warnings"] = list(avisos)
+                note = json.dumps(merged_old, ensure_ascii=False)
             else:
-                note = match_note or _DEFAULT_NOTE
-            if actor_user_id:
-                note = f"{note} (ator={actor_user_id})"
-            if avisos:
-                note = f"{note} ; {' ; '.join(avisos)}"
+                if old_note and old_note.strip():
+                    note = f"{old_note} ; {suffix}"
+                else:
+                    note = match_note or suffix
+                if actor_user_id:
+                    note = f"{note} (ator={actor_user_id})"
+                if avisos:
+                    note = f"{note} ; {' ; '.join(avisos)}"
             cur.execute(
                 """
                 UPDATE staging_lines
@@ -253,6 +280,160 @@ def apply_review_decision(
         if aprendido:
             result["description_learned"] = True
         return result
+
+
+# ---------------------------------------------------------------------------
+# Confirmação determinística (regra aprovada por Jonas em 2026-12-15)
+# ---------------------------------------------------------------------------
+# A ingestão confirma sozinha apenas o vínculo que não depende de julgamento:
+# GTIN DECLARADO pela fonte (reason `barcode_declared`, confiança 1.0) e
+# descrição que já tem mapeamento naquela loja (`presentation_sources`,
+# confiança 0.9). O código da loja que só passou no crivo GS1
+# (`gtin_candidate_from_store_code`) é candidato verossímil sem número de
+# confiança, e o nome canônico idêntico (`exact_name`, 0.8) é proposta do
+# matcher: os dois continuam esperando decisão na tela.
+AUTO_CONFIRM_RULES = {
+    ("BARCODE", "barcode_declared"): "confirmado automaticamente (GTIN declarado)",
+    ("DESCRIPTION", "description"): "confirmado automaticamente (descricao aprendida da loja)",
+}
+
+
+def auto_confirm_reason(match_source: Optional[str], match_note: Optional[str]) -> Optional[str]:
+    """Rótulo da regra determinística que autoriza confirmar sozinho, ou None."""
+    if not match_source:
+        return None
+    try:
+        note = json.loads(match_note) if isinstance(match_note, str) and match_note.strip() else {}
+    except ValueError:
+        return None
+    if not isinstance(note, dict):
+        return None
+    reason = str(note.get("reason") or "")
+    label = AUTO_CONFIRM_RULES.get((str(match_source), reason))
+    if label is None:
+        return None
+    if match_source == "BARCODE":
+        if note.get("source_field") != "gtin":
+            return None
+        return label
+    if match_source == "DESCRIPTION":
+        if reason != "description" or note.get("confidence") != 0.9:
+            return None
+        return label
+    return None
+
+
+def _confirm_with_savepoint(
+    conn,
+    line_id,
+    product_id,
+    presentation_id,
+    *,
+    actor_user_id: Optional[str],
+    confirm_note: Optional[str],
+    require_no_warnings: bool,
+) -> bool:
+    """Confirma uma linha e isola a falha de validação num SAVEPOINT.
+
+    A linha que a validação de medida recusa (conflicto explícito, ou aviso no
+    caminho automático) fica como estava — PENDING e com a proposta visível —
+    sem abortar o lote inteiro.
+    """
+    with tuple_cursor(conn) as cur:
+        cur.execute("SAVEPOINT hs_review_confirm")
+    try:
+        apply_review_decision(
+            conn, str(line_id), DECISION_CONFIRMED,
+            product_id=str(product_id), presentation_id=str(presentation_id),
+            actor_user_id=actor_user_id, confirm_note=confirm_note,
+            require_no_warnings=require_no_warnings,
+        )
+    except ValueError:
+        with tuple_cursor(conn) as cur:
+            cur.execute("ROLLBACK TO SAVEPOINT hs_review_confirm")
+        return False
+    with tuple_cursor(conn) as cur:
+        cur.execute("RELEASE SAVEPOINT hs_review_confirm")
+    return True
+
+
+def auto_confirm_deterministic_lines(conn, receipt_id: str) -> int:
+    """Confirma na ingestão os vínculos determinísticos do matcher (ver regra acima)."""
+    with tuple_cursor(conn) as cur:
+        cur.execute("""
+            SELECT id, product_id, presentation_id, match_source, match_note
+              FROM staging_lines
+             WHERE receipt_id = %s
+               AND review_state IN ('PENDING', 'SKIPPED')
+               AND discarded = FALSE
+               AND product_id IS NOT NULL
+               AND presentation_id IS NOT NULL
+             ORDER BY line_no
+        """, (str(receipt_id),))
+        candidates = cur.fetchall()
+
+    confirmed = 0
+    for line_id, product_id, presentation_id, source, note in candidates:
+        label = auto_confirm_reason(source, note)
+        if label is None:
+            continue
+        if _confirm_with_savepoint(
+            conn, line_id, product_id, presentation_id,
+            actor_user_id=None, confirm_note=label, require_no_warnings=True,
+        ):
+            confirmed += 1
+    return confirmed
+
+
+def confirm_pending_proposals(
+    conn, receipt_id: str, *, actor_user_id: Optional[str] = None
+) -> dict:
+    """Confirma em lote as linhas pendentes que já têm vínculo proposto.
+
+    Ação explícita da revisão (botão "confirmar sugestões"): só alcança linha
+    sem decisão e com `product_id` + `presentation_id` já preenchidos pelo
+    matcher. Linha sem sugestão continua precisando de busca/curadoria, e a
+    validação de medida do caminho humano segue valendo — linha que ela recusa
+    permanece PENDING e é contada no resultado.
+    """
+    with tuple_cursor(conn) as cur:
+        cur.execute("""
+            SELECT id, product_id, presentation_id
+              FROM staging_lines
+             WHERE receipt_id = %s
+               AND review_state IN ('PENDING', 'SKIPPED')
+               AND discarded = FALSE
+               AND product_id IS NOT NULL
+               AND presentation_id IS NOT NULL
+             ORDER BY line_no
+        """, (str(receipt_id),))
+        candidates = cur.fetchall()
+
+    confirmed = conflict = 0
+    for line_id, product_id, presentation_id in candidates:
+        if _confirm_with_savepoint(
+            conn, line_id, product_id, presentation_id,
+            actor_user_id=actor_user_id,
+            confirm_note="confirmado em lote na revisao (sugestao do matcher)",
+            require_no_warnings=False,
+        ):
+            confirmed += 1
+        else:
+            conflict += 1
+
+    with tuple_cursor(conn) as cur:
+        cur.execute("""
+            SELECT count(*) FROM staging_lines
+             WHERE receipt_id = %s
+               AND review_state IN ('PENDING', 'SKIPPED')
+               AND discarded = FALSE
+        """, (str(receipt_id),))
+        remaining = cur.fetchone()[0]
+    return {
+        "confirmed_lines": confirmed,
+        "conflict_lines": conflict,
+        "remaining_pending_lines": int(remaining),
+    }
 
 
 def reopen_review_line(

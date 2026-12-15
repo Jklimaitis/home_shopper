@@ -39,8 +39,8 @@ from decimal import Decimal
 
 # Serviços compartilhados: a raiz já está no sys.path desde o topo do módulo.
 from services.consolidation import (  # noqa: E402  (após o ajuste de sys.path)
-    apply_review_decision, consolidate_receipt, get_receipt_progress,
-    header_blockers, reopen_review_line,
+    apply_review_decision, confirm_pending_proposals, consolidate_receipt,
+    get_receipt_progress, header_blockers, reopen_review_line,
 )
 from services.mailer import (  # noqa: E402
     send_account_exists_email, send_verification_email,
@@ -2410,11 +2410,13 @@ def list_staging_lines(receipt_id: str, user_id: str = Depends(get_current_user_
 # ─── Staging: escrita da revisão (G13 / P09 = A) ─────────────────────────────
 #
 # Três decisões explícitas por linha -- confirmar, "não é nenhum", pular -- e a
-# consolidação da nota como ETAPA SEPARADA. Nenhuma rota aqui decide "as de
-# confiança" (não existe ação em massa), nenhuma descarta linha por conta
-# própria, e nenhuma escreve no catálogo global (D3 / §13.9): a confirmação
-# vincula a linha a um produto/apresentação que JÁ existem, e o "não é nenhum"
-# abre uma solicitação (status OPEN) que só um aprovador publica.
+# consolidação da nota como ETAPA SEPARADA. A única ação em lote é a
+# confirmação dos vínculos que o matcher já propôs (`confirm-proposals`, regra
+# de 2026-12-15); linha sem sugestão continua sendo decidida uma a uma,
+# nenhuma linha é descartada por conta própria e nenhuma escreve no catálogo
+# global (D3 / §13.9): a confirmação vincula a linha a um produto/apresentação
+# que JÁ existem, e o "não é nenhum" abre uma solicitação (status OPEN) que só
+# um aprovador publica.
 #
 # ERROS, e por que são distintos
 #   401  sem token / token inválido (dependência de autenticação).
@@ -2492,6 +2494,15 @@ class StagingConsolidationPreview(BaseModel):
     blockers: list[str]
     complete: bool
     incomplete: bool
+
+
+class StagingBulkConfirm(BaseModel):
+    """Resultado da confirmação em lote das sugestões do matcher."""
+
+    receipt_id: str
+    confirmed_lines: int
+    conflict_lines: int
+    remaining_pending_lines: int
 
 
 # Estados de recibo em que ainda se decide linha (consolidation_status, db/001).
@@ -2666,6 +2677,48 @@ def reopen_staging_line(
         return _staging_detail(conn, receipt_id)
     finally:
         conn.close()
+
+
+@app.post("/staging/receipts/{receipt_id}/confirm-proposals", response_model=StagingBulkConfirm)
+def confirm_staging_proposals(receipt_id: str, user_id: str = Depends(get_current_user_id)):
+    """Confirma em lote as linhas pendentes que já têm vínculo proposto.
+
+    Ação explícita do titular sobre a própria nota: só alcança linha sem
+    decisão, não descartada e com `product_id` + `presentation_id` já
+    preenchidos pelo matcher. Linha sem sugestão continua precisando de busca
+    ou curadoria; linha que a validação de medida recusa permanece PENDING e
+    entra em `conflict_lines`. Nada é criado no catálogo.
+
+    409 quando a nota está fora da revisão ou quando não há nenhuma linha
+    nesse estado (nada foi escrito).
+    """
+    conn = get_connection(user_id)
+    try:
+        receipt = _receipt_of_owner(conn, receipt_id, user_id)
+        if receipt is None:
+            raise HTTPException(status_code=403, detail=_NOT_OWNER_DETAIL)
+        if receipt["status"] not in _RECEIPT_STATUSES_IN_REVIEW:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Nota fora da revisão (status {receipt['status']}): não recebe decisão",
+            )
+        try:
+            with conn:
+                result = confirm_pending_proposals(conn, receipt_id, actor_user_id=user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=409,
+                detail="Confirmação em lote recusada pelo estado atual da nota",
+            )
+    finally:
+        conn.close()
+
+    if result["confirmed_lines"] == 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Nenhuma linha pendente com sugestão do matcher para confirmar",
+        )
+    return {"receipt_id": receipt_id, **result}
 
 
 @app.get("/staging/receipts/{receipt_id}/consolidation", response_model=StagingConsolidationPreview)

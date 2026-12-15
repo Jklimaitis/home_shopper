@@ -369,6 +369,51 @@ SEARCH_MIN_CHARS = 2
 """Tamanho mínimo do termo — o mesmo que a API exige (422 abaixo disso)."""
 
 
+def bulk_confirm_block(lines: list[dict], *, receipt_in_review: bool = True) -> dict:
+    """Resumo do botão de confirmação em lote das sugestões do matcher.
+
+    Só conta linha sem decisão (PENDING/SKIPPED), não descartada e com o par
+    produto+apresentação já preenchido pelo matcher. Linha sem sugestão não
+    entra: ela continua dependendo de busca ou curadoria.
+    """
+    eligible = 0
+    por_origem: dict[str, int] = {}
+    if receipt_in_review:
+        for line in lines:
+            state = (line.get("review_state") or "").strip()
+            if bool(line.get("discarded")) or state not in ("PENDING", "SKIPPED"):
+                continue
+            if not line.get("product_id") or not line.get("presentation_id"):
+                continue
+            eligible += 1
+            parsed = line.get("match_note_parsed")
+            reason = (parsed or {}).get("reason") if isinstance(parsed, dict) else ""
+            source = (line.get("match_source") or "").strip()
+            if source == "BARCODE":
+                label = "código de barras"
+            elif source == "DESCRIPTION" and reason == "description":
+                label = "descrição da loja"
+            elif source == "DESCRIPTION" and reason == "exact_name":
+                label = "nome idêntico"
+            else:
+                label = "outra origem do matcher"
+            por_origem[label] = por_origem.get(label, 0) + 1
+    detail = " · ".join(
+        f"{count} por {label}" if count > 1 else f"{count} por {label}"
+        for label, count in sorted(por_origem.items(), key=lambda item: (-item[1], item[0]))
+    )
+    return {
+        "available": eligible > 0,
+        "count": eligible,
+        "label": (
+            "Confirmar a sugestão do matcher"
+            if eligible == 1
+            else f"Confirmar as {eligible} sugestões do matcher"
+        ),
+        "detail": detail,
+    }
+
+
 def _option_rows(options: list[dict]) -> list[dict]:
     rows: list[dict] = []
     for option in options:

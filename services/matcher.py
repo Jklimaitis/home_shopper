@@ -86,6 +86,23 @@ def match_staging_line(
     # `tuple_cursor`: a função indexa por posição, e um cursor de dicionário
     # (`RealDictCursor`, o do `api/database.py`) quebraria com KeyError 0.
     with tuple_cursor(conn) as cur:
+        # Unidade reconhecida para comparação: o emissor pode imprimir rótulo
+        # opaco (`UN9`/`KG9`, `UND9`/`PCT9`). O mapa é por CNPJ da loja
+        # (db/041); sem mapeamento, vale o próprio rótulo normalizado.
+        effective_unit = (sale_unit or "").strip().upper()
+        if store_id:
+            cur.execute("""
+                SELECT m.recognized_unit::text
+                  FROM stores s
+                  JOIN store_unit_map m ON m.store_cnpj = s.cnpj
+                 WHERE s.id = %s
+                   AND upper(btrim(m.printed_unit)) = upper(btrim(%s))
+                 LIMIT 1
+            """, (store_id, sale_unit or ""))
+            mapped = cur.fetchone()
+            if mapped is not None:
+                effective_unit = str(mapped[0]).upper()
+
         # 1. Match por GTIN / Codigo de barra em presentation_identifiers
         if barcode and barcode.strip():
             cur.execute("""
@@ -122,12 +139,16 @@ def match_staging_line(
                        pr.content_unit::text, pr.multipack_quantity
                 FROM presentation_sources ps
                 JOIN presentations pr ON pr.id = ps.presentation_id
+                LEFT JOIN stores st ON st.id = ps.store_id
+                LEFT JOIN store_unit_map m
+                  ON m.store_cnpj = st.cnpj
+                 AND upper(btrim(m.printed_unit)) = upper(btrim(ps.sale_unit))
                 WHERE ps.description_search = ANY(%s)
                   AND (ps.store_id = %s OR ps.store_id IS NULL)
-                  AND upper(btrim(ps.sale_unit)) = upper(btrim(%s))
+                  AND COALESCE(m.recognized_unit::text, upper(btrim(ps.sale_unit))) = %s
                 ORDER BY 1
                 LIMIT 2
-            """, (formas_busca, store_id, sale_unit))
+            """, (formas_busca, store_id, effective_unit))
             rows = cur.fetchall()
             rows, recusados = _partir_por_medida(raw_description, rows)
             if not rows and recusados:
@@ -191,7 +212,7 @@ def match_staging_line(
                     OR pr.sale_unit_recognized::text = upper(btrim(%s::text)))
              ORDER BY pr.created_at
              LIMIT 2
-        """, (nomes_busca, sale_unit, sale_unit))
+        """, (nomes_busca, sale_unit, effective_unit))
         por_nome = cur.fetchall()
         por_nome, recusados_nome = _partir_por_medida(raw_description, por_nome)
         if not por_nome and recusados_nome:

@@ -203,6 +203,7 @@ def _detail_context(
 ) -> dict:
     payload = lines_payload if isinstance(lines_payload, dict) else {}
     linhas = payload.get("lines") or []
+    receipt_ok = not out_of_queue and receipt is not None
     # Linha "não é nenhum" é o que a curadoria resolve: sem ela, a nota não tem
     # item aprovado e o CTA de consolidar fica desabilitado. O número abaixo é
     # o que liga esta nota à tela de curadoria.
@@ -215,7 +216,10 @@ def _detail_context(
         "progress": review_queue.progress_block(payload.get("progress")),
         "no_match_lines": sem_correspondencia,
         "lines": review_queue.line_rows(
-            linhas, receipt_in_review=not out_of_queue and receipt is not None
+            linhas, receipt_in_review=receipt_ok
+        ),
+        "bulk_confirm": review_queue.bulk_confirm_block(
+            linhas, receipt_in_review=receipt_ok
         ),
         "consolidation": review_queue.consolidation_block(preview, error_text=preview_error),
         "banner": banner,
@@ -729,6 +733,60 @@ def consolidate(request, receipt_id):
         },
     }
     return _render_detail(request, built)
+
+
+@require_POST
+def confirm_proposals(request, receipt_id):
+    """Confirma em lote as sugestões do matcher (ação explícita do titular)."""
+    canonical_receipt = canonical_uuid(receipt_id)
+    if canonical_receipt is None:
+        return _error_page(request, "not_found", _queue_url())
+
+    try:
+        result = api_client.confirm_proposals(canonical_receipt)
+    except api_client.ApiError as exc:
+        kind = _kind_for(exc)
+        built, load_error = _load_detail(canonical_receipt)
+        if built is None:
+            return _error_page(request, load_error or "unavailable", _queue_url())
+        built["banner"] = _refusal_banner(kind, exc)
+        return _render_detail(request, built, status=_status_for(kind))
+
+    built, load_error = _load_detail(canonical_receipt)
+    if built is None:
+        return _error_page(request, load_error or "unavailable", _queue_url())
+    built["banner"] = {
+        "kind": "success",
+        "state_class": "success",
+        "state_label": "gravada",
+        "title": "Sugestões confirmadas",
+        "message": _bulk_confirm_message(result),
+        "blockers": [],
+    }
+    return _render_detail(request, built)
+
+
+def _bulk_confirm_message(result: dict) -> str:
+    confirmed = result.get("confirmed_lines")
+    conflicts = result.get("conflict_lines") or 0
+    remaining = result.get("remaining_pending_lines")
+    parts = [
+        f"{confirmed} linha(s) com sugestão do matcher foram confirmadas e deixaram de dever decisão."
+        if confirmed else "Nenhuma linha foi confirmada."
+    ]
+    if conflicts:
+        parts.append(
+            f"{conflicts} linha(s) ficaram para revisão individual: a validação de medida não "
+            "permitiu confirmar automaticamente."
+        )
+    if isinstance(remaining, int):
+        parts.append(
+            "Nenhuma linha segue pendente nesta nota."
+            if remaining == 0
+            else f"{remaining} linha(s) continuam pendentes (sem sugestão ou recusadas pela validação)."
+        )
+    parts.append("Nada foi criado ou alterado no catálogo; o vínculo pode ser reaberto.")
+    return " ".join(parts)
 
 
 def _consolidation_message(result: dict) -> str:
