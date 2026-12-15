@@ -220,6 +220,7 @@ class StagingQueryIntegrationTests(unittest.TestCase):
 
     def setUp(self):
         self.a, self.b = str(uuid.uuid4()), str(uuid.uuid4())
+        self._catalogo: list[tuple[str, str]] = []
         with self.conn:
             with self.conn.cursor() as cur:
                 cur.execute("INSERT INTO users(id,name,email) VALUES(%s,%s,%s),(%s,%s,%s)",
@@ -232,6 +233,15 @@ class StagingQueryIntegrationTests(unittest.TestCase):
         with self.conn:
             with self.conn.cursor() as cur:
                 cur.execute("DELETE FROM users WHERE id IN (%s,%s)", (self.a, self.b))
+                # O produto e a categoria que este arquivo cria são catálogo
+                # compartilhado, não dele: sem apagá-los aqui, a passada seguinte
+                # no mesmo banco colide em `uk_products_name_brand` e
+                # `uq_categories_name_norm` (a suíte deixava de ser re-executável).
+                if self._catalogo:
+                    cur.execute("DELETE FROM products WHERE id = ANY(%s::uuid[])",
+                                ([p for p, _ in self._catalogo],))
+                    cur.execute("DELETE FROM categories WHERE id = ANY(%s::uuid[])",
+                                ([c for _, c in self._catalogo],))
 
     def _receipt(self, user, lines):
         payload = {"header": {"store_cnpj": None, "total_gross": "10", "amount_paid": "10",
@@ -378,13 +388,15 @@ class StagingQueryIntegrationTests(unittest.TestCase):
         categoria = str(uuid.uuid4())
         produto = str(uuid.uuid4())
         apresentacao = str(uuid.uuid4())
+        nome_produto = f"mexerica morgot kg {produto[:8]}"
+        self._catalogo.append((produto, categoria))
         with self.conn:
             with self.conn.cursor() as cur:
-                cur.execute("INSERT INTO categories (id, name) VALUES (%s, 'Synthetic Frutas')",
-                            (categoria,))
+                cur.execute("INSERT INTO categories (id, name) VALUES (%s, %s)",
+                            (categoria, f"Synthetic Frutas {categoria[:8]}"))
                 cur.execute("INSERT INTO products (id, name, brand, category_id, base_unit) "
-                            "VALUES (%s, 'mexerica morgot kg', NULL, %s, 'G')",
-                            (produto, categoria))
+                            "VALUES (%s, %s, NULL, %s, 'G')",
+                            (produto, nome_produto, categoria))
                 cur.execute("INSERT INTO presentations (id, product_id, factor_base, content_kind, "
                             "  sale_unit_recognized) VALUES (%s, %s, 1000, 'VARIABLE', 'KG')",
                             (apresentacao, produto))
@@ -397,7 +409,7 @@ class StagingQueryIntegrationTests(unittest.TestCase):
                             (produto, apresentacao, self.receipt_a))
         body = self.app.list_staging_lines(receipt_id=self.receipt_a, user_id=self.a)
         primeira = body["lines"][0]
-        self.assertEqual(primeira["product_name"], "mexerica morgot kg")
+        self.assertEqual(primeira["product_name"], nome_produto)
         # P2: a forma é KG; o alias fiscal da linha não apaga esse dado.
         self.assertEqual(primeira["presentation_label"], "vendido por peso (kg)")
         self.assertEqual(primeira["match_confidence"], 0.9)
