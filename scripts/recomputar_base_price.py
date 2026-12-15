@@ -27,12 +27,12 @@ Modos: --dry-run | --apply | --verify
 """
 from __future__ import annotations
 
-import argparse
 import os
 import subprocess
 import sys
 
 import psycopg2
+from _comum import executar_modos
 
 ROOT = os.path.expanduser("~/projects/home_shopper")
 ATOR = "00000000-0000-0000-0000-000000000001"   # titular único do catálogo
@@ -157,17 +157,7 @@ def verify() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--dry-run", action="store_true")
-    g.add_argument("--apply", action="store_true")
-    g.add_argument("--verify", action="store_true")
-    args = ap.parse_args()
-    if args.dry_run:
-        return dry_run()
-    if args.apply:
-        return apply()
-    return verify()
+    return executar_modos(__doc__, dry_run, apply, verify)
 
 
 if __name__ == "__main__":
