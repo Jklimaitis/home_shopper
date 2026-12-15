@@ -17,6 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
+import psycopg2
+
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = {"JWT_SECRET_KEY": os.urandom(32).hex(), "AUTH_PEPPER": os.urandom(8).hex()}
 USER_ID = "1a1a1a1a-0000-4000-8000-000000000001"
@@ -68,6 +70,17 @@ class FakeConnection:
 
     def close(self):
         self.closed = True
+
+
+class CountingConnection(FakeConnection):
+    """Conta `rollback` para provar que a auditoria quebrada não deixa transação aberta."""
+
+    def __init__(self, linhas=(), total=0):
+        super().__init__(linhas, total)
+        self.rollbacks = 0
+
+    def rollback(self):
+        self.rollbacks += 1
 
 
 def linha_exemplo():
@@ -219,6 +232,72 @@ class RotaTests(unittest.TestCase):
         corpo = json.loads(corpo)
         self.assertEqual(corpo["total"], 1)
         self.assertEqual(corpo["dados"][0]["base_price"], "0.00799000")
+
+    # ── Limites do formato e falhas de infraestrutura (comandos que o T-03
+    #    deixou de fora: 11/15 em 2026-12-10) ────────────────────────────────
+
+    def test_ndjson_e_um_json_por_linha_com_cabecalho(self):
+        token = self.auth.create_access_token(USER_ID)
+        with patch.object(self.main, "get_connection",
+                          return_value=FakeConnection([linha_exemplo(), linha_exemplo()],
+                                                      total=2)):
+            status, headers, corpo = self._get("/export/price-refs?formato=ndjson", token)
+        self.assertEqual(status, 200)
+        self.assertIn(b"application/x-ndjson", headers[b"content-type"])
+        self.assertTrue(headers[b"content-disposition"].endswith(b'.ndjson"'))
+        linhas = corpo.decode("utf-8").splitlines()
+        self.assertEqual(len(linhas), 3)  # cabeçalho + 2 registros
+        cabecalho = json.loads(linhas[0])
+        self.assertEqual(cabecalho["total"], 2)
+        self.assertEqual(json.loads(linhas[1])["produto"], "manga tommy kg")
+
+    def test_json_acima_de_cinco_mil_linhas_vira_ndjson(self):
+        token = self.auth.create_access_token(USER_ID)
+        with patch.object(self.main, "get_connection",
+                          return_value=FakeConnection([linha_exemplo()], total=5001)):
+            status, headers, corpo = self._get("/export/price-refs?formato=json", token)
+        self.assertEqual(status, 200)
+        self.assertIn(b"application/x-ndjson", headers[b"content-type"])
+        self.assertTrue(headers[b"content-disposition"].endswith(b'.ndjson"'))
+        self.assertEqual(len(corpo.decode("utf-8").splitlines()), 2)
+
+    def test_janela_valida_e_repassada_ao_recorte(self):
+        token = self.auth.create_access_token(USER_ID)
+        conn = FakeConnection([linha_exemplo()], total=1)
+        with patch.object(self.main, "get_connection", return_value=conn):
+            status, _, corpo = self._get(
+                "/export/price-refs?de=2026-11-01&ate=2026-12-01", token)
+        self.assertEqual(status, 200)
+        self.assertNotIn("de nao pode", corpo.decode("utf-8"))
+        consultas = [(sql, params) for sql, params in conn.consultas]
+        contagem = [params for sql, params in consultas if "count(*)" in sql]
+        self.assertEqual(len(contagem), 1)
+        self.assertEqual(contagem[0][1:], (date(2026, 11, 1), date(2026, 11, 1),
+                                           date(2026, 12, 1), date(2026, 12, 1)))
+        auditoria = [params for sql, params in consultas if "INSERT INTO audit_log" in sql]
+        self.assertEqual(len(auditoria), 1)
+
+    def test_falha_da_auditoria_nao_derruba_o_arquivo(self):
+        token = self.auth.create_access_token(USER_ID)
+        conn = CountingConnection([linha_exemplo()], total=1)
+        with patch.object(self.main, "get_connection", return_value=conn), \
+                patch("services.price_export.audit_export",
+                      side_effect=psycopg2.Error("auditoria fora")):
+            with self.assertLogs("home_shopper.api", level="WARNING") as logs:
+                status, headers, corpo = self._get("/export/price-refs", token)
+        self.assertEqual(status, 200)
+        self.assertEqual(conn.rollbacks, 1)
+        self.assertIn(b"manga tommy kg", corpo)
+        self.assertTrue(any("sem linha de auditoria" in linha for linha in logs.output))
+
+    def test_erro_inesperado_fecha_a_conexao_e_propaga(self):
+        token = self.auth.create_access_token(USER_ID)
+        conn = FakeConnection()
+        with patch.object(self.main, "get_connection", return_value=conn), \
+                patch("services.price_export.count_rows", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self._get("/export/price-refs", token)
+        self.assertTrue(conn.closed)
 
 
 class ContagemETiposTests(unittest.TestCase):
