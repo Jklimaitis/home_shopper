@@ -243,5 +243,35 @@ class SessionDeadlineTests(unittest.TestCase):
         self.assertTrue(session_expiry.is_session_expired(deadline, deadline + timedelta(seconds=1)))
 
 
+class DecisionEdgeCasesTests(unittest.TestCase):
+    """Os demais status que a tabela do §6 nomeia: 4xx de entrada e 404."""
+
+    def test_client_error_and_not_found_keep_the_session(self):
+        for code, action in ((400, session_expiry.INVALID_INPUT),
+                             (422, session_expiry.INVALID_INPUT),
+                             (404, session_expiry.NOT_FOUND)):
+            with self.subTest(code=code):
+                decision = session_expiry.decide(code)
+                self.assertEqual(decision.action, action)
+                self.assertFalse(decision.clear_session)
+                self.assertFalse(decision.retry)
+
+    def test_status_that_is_not_an_http_code_is_refused(self):
+        for value in ("200", True, 2.0, None, 0, 99, 302):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    session_expiry.decide(value)  # type: ignore[arg-type]
+
+    def test_naive_datetimes_are_refused_on_the_deadline_and_on_the_read(self):
+        naive = datetime(2026, 10, 29, 12, 0)
+        aware = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
+        with self.assertRaises(ValueError):
+            session_expiry.session_deadline(aware.timestamp(), naive)
+        with self.assertRaises(ValueError):
+            session_expiry.is_session_expired(naive, aware)
+        with self.assertRaises(ValueError):
+            session_expiry.is_session_expired(aware, naive)
+
+
 if __name__ == "__main__":
     unittest.main()

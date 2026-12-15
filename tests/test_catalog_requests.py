@@ -526,3 +526,63 @@ class TestRejectedRequestReopens(CatalogRequestsTestBase):
         self.assertEqual(status, "OPEN", "pedido recusado tem de voltar a OPEN")
         self.assertIn("segunda razao", justification)
         self.assertNotIn("primeira razao", justification)
+
+
+class TestOpenNoMatchRequestErrors(CatalogRequestsTestBase):
+    """Os caminhos de erro: linha inexistente e solicitante que não existe."""
+
+    def test_unknown_line_is_refused(self):
+        from services.catalog_requests import open_no_match_request
+
+        with self.assertRaisesRegex(ValueError, "not found"):
+            open_no_match_request(self.conn, str(uuid.uuid4()))
+
+    def test_actor_that_does_not_exist_is_refused(self):
+        from services.catalog_requests import open_no_match_request
+
+        rid = self.make_receipt()
+        lid = self.make_line(rid, 1)
+        with self.assertRaisesRegex(ValueError, "requester"):
+            open_no_match_request(self.conn, lid, actor_user_id=str(uuid.uuid4()))
+
+
+class TestOpenNoMatchRequestWithFakeCursor(unittest.TestCase):
+    """Os dois ramos que o banco não deixa alcançar: e-mail em branco (constraint)
+    e o pedido que some entre o INSERT ON CONFLICT e a releitura."""
+
+    class _Cursor:
+        def __init__(self, respostas):
+            self.respostas = list(respostas)
+            self.sqls = []
+
+        def close(self):
+            pass
+
+        def execute(self, sql, params=None):
+            self.sqls.append(sql)
+
+        def fetchone(self):
+            return self.respostas.pop(0) if self.respostas else None
+
+    class _Conn:
+        def __init__(self, cur):
+            self._cur = cur
+
+        def cursor(self, cursor_factory=None):
+            return self._cur
+
+    def _open(self, respostas, **kwargs):
+        from services.catalog_requests import open_no_match_request
+
+        return open_no_match_request(self._Conn(self._Cursor(respostas)), "line-1", **kwargs)
+
+    def test_requester_with_blank_email_is_named_before_the_constraint(self):
+        linha = ("r-1", 1, "CAFE", "UN", None, "u-1", None)
+        with self.assertRaisesRegex(ValueError, "no e-mail"):
+            self._open([linha, ("   ",)], actor_user_id="u-1")
+
+    def test_row_that_vanishes_between_insert_and_read_back_is_an_error(self):
+        linha = ("r-1", 1, "CAFE", "UN", "motivo", "u-1", None)
+        with self.assertRaisesRegex(RuntimeError, "vanished"):
+            self._open([linha, ("a@example.invalid",), None, None], actor_user_id="u-1")
+
