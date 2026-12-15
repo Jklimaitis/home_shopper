@@ -53,6 +53,7 @@ def _build_pdf(
     valor_pago: str | None = None,
     consumer: str | None = None,
     only_image: bool = False,
+    unit: str = "UN",
 ) -> bytes:
     """Monta o PDF com o layout do impresso (rótulo à esquerda, valor à direita)."""
     document = pymupdf.open()
@@ -77,7 +78,7 @@ def _build_pdf(
     for name, code, quantity, unit_price, line_total in items:
         write(f"{name} (Código: {code} )")
         write(f"Qtde.:{quantity}")
-        write(f" UN: UN")
+        write(f" UN: {unit}")
         write(f" Vl. Unit.:   {unit_price}")
         write("Vl. Total")
         write(line_total, dy=13)
@@ -190,6 +191,19 @@ class NfcePdfParserTests(unittest.TestCase):
         with self.assertRaises(NfcePdfError) as ctx:
             parse_nfce_pdf(_simple_pdf(only_image=True))
         self.assertIn("camada de texto", str(ctx.exception))
+
+    def test_reads_emitter_opaque_unit_label_verbatim(self):
+        # Carrefour imprime `UN: un9` / `UN: kg9`: rótulo opaco do emissor,
+        # não unidade de medida (ADR-0003 §4). O parser aceita e preserva.
+        parsed = parse_nfce_pdf(_simple_pdf(unit="un9"))
+        payload = parsed.payload
+        self.assertEqual(len(payload["items"]), 2)
+        self.assertEqual({item["sale_unit"] for item in payload["items"]}, {"UN9"})
+
+        parsed_kg = parse_nfce_pdf(_simple_pdf(unit="kg9"))
+        self.assertEqual(
+            {item["sale_unit"] for item in parsed_kg.payload["items"]}, {"KG9"}
+        )
 
     def test_consumer_cpf_is_not_captured(self):
         parsed = parse_nfce_pdf(

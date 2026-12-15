@@ -45,10 +45,13 @@ __all__ = ["NfcePdfError", "ParsedReceipt", "parse_nfce_pdf"]
 
 # Um item impresso: nome com o código entre parênteses, quantidade, unidade,
 # valor unitário e total. `\s*` cobre o espaçamento variável entre lojas.
+# A unidade aceita dígito porque emissores imprimem rótulo opaco (`un9`/`kg9`
+# no Carrefour): é texto verbatim em `sale_unit`, não unidade de medida — a
+# interpretação vive em `presentations.sale_unit_recognized` (ADR-0003 §4).
 _ITEM_RE = re.compile(
     r"^(?P<name>[^\n]+?)\s*\(Código:\s*(?P<code>[^)]*)\)\s*\n"
     r"Qtde\.:\s*(?P<qty>[0-9.,]+)\s*\n\s*"
-    r"UN:\s*(?P<unit>[A-Za-z]+)\s*\n\s*"
+    r"UN:\s*(?P<unit>[A-Za-z0-9]+)\s*\n\s*"
     r"Vl\.\s*Unit\.:\s*(?P<unit_price>[0-9.,]+)\s*\n\s*"
     r"Vl\.\s*Total\s*\n\s*(?P<line_total>[0-9.,]+)",
     re.MULTILINE,
