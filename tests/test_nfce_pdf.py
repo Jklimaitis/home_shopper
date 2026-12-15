@@ -54,6 +54,7 @@ def _build_pdf(
     consumer: str | None = None,
     only_image: bool = False,
     unit: str = "UN",
+    inline_unit: bool = False,
 ) -> bytes:
     """Monta o PDF com o layout do impresso (rótulo à esquerda, valor à direita)."""
     document = pymupdf.open()
@@ -78,8 +79,12 @@ def _build_pdf(
     for name, code, quantity, unit_price, line_total in items:
         write(f"{name} (Código: {code} )")
         write(f"Qtde.:{quantity}")
-        write(f" UN: {unit}")
-        write(f" Vl. Unit.:   {unit_price}")
+        if inline_unit:
+            # Atacadão imprime unidade e valor unitário na mesma linha.
+            write(f" UN: {unit} Vl. Unit.:   {unit_price}")
+        else:
+            write(f" UN: {unit}")
+            write(f" Vl. Unit.:   {unit_price}")
         write("Vl. Total")
         write(line_total, dy=13)
 
@@ -204,6 +209,16 @@ class NfcePdfParserTests(unittest.TestCase):
         self.assertEqual(
             {item["sale_unit"] for item in parsed_kg.payload["items"]}, {"KG9"}
         )
+
+    def test_reads_unit_and_price_on_the_same_printed_line(self):
+        # Atacadão imprime `UN: UND8 Vl. Unit.: 0,3` numa linha só; o regex
+        # antigo exigia quebra de linha entre unidade e valor unitário.
+        parsed = parse_nfce_pdf(_simple_pdf(unit="UND8", inline_unit=True))
+        payload = parsed.payload
+        self.assertEqual(len(payload["items"]), 2)
+        self.assertEqual({item["sale_unit"] for item in payload["items"]}, {"UND8"})
+        self.assertEqual(payload["total_gross"], "21.00")
+        self.assertEqual(payload["items"][0]["unit_price"], "10.00")
 
     def test_consumer_cpf_is_not_captured(self):
         parsed = parse_nfce_pdf(
