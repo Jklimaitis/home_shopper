@@ -27,6 +27,7 @@ de RLS.
 from __future__ import annotations
 
 import importlib
+import itertools
 import os
 import sys
 import types
@@ -48,6 +49,16 @@ USER_ID = uuid.UUID("0a0a0a0a-0000-4000-8000-000000000024")
 EMAIL = f"login-rls-{USER_ID.hex}@example.invalid"
 PASSWORD = "senha-de-teste-login-123"
 APP_ROLE_PASSWORD = "ci_login_test"
+
+# Origem única por execução: `login_attempt` conta a cota (5) por origem na
+# janela, então uma origem fixa faz a segunda passada no mesmo banco receber
+# 429 antes de chegar à senha errada. Prefixo /48 da rede de documentação IPv6
+# (RFC 3849) derivado do uuid deste processo.
+_SOURCES = itertools.count(1)
+
+
+def _next_source() -> str:
+    return f"2001:db8:{uuid.uuid4().hex[:4]}:{next(_SOURCES)}::1"
 
 
 def _import_like_production(name: str):
@@ -100,6 +111,18 @@ class LoginAgainstRlsTests(unittest.TestCase):
         with admin:
             with admin.cursor() as cur:
                 cur.execute(f"ALTER ROLE hs_app PASSWORD '{APP_ROLE_PASSWORD}'")
+                # `login_attempt` conta a cota (5 falhas na janela) por origem E
+                # por e-mail: sem apagar as tentativas das origens desta classe
+                # e dos titulares fixos, a segunda passada no mesmo banco nasce
+                # `throttled` (429 no lugar de 401/200).
+                cur.execute("DELETE FROM login_attempt WHERE source LIKE %s",
+                            ("2001:db8:%",))
+                for principal in (EMAIL, f"nao-existe-{USER_ID.hex}@example.invalid"):
+                    cur.execute(
+                        "DELETE FROM login_attempt"
+                        " WHERE principal_fingerprint = encode(digest(lower(%s), 'sha256'), 'hex')",
+                        (principal,),
+                    )
                 cur.execute(
                     """
                     INSERT INTO users (id, email, name, email_verified_at)
@@ -129,12 +152,12 @@ class LoginAgainstRlsTests(unittest.TestCase):
             cls.database = _import_like_production("database")
             cls.main = _import_like_production("main")
 
-    def _login(self, email: str, password: str, source: str = "127.0.0.1"):
+    def _login(self, email: str, password: str, source: str | None = None):
         # A rota agora recebe o Request para usar a origem no limite de
         # tentativas (db/028); a origem vem de request.client.host.
         payload = self.main.LoginRequest(email=email, password=password)
         http_request = types.SimpleNamespace(
-            client=types.SimpleNamespace(host=source), headers={}
+            client=types.SimpleNamespace(host=source or _next_source()), headers={}
         )
         with patch.dict(os.environ, self.settings, clear=False):
             return self.main.login(payload, http_request)
@@ -205,7 +228,7 @@ class LoginAgainstRlsTests(unittest.TestCase):
                     conn.rollback()
                     cur.execute(
                         "SELECT status, user_id FROM app.login_authenticate(%s, %s, %s, %s)",
-                        (EMAIL, PASSWORD, self.settings["AUTH_PEPPER"], "127.0.0.1"),
+                        (EMAIL, PASSWORD, self.settings["AUTH_PEPPER"], _next_source()),
                     )
                     row = cur.fetchone()
             finally:
@@ -220,7 +243,7 @@ class LoginAgainstRlsTests(unittest.TestCase):
         from fastapi import HTTPException
 
         email = f"throttle-{uuid.uuid4().hex}@example.invalid"
-        source = "203.0.113.9"
+        source = _next_source()
         for _ in range(5):
             with self.assertRaises(HTTPException) as denied:
                 self._login(email, "senha-errada", source=source)

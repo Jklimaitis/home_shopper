@@ -21,10 +21,9 @@ from __future__ import annotations
 
 import argparse
 import collections
-import os
 import sys
 
-import psycopg2
+from _comum import conectar
 
 # Rótulo de exibição: o tipo é gravado sem acento (consistência de dado), mas o
 # nome da família aparece na tela com acento.
@@ -66,19 +65,6 @@ ROTULO_VARIANTE = {
 # desnatado); em Mercearia esse eixo nem existe.
 EIXO_GORDURA = "fat_content"
 EIXO_LACTOSE = "lactose_free"
-
-
-def conectar(readonly: bool = False):
-    env = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.expanduser("~/projects/home_shopper/.env"))
-        if "=" in line and not line.strip().startswith("#")
-    )
-    conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper",
-                            user="home_shopper", password=env["DB_PASSWORD"].strip('"'))
-    if readonly:
-        conn.set_session(readonly=True, autocommit=True)
-    return conn
 
 
 def categorias(conn) -> list[str]:

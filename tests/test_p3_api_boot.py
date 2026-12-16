@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,3 +58,22 @@ class AuthModuleBootTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         self.assertIn("ADMIN ['11111111-1111-4111-8111-111111111111']", result.stdout)
+
+
+class CatalogAccessTests(unittest.TestCase):
+    """`is_catalog_admin`: ator inválido ou ausente nunca é admin."""
+
+    def setUp(self):
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+
+    def test_invalid_or_missing_actor_is_not_admin(self):
+        from services.catalog_access import is_catalog_admin
+
+        with patch.dict(os.environ, {
+            "CATALOG_ADMIN_USER_IDS": "11111111-1111-4111-8111-111111111111",
+        }):
+            self.assertFalse(is_catalog_admin("nao-e-uuid"))
+            self.assertFalse(is_catalog_admin(None))
+            self.assertTrue(is_catalog_admin("11111111-1111-4111-8111-111111111111"))
+            self.assertFalse(is_catalog_admin("22222222-2222-4222-8222-222222222222"))

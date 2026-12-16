@@ -75,6 +75,10 @@ def definir(conn, cnpj: str, nome: str | None) -> int:
     if nome is not None and not nome.strip():
         print("recusado: nome fantasia vazio (use --clear para voltar à razão social)")
         return 2
+    # Normaliza UMA vez: o banco, o rastro de auditoria e a mensagem final têm
+    # de dizer a mesma coisa. Antes o UPDATE gravava `nome.strip()` e o
+    # `audit_log` guardava o valor cru — com "  Sacolão  " o rastro mentia.
+    fantasia = nome.strip() if nome else None
     with conn:
         with conn.cursor() as cur:
             cur.execute("SELECT id, name, trade_name FROM stores WHERE cnpj = %s FOR UPDATE", (cnpj,))
@@ -83,16 +87,16 @@ def definir(conn, cnpj: str, nome: str | None) -> int:
                 print(f"recusado: nenhuma loja com CNPJ {cnpj}")
                 return 2
             cur.execute("UPDATE stores SET trade_name = %s WHERE id = %s",
-                        (nome.strip() if nome else None, loja["id"]))
+                        (fantasia, loja["id"]))
             cur.execute(
                 "INSERT INTO audit_log (user_id, table_name, operation, record_id, "
                 "  before_data, after_data) "
                 "VALUES (%s, 'stores', 'UPDATE', %s, %s::jsonb, %s::jsonb)",
                 (ATOR, str(loja["id"]),
                  json.dumps({"trade_name": loja["trade_name"]}, ensure_ascii=False),
-                 json.dumps({"trade_name": nome}, ensure_ascii=False)),
+                 json.dumps({"trade_name": fantasia}, ensure_ascii=False)),
             )
-    print(f"{loja['name']}: fantasia = {nome or '(razão social)'}")
+    print(f"{loja['name']}: fantasia = {fantasia or '(razão social)'}")
     return 0
 
 

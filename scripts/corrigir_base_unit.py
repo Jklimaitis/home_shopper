@@ -11,11 +11,11 @@ KG (VARIABLE) já tem factor_base=1000 e não muda.
 
 Modos: --dry-run (READ ONLY) / --apply / --verify.
 """
-import argparse
 import csv
 from collections import Counter
 
 import psycopg2
+from _comum import executar_comandos
 
 DSN = "host=/home/hermes port=5432 dbname=home_shopper user=home_shopper"
 CSV = "/home/hermes/.local/share/home_shopper/catalogo/base-unit-produtos-2026-11-27.csv"
@@ -83,18 +83,7 @@ def cmd_verify():
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--dry-run", action="store_true")
-    g.add_argument("--apply", action="store_true")
-    g.add_argument("--verify", action="store_true")
-    a = ap.parse_args()
-    if a.dry_run:
-        cmd_dry_run()
-    elif a.apply:
-        cmd_apply()
-    elif a.verify:
-        cmd_verify()
+    return executar_comandos(cmd_dry_run, cmd_apply, cmd_verify)
 
 
 if __name__ == "__main__":

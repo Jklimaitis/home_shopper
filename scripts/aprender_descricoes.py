@@ -124,7 +124,6 @@ def main() -> int:
 
     conn = conectar()
     try:
-        novos, conflitos = coletar(conn)
         if args.verify:
             # A normalização é a do Python (`normalize_text`), não um regex de
             # SQL: acento não some igual, e a comparação tem de ser a MESMA que o
@@ -150,6 +149,9 @@ def main() -> int:
             print("RESULT: PASS" if faltando == 0 else "RESULT: FAIL")
             return 0 if faltando == 0 else 1
 
+        # `coletar` custa uma consulta por loja+frase: só os modos que escrevem
+        # (ou que mostram o plano) precisam dele. O `--verify` só lê.
+        novos, conflitos = coletar(conn)
         print(f"mapeamentos novos: {len(novos)} | conflitos (não tocados): {len(conflitos)}")
         for c in conflitos:
             print(f"  conflito: {c['description_raw'][:40]!r} -> apresentação {c['presentation_id']}")
