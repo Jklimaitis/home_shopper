@@ -198,14 +198,6 @@ def month_text(value: object) -> str:
     return raw
 
 
-def _month_key(value: object) -> tuple[int, int] | None:
-    raw = _clean(value)
-    parts = raw.split("-")
-    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
-        return None
-    return int(parts[0]), int(parts[1])
-
-
 def month_options(first_purchase_date: object, last_purchase_date: object) -> list[dict]:
     """Meses do histórico do titular, do mais recente para o mais antigo.
 

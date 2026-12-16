@@ -25,6 +25,7 @@ from . import session_context
 from .client_origin import normalized_ip
 
 __all__ = [
+    "kind_for",
     "edit_product",
     "list_decided_requests",
     "rename_product",
@@ -129,6 +130,16 @@ class ApiThrottled(ApiError):
     def __init__(self, message: str, *, detail: object = None, retry_after: int | None = None) -> None:
         super().__init__(message, detail=detail)
         self.retry_after = retry_after
+
+
+def kind_for(exc: "ApiError") -> str:
+    if isinstance(exc, ApiUnauthorized):
+        return "unauthorized"
+    if isinstance(exc, ApiNotFound):
+        return "not_found"
+    if isinstance(exc, ApiInvalidRequest):
+        return "invalid"
+    return "unavailable"
 
 
 def _detail_of(raw: bytes) -> object:

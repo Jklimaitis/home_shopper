@@ -22,7 +22,6 @@ import re
 import sys
 import unicodedata
 import uuid
-from collections import defaultdict
 
 import psycopg2
 import psycopg2.extras
