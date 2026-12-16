@@ -883,5 +883,132 @@ class UploadReceiptTests(WireTestCase):
         self.assertTrue(self.backend.last.closed)
 
 
+class ResidualCoverageTests(WireTestCase):
+    """Ramos que a medição de 2026-12-16 encontrou sem execução em api/main.py.
+
+    Cada teste fixa uma tradução ou uma guarda: 409 de constraint na renomeação,
+    422 de user_id que o driver recusa, 409 dos dois erros de integridade da
+    decisão de linha, 409 do lote recusado, 403 da consolidação que levanta
+    ValueError, 422 de cadastro inválido, 503 de cobertura/gasto sem a linha
+    agregada e o armazenamento do PDF original.
+    """
+
+    def test_rename_integrity_error_is_409_named_after_the_constraint(self):
+        with patch("services.catalog_curation.rename_product",
+                   side_effect=psycopg2.IntegrityError("violates")):
+            status, payload, _ = self.call(
+                "POST", f"/products/{PRODUCT_ID}/curation", body={"nome": "Novo nome"},
+                token=self.admin_token,
+            )
+        self.assertEqual(409, status)
+        self.assertIn("impede o ajuste", payload["detail"])
+        self.assertTrue(self.backend.last.closed)
+
+    def test_price_refs_list_invalid_user_id_from_driver_is_422(self):
+        self.backend.reset(error=psycopg2.errors.InvalidTextRepresentation("uuid inválido"))
+        status, payload, _ = self.call("GET", "/price_refs", token=self.user_token)
+        self.assertEqual(422, status)
+        self.assertEqual("user_id inválido", payload["detail"])
+        self.assertTrue(self.backend.last.closed)
+
+    def _decide(self, error):
+        with patch.object(self.module, "_receipt_of_owner",
+                          return_value={"id": RECEIPT_ID, "status": "IN_REVIEW"}), \
+             patch.object(self.module, "_line_of_receipt",
+                          return_value={"id": LINE_ID, "review_state": "PENDING",
+                                        "discarded": False}), \
+             patch.object(self.module, "apply_review_decision", side_effect=error):
+            return self.call(
+                "PATCH", f"/staging/receipts/{RECEIPT_ID}/lines/{LINE_ID}",
+                body={"decision": "NO_MATCH", "reason": "sem equivalente"},
+                token=self.user_token,
+            )
+
+    def test_decision_with_fk_violation_is_409(self):
+        status, payload, _ = self._decide(psycopg2.errors.ForeignKeyViolation("fk"))
+        self.assertEqual(409, status)
+        self.assertIn("Vínculo inválido", payload["detail"])
+        self.assertTrue(self.backend.last.closed)
+
+    def test_decision_with_integrity_error_is_409(self):
+        status, payload, _ = self._decide(psycopg2.errors.IntegrityError("check"))
+        self.assertEqual(409, status)
+        self.assertIn("regras de coerência", payload["detail"])
+
+    def test_bulk_confirm_value_error_is_409(self):
+        with patch.object(self.module, "_receipt_of_owner",
+                          return_value={"id": RECEIPT_ID, "status": "IN_REVIEW"}), \
+             patch.object(self.module, "confirm_pending_proposals",
+                          side_effect=ValueError("estado mudou")):
+            status, payload, _ = self.call(
+                "POST", f"/staging/receipts/{RECEIPT_ID}/confirm-proposals",
+                token=self.user_token,
+            )
+        self.assertEqual(409, status)
+        self.assertIn("Confirmação em lote recusada", payload["detail"])
+        self.assertTrue(self.backend.last.closed)
+
+    def test_consolidate_value_error_is_403_opaque(self):
+        with patch.object(self.module, "_receipt_of_owner",
+                          return_value={"id": RECEIPT_ID, "status": "IN_REVIEW"}), \
+             patch.object(self.module, "consolidate_receipt",
+                          side_effect=ValueError("recibo sumiu")):
+            status, payload, _ = self.call(
+                "POST", f"/staging/receipts/{RECEIPT_ID}/consolidate",
+                token=self.user_token,
+            )
+        self.assertEqual(403, status)
+        self.assertEqual("Nota não disponível para este titular", payload["detail"])
+        self.assertTrue(self.backend.last.closed)
+
+    def test_register_status_invalid_is_422(self):
+        self.backend.reset(rows=[{"status": "invalid", "user_id": None,
+                                  "retry_after_seconds": None}])
+        status, payload, _ = self.call(
+            "POST", "/register",
+            body={"name": "Fulano de Teste", "email": "fulano@example.invalid",
+                  "password": "senha-de-teste-123"},
+            token=None,
+        )
+        self.assertEqual(422, status)
+        self.assertEqual("Dados de cadastro invalidos", payload["detail"])
+
+    def test_coverage_without_the_aggregate_row_is_503(self):
+        self.backend.reset(rows=[])
+        status, payload, _ = self.call("GET", "/coverage", token=self.user_token)
+        self.assertEqual(503, status)
+        self.assertEqual("Cobertura indisponível", payload["detail"])
+
+    def test_monthly_spend_without_the_aggregate_row_is_503(self):
+        self.backend.reset(rows=[])
+        status, payload, _ = self.call("GET", "/spending/monthly", token=self.user_token)
+        self.assertEqual(503, status)
+        self.assertEqual("Gasto indisponível", payload["detail"])
+
+    def test_store_receipt_pdf_writes_private_file_and_is_idempotent(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            destino = Path(tmp) / "recibos"
+            with patch.object(self.module, "RECEIPT_PDF_DIR", destino):
+                primeiro = self.module._store_receipt_pdf(b"%PDF-1.4 conteudo")
+                segundo = self.module._store_receipt_pdf(b"%PDF-1.4 conteudo")
+            self.assertEqual(primeiro, segundo)
+            arquivo = Path(primeiro)
+            self.assertTrue(arquivo.exists())
+            self.assertEqual(b"%PDF-1.4 conteudo", arquivo.read_bytes())
+            self.assertEqual(0o600, arquivo.stat().st_mode & 0o777)
+            self.assertEqual(0o700, destino.stat().st_mode & 0o777)
+
+    def test_receipt_and_line_helpers_return_none_for_invalid_uuid(self):
+        from psycopg2.errors import InvalidTextRepresentation
+
+        erro = InvalidTextRepresentation("uuid inválido")
+        conn = FakeConnection("app", None, erro)
+        self.assertIsNone(self.module._receipt_of_owner(conn, "nao-e-uuid", USER_ID))
+        self.assertIsNone(self.module._line_of_receipt(conn, RECEIPT_ID, "nao-e-uuid"))
+
+
 if __name__ == "__main__":
     unittest.main()

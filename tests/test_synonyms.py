@@ -70,6 +70,27 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(synonyms.expand("maion hellmanns", {}), "maion hellmanns")
         self.assertEqual(synonyms.variants("maionese", {}), ["maionese"])
 
+    def test_load_accepts_a_dict_cursor_from_a_caller(self):
+        linhas = [{"term": "MAION", "expands_to": "Maionese"},
+                  {"term": "HELLM", "expands_to": "Hellmanns"}]
+
+        class DictCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql, params=None):
+                pass
+
+            def fetchall(self):
+                return list(linhas)
+
+        with patch.object(synonyms, "tuple_cursor", lambda conn: DictCursor()):
+            mapa = synonyms.load(object())
+        self.assertEqual(mapa, {"maion": "maionese", "hellm": "hellmanns"})
+
 
 class ExpandTests(unittest.TestCase):
     def test_expand_replaces_only_known_tokens(self):
