@@ -7,7 +7,7 @@ import uuid
 from decimal import Decimal, InvalidOperation
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 # Adiciona a raiz do projeto ao sys.path para permitir imports relativos
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

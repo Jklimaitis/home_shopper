@@ -881,3 +881,19 @@ class SessionStoreTests(SimpleTestCase):
         self.connect(error=psycopg2.Error("falhou"))
         with self.assertRaises(session_store.SessionStoreError):
             session_store.purge_expired()
+
+
+class ErrorKindTests(SimpleTestCase):
+    """`kind_for` centralizado em api_client (dívida de 2026-12-16)."""
+
+    def test_kind_for_maps_client_errors_to_screen_states(self):
+        self.assertEqual("unauthorized",
+                         api_client.kind_for(api_client.ApiUnauthorized("x")))
+        self.assertEqual("not_found",
+                         api_client.kind_for(api_client.ApiNotFound("x")))
+        self.assertEqual("invalid",
+                         api_client.kind_for(api_client.ApiInvalidRequest("x")))
+        self.assertEqual("unavailable",
+                         api_client.kind_for(api_client.ApiUnavailable("x")))
+        self.assertEqual("unavailable",
+                         api_client.kind_for(api_client.ApiError("x")))

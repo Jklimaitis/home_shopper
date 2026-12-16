@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Iterable, Iterator, Sequence
+from typing import Iterable, Iterator
 
 import psycopg2.extensions
 import psycopg2.extras

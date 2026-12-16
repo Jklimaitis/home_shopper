@@ -27,7 +27,6 @@ import getpass
 import os
 import re
 import smtplib
-import ssl
 import sys
 from email.message import EmailMessage
 from pathlib import Path

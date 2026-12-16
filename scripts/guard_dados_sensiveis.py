@@ -170,10 +170,6 @@ def arquivos_staged(repo: Path) -> list[str]:
             for name in out.split(b"\0") if name]
 
 
-def arquivos_do_repo(repo: Path) -> list[str]:
-    return list(indice_git(repo)[1])
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Bloqueia dado pessoal no repositorio")
     ap.add_argument("--staged", action="store_true", help="verifica so o staged")

@@ -16,7 +16,7 @@ import uuid
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.http import HttpResponse, StreamingHttpResponse
+from django.http import StreamingHttpResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_safe
@@ -109,16 +109,6 @@ def _status_for(kind: str) -> int:
         "not_found": 404,
         "invalid": 422,
     }[kind]
-
-
-def _kind_for(exc: api_client.ApiError) -> str:
-    if isinstance(exc, api_client.ApiUnauthorized):
-        return "unauthorized"
-    if isinstance(exc, api_client.ApiNotFound):
-        return "not_found"
-    if isinstance(exc, api_client.ApiInvalidRequest):
-        return "invalid"
-    return "unavailable"
 
 
 def _parse_compare_params(request) -> CompareParams:
@@ -217,7 +207,7 @@ def search(request):
             q=query, brand=brand_value or None, limit=SEARCH_PAGE_SIZE, offset=offset
         )
     except api_client.ApiError as exc:
-        kind = _kind_for(exc)
+        kind = api_client.kind_for(exc)
         context.update(state="error", error=_error_state(kind, request.get_full_path()))
         return render(request, "pages/compare_search.html", context, status=_status_for(kind))
 
@@ -340,7 +330,7 @@ def _load_with_urls(product_id, params, preset_urls, path):
             product_id, params.window_days, params.store_ids, params.as_of
         )
     except api_client.ApiError as exc:
-        return None, _kind_for(exc)
+        return None, api_client.kind_for(exc)
     try:
         stores = api_client.list_stores()
     except api_client.ApiError:

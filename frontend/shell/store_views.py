@@ -122,16 +122,6 @@ def _status_for(kind: str) -> int:
     }[kind]
 
 
-def _kind_for(exc: api_client.ApiError) -> str:
-    if isinstance(exc, api_client.ApiUnauthorized):
-        return "unauthorized"
-    if isinstance(exc, api_client.ApiNotFound):
-        return "not_found"
-    if isinstance(exc, api_client.ApiInvalidRequest):
-        return "invalid"
-    return "unavailable"
-
-
 def canonical_store_id(raw: str) -> str | None:
     """UUID canônico ou `None`: id que não é UUID é 404, não 500 nem 422."""
     try:
@@ -276,7 +266,7 @@ def _load(store_id: str, params: StoreParams, path: str):
             offset=params.offset,
         )
     except api_client.ApiError as exc:
-        return None, _kind_for(exc)
+        return None, api_client.kind_for(exc)
 
     names = _store_names()
     prev_url, next_url = _page_urls(path, params, payload.get("page") or {})
@@ -306,7 +296,7 @@ def index(request):
     try:
         stores = api_client.list_stores()
     except api_client.ApiError as exc:
-        kind = _kind_for(exc)
+        kind = api_client.kind_for(exc)
         context.update(state="error", error=_error_state(kind, request.get_full_path()))
         return render(request, "pages/stores_index.html", context, status=_status_for(kind))
     context.update(
@@ -351,7 +341,7 @@ def _stream_index(request):
             "store_count": len(stores),
         }
     except api_client.ApiError as exc:
-        built = {"state": "error", "error": _error_state(_kind_for(exc), request.get_full_path())}
+        built = {"state": "error", "error": _error_state(api_client.kind_for(exc), request.get_full_path())}
     except Exception:  # noqa: BLE001 — a resposta já começou; nunca deixar o documento pela metade
         built = {"state": "error", "error": _error_state("unavailable", request.get_full_path())}
     if session_context.reauth_requested():
