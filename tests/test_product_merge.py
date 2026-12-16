@@ -219,6 +219,30 @@ def request(app, path, body=None, token=None):
     return status, (json.loads(content) if content else None)
 
 
+class ProductMergeArgumentTests(unittest.TestCase):
+    """Validação de argumentos antes de qualquer SQL (service boundary)."""
+
+    def test_duplicate_id_that_is_not_a_uuid_is_404(self):
+        with self.assertRaises(MergeNotFound):
+            merge_products(object(), str(uuid.uuid4()), ["nao-e-uuid"])
+
+    def test_duplicate_ids_must_be_a_list(self):
+        with self.assertRaises(MergeInvalid):
+            merge_products(object(), str(uuid.uuid4()), "nao-e-lista")
+
+    def test_invalid_actor_is_not_used_to_sign_the_transaction(self):
+        from services.product_merge import _attribute_session
+
+        chamadas = []
+
+        class Cursor:
+            def execute(self, sql, params=None):
+                chamadas.append((sql, params))
+
+        _attribute_session(Cursor(), "nao-e-uuid")
+        self.assertEqual([], chamadas)
+
+
 class ProductMergeRouteGuardTests(unittest.TestCase):
     """Camada 1: o que a rota recusa antes de encostar no banco."""
 
@@ -889,6 +913,22 @@ class ProductMergeRefusalTests(MergeFixture):
             "VALUES (%s, %s, 'species', 'zebu')", (duplicate, self.category))
         error = self.assert_merge_refused(MergeConflict, survivor, [duplicate])
         self.assertIn("não tem categoria", error.detail)
+
+    def test_attribute_not_declared_for_survivor_category_is_409(self):
+        token = uuid.uuid4().hex[:10]
+        row = self._read_one(
+            "SELECT c.id FROM categories c "
+            " WHERE NOT EXISTS (SELECT 1 FROM category_attributes ca "
+            "                    WHERE ca.category_id = c.id AND ca.attribute = 'species') "
+            " ORDER BY c.id LIMIT 1")
+        self.assertIsNotNone(row, "o seed precisa de uma categoria sem 'species'")
+        survivor = self.make_product(f"SEM DECLARACAO {token}", category=row[0])
+        duplicate = self.make_product(f"DECLARADO {token}", category=self.category)
+        self._write(
+            "INSERT INTO product_attributes (product_id, category_id, attribute, value_text) "
+            "VALUES (%s, %s, 'species', 'zebu')", (duplicate, self.category))
+        error = self.assert_merge_refused(MergeConflict, survivor, [duplicate])
+        self.assertIn("não está declarado", error.detail)
 
     def test_self_merge_is_422_at_the_service_boundary(self):
         pair = self.build_pair()

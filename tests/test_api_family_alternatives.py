@@ -292,6 +292,44 @@ class FamilyAlternativesTests(unittest.TestCase):
         status, _ = request(app, f"/families/{FAMILY}/alternatives", token=self.token)
         self.assertEqual(status, 404)
 
+    def test_explicit_store_ids_are_deduplicated_and_echoed(self):
+        c = self._cenario(
+            membros=[membro(PROD_A, "LEITE A 1L", "Marca A")],
+            stores=[{"id": uuid.UUID(STORE_A), "name": "Loja A"}],
+            janela={PROD_A: [janela()]},
+        )
+        app = load_app(c)
+        status, body = request(
+            app, f"/families/{FAMILY}/alternatives",
+            query_string=f"store_ids={STORE_A}&store_ids={STORE_A}".encode(),
+            token=self.token,
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["scope"]["store_mode"], "EXPLICIT")
+        self.assertEqual(body["scope"]["store_ids"], [STORE_A])
+
+    def test_a_family_id_refused_by_the_driver_is_404(self):
+        import psycopg2
+
+        class DriverErrorCursor:
+            def execute(self, sql, params=None):
+                raise psycopg2.errors.InvalidTextRepresentation("uuid inválido")
+
+            def close(self):
+                pass
+
+        class DriverErrorConnection:
+            def cursor(self, **_kwargs):
+                return DriverErrorCursor()
+
+            def close(self):
+                pass
+
+        app = load_app(self._cenario())
+        with patch.object(app, "get_connection", lambda user_id=None: DriverErrorConnection()):
+            status, _ = request(app, "/families/nao-e-uuid/alternatives", token=self.token)
+        self.assertEqual(status, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

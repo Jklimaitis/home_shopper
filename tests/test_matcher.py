@@ -198,6 +198,26 @@ class TestMatchByDescription(unittest.TestCase):
         self.assertIsNone(result.presentation_id)
         self.assertEqual(result.confidence, 0.0)
 
+    def test_candidate_of_another_dimension_is_not_filtered_by_measure(self):
+        from services.matcher import _medida_confere
+
+        # Descrição em massa (2X500G), alvo pedido em UN: sem dimensão comum,
+        # não há contradição — o filtro não descarta.
+        self.assertTrue(_medida_confere("2X500G", "FIXED", 1, "UN"))
+
+    def test_name_candidate_whose_measure_conflicts_returns_measure_conflict(self):
+        conn = FakeConnection(
+            name_rows=[("pres-uuid-10", "prod-uuid-10", "FIXED", 500, "G", None)]
+        )
+        result = match_staging_line(conn, raw_description="BISCOITO SINTETICO 200 G",
+                                    sale_unit="UN")
+        self.assertEqual(result.match_source, "NONE")
+        self.assertEqual(result.note.get("reason"), "measure_conflict")
+        self.assertEqual(
+            [{"presentation_id": "pres-uuid-10", "product_id": "prod-uuid-10"}],
+            result.note.get("candidates"),
+        )
+
 
 class TestErrorPropagation(unittest.TestCase):
     def test_closed_connection_raises(self):

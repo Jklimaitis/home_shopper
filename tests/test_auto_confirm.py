@@ -19,6 +19,7 @@ import os
 import unittest
 import uuid
 from decimal import Decimal
+from unittest.mock import patch
 
 import psycopg2
 
@@ -64,6 +65,25 @@ class AutoConfirmPolicyTests(unittest.TestCase):
         self.assertIsNone(auto_confirm_reason(None, None))
         self.assertIsNone(auto_confirm_reason("BARCODE", "not json"))
         self.assertIsNone(auto_confirm_reason("NONE", json.dumps({"reason": "no_match"})))
+
+    def test_note_that_is_not_a_json_object_is_not_eligible(self):
+        self.assertIsNone(auto_confirm_reason("BARCODE", json.dumps(["gtin"])))
+
+    def test_barcode_rule_requires_the_gtin_as_source_field(self):
+        note = json.dumps({"reason": "barcode_declared", "source_field": "store_code"})
+        self.assertIsNone(auto_confirm_reason("BARCODE", note))
+
+    def test_learned_description_requires_confidence_nine_tenths(self):
+        note = json.dumps({"reason": "description", "confidence": 0.8})
+        self.assertIsNone(auto_confirm_reason("DESCRIPTION", note))
+
+    def test_unknown_source_with_a_registered_rule_falls_through_to_none(self):
+        from services import consolidation
+
+        with patch.dict(consolidation.AUTO_CONFIRM_RULES,
+                        {("OTHER", "motivo"): "rótulo"}):
+            note = json.dumps({"reason": "motivo"})
+            self.assertIsNone(auto_confirm_reason("OTHER", note))
 
 
 class AutoConfirmIntegrationTests(unittest.TestCase):

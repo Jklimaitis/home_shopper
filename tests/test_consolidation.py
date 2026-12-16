@@ -1066,6 +1066,48 @@ class TestConsolidationErrorPaths(ConsolidationTestBase):
                 with self.conn.cursor() as cur:
                     cur.execute("DELETE FROM products WHERE id = %s", (produto,))
 
+    def test_warning_on_a_json_note_is_recorded_as_its_own_key(self):
+        from services.consolidation import apply_review_decision
+
+        produto = str(uuid.uuid4())
+        apresentacao = str(uuid.uuid4())
+        descricao = "CHOC GAR BATON LEITE C/3"
+        try:
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO products (id, name, category_id, base_unit) "
+                        "VALUES (%s, %s, '22222222-2222-2222-2222-222222222222', 'UN')",
+                        (produto, f"CHOC JSON {produto[:8]}"),
+                    )
+                    cur.execute(
+                        "INSERT INTO presentations (id, product_id, factor_base, "
+                        "  sale_unit_recognized, content_kind, content_quantity, content_unit) "
+                        "VALUES (%s, %s, 30, 'UN', 'FIXED', 30, 'UN')",
+                        (apresentacao, produto),
+                    )
+            rid = self.make_receipt()
+            lid = self.make_line(
+                rid, 1, description=descricao, sale_unit="UN",
+                match_source="DESCRIPTION",
+                match_note={"reason": "description", "confidence": 0.9},
+            )
+            self.make_line(rid, 2, description=descricao, sale_unit="UN")
+            result = apply_review_decision(
+                self.conn, lid, "CONFIRMED",
+                product_id=produto, presentation_id=apresentacao,
+                actor_user_id=self.user,
+            )
+            payload = json.loads(result["match_note"])
+            self.assertIn("confirmation", payload)
+            self.assertTrue(payload.get("confirmation_warnings"))
+            self.assertEqual(self.user, payload.get("confirmation_actor"))
+        finally:
+            self.conn.rollback()
+            with self.conn:
+                with self.conn.cursor() as cur:
+                    cur.execute("DELETE FROM products WHERE id = %s", (produto,))
+
 
 class TestLineEligibilityReasons(unittest.TestCase):
     """Cada recusa de `line_eligibility`, na ordem do negócio.
