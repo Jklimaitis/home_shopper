@@ -22,7 +22,7 @@ import importlib.util
 import io
 import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
@@ -42,6 +42,12 @@ def load_script(nome: str, arquivo: str):
     sys.modules[nome] = modulo
     spec.loader.exec_module(modulo)
     return modulo
+
+
+# UUIDs sinteticos: so a forma importa (`configured_catalog_admin_ids` valida).
+ADMIN_A = "00000000-0000-4000-8000-00000000000a"
+ADMIN_B = "00000000-0000-4000-8000-00000000000b"
+ENV_ADMIN = {"CATALOG_ADMIN_USER_IDS": f"{ADMIN_B}, {ADMIN_A}"}
 
 
 def conn_falsa():
@@ -83,7 +89,7 @@ class AprenderDescricoesTests(unittest.TestCase):
             [],            # s1: ainda nao mapeado
             [{"presentation_id": "p3"}],  # s2: ja mapeado para a mesma apresentacao
         ]
-        novos, conflitos = self.mod.coletar(conn)
+        novos, conflitos = self.mod.coletar(conn, [ADMIN_A])
         self.assertEqual(len(novos), 1)
         self.assertEqual(novos[0]["store_id"], "s1")
         self.assertEqual(novos[0]["busca"], self.mod.normalize_text("ARROZ TIO JOAO 5KG"))
@@ -95,7 +101,7 @@ class AprenderDescricoesTests(unittest.TestCase):
         conn, cur = conn_falsa()
         cur.fetchall.side_effect = [[self.linha("CAFE PILAO", "s1", "p9")],
                                     [{"presentation_id": "p1"}]]
-        novos, conflitos = self.mod.coletar(conn)
+        novos, conflitos = self.mod.coletar(conn, [ADMIN_A])
         self.assertEqual(novos, [])
         self.assertEqual(len(conflitos), 1)
         self.assertEqual(conflitos[0]["presentation_id"], "p9")
@@ -105,7 +111,7 @@ class AprenderDescricoesTests(unittest.TestCase):
     def test_frase_que_normaliza_para_vazio_e_ignorada(self):
         conn, cur = conn_falsa()
         cur.fetchall.side_effect = [[self.linha("   ", "s1", "p1"), self.linha("\t", "s1", "p2")]]
-        novos, conflitos = self.mod.coletar(conn)
+        novos, conflitos = self.mod.coletar(conn, [ADMIN_A])
         self.assertEqual((novos, conflitos), ([], []))
         self.assertEqual(cur.execute.call_count, 1)
 
@@ -129,6 +135,7 @@ class AprenderDescricoesTests(unittest.TestCase):
         conn, cur = conn_falsa()
         cur.fetchall.side_effect = [[self.linha("ARROZ")], []]
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.dict("os.environ", ENV_ADMIN), \
                 patch.object(sys, "argv", ["aprender_descricoes.py", "--dry-run"]):
             texto, rc = saida(self.mod.main)
         self.assertEqual(rc, 0)
@@ -142,6 +149,7 @@ class AprenderDescricoesTests(unittest.TestCase):
         cur.fetchall.side_effect = [[self.linha("ARROZ")], []]
         type(cur).rowcount = PropertyMock(return_value=1)
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.dict("os.environ", ENV_ADMIN), \
                 patch.object(sys, "argv", ["aprender_descricoes.py", "--apply"]):
             texto, rc = saida(self.mod.main)
         self.assertEqual(rc, 0)
@@ -156,6 +164,7 @@ class AprenderDescricoesTests(unittest.TestCase):
                 cur.fetchall.side_effect = [[self.linha("ARROZ")]]
                 cur.fetchone.side_effect = resposta
                 with patch.object(self.mod, "conectar", return_value=conn), \
+                        patch.dict("os.environ", ENV_ADMIN), \
                         patch.object(self.mod, "coletar", side_effect=AssertionError(
                             "verify nao paga a varredura de coletar")), \
                         patch.object(sys, "argv", ["aprender_descricoes.py", "--verify"]):
@@ -170,10 +179,67 @@ class AprenderDescricoesTests(unittest.TestCase):
         cur.fetchall.side_effect = [[self.linha("AÇÚCAR UNIÃO")]]
         cur.fetchone.side_effect = [(1,)]
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.dict("os.environ", ENV_ADMIN), \
                 patch.object(sys, "argv", ["aprender_descricoes.py", "--verify"]):
             saida(self.mod.main)
         params = cur.execute.call_args_list[-1].args[1]
         self.assertEqual(params[1], self.mod.normalize_text("AÇÚCAR UNIÃO"))
+
+    # --- so confirmacao de admin do catalogo vira memoria global ------------
+    def test_coletar_filtra_pelos_ids_admin_no_sql_e_nos_parametros(self):
+        conn, cur = conn_falsa()
+        cur.fetchall.side_effect = [[]]
+        self.mod.coletar(conn, [ADMIN_A, ADMIN_B])
+        sql, params = cur.execute.call_args_list[0].args
+        self.assertIn("sr.user_id = ANY(%s::uuid[])", sql)
+        self.assertEqual(params, ([ADMIN_A, ADMIN_B],))
+
+    def test_coletar_sem_admin_recusa_antes_de_consultar(self):
+        conn, cur = conn_falsa()
+        with self.assertRaises(self.mod.ConfiguracaoAdminInvalida):
+            self.mod.coletar(conn, [])
+        cur.execute.assert_not_called()
+
+    def test_main_passa_os_admins_configurados_para_coleta_e_verify(self):
+        conn, cur = conn_falsa()
+        cur.fetchall.side_effect = [[self.linha("ARROZ")], []]
+        type(cur).rowcount = PropertyMock(return_value=1)
+        with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.dict("os.environ", ENV_ADMIN), \
+                patch.object(sys, "argv", ["aprender_descricoes.py", "--apply"]):
+            saida(self.mod.main)
+        sql, params = cur.execute.call_args_list[0].args
+        self.assertIn("sr.user_id = ANY(%s::uuid[])", sql)
+        self.assertEqual(params, (sorted([ADMIN_A, ADMIN_B]),))
+
+        conn, cur = conn_falsa()
+        cur.fetchall.side_effect = [[]]
+        with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.dict("os.environ", ENV_ADMIN), \
+                patch.object(sys, "argv", ["aprender_descricoes.py", "--verify"]):
+            saida(self.mod.main)
+        sql, params = cur.execute.call_args_list[0].args
+        self.assertIn("sr.user_id = ANY(%s::uuid[])", sql)
+        self.assertEqual(params, (sorted([ADMIN_A, ADMIN_B]),))
+
+    def test_config_admin_vazia_ou_invalida_recusa_nos_tres_modos(self):
+        for valor in ("", "   ", "nao-e-uuid"):
+            for modo in ("--dry-run", "--apply", "--verify"):
+                with self.subTest(config=valor, modo=modo):
+                    erro = io.StringIO()
+                    with patch.object(self.mod, "conectar") as conectar, \
+                            patch.object(self.mod, "coletar") as coletar, \
+                            patch.object(self.mod, "aplicar") as aplicar, \
+                            patch.dict("os.environ", {"CATALOG_ADMIN_USER_IDS": valor}), \
+                            patch.object(sys, "argv", ["aprender_descricoes.py", modo]), \
+                            redirect_stderr(erro):
+                        texto, rc = saida(self.mod.main)
+                    self.assertNotEqual(rc, 0)
+                    self.assertIn("FALHA: CATALOG_ADMIN_USER_IDS", erro.getvalue())
+                    conectar.assert_not_called()
+                    coletar.assert_not_called()
+                    aplicar.assert_not_called()
+                    self.assertNotIn("gravados", texto)
 
 
 class CriarConviteTests(unittest.TestCase):

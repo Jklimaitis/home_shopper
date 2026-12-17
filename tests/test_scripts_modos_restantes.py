@@ -616,6 +616,8 @@ class TestAprenderDescricoesRestante(unittest.TestCase):
             [{"presentation_id": "p1"}],
         ]
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.dict(os.environ, {"CATALOG_ADMIN_USER_IDS":
+                                        "00000000-0000-4000-8000-00000000000a"}), \
                 patch("sys.argv", ["x", "--dry-run"]), \
                 redirect_stdout(io.StringIO()) as saida:
             self.assertEqual(self.mod.main(), 0)
