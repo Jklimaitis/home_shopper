@@ -737,6 +737,30 @@ class CatalogCurationIntegration(unittest.TestCase):
                                   actor_user_id=USER_ID)
         self.assertIn("pedido de catalogo nao encontrado", str(ctx.exception))
 
+    def test_rename_and_update_refuse_a_product_already_merged(self):
+        """Produto fundido (`merged_into`) nao se edita: o product_merge tambem recusa."""
+        receipt = self._receipt()
+        line = self._no_match_line(receipt)
+        request = self._request(receipt, line)
+        criado = apply_product_request(self.conn, request, _curation(), actor_user_id=USER_ID)
+        with self.conn:
+            with self.conn.cursor() as cur:
+                cur.execute("UPDATE products SET merged_into = %s, merged_at = now() "
+                            " WHERE id = %s", (OTHER_PRODUCT, criado["product_id"]))
+
+        with self.assertRaises(ValueError) as ctx:
+            rename_product(self.conn, criado["product_id"], nome="novo nome qualquer",
+                           marca=None, actor_user_id=USER_ID)
+        self.assertIn("produto ja fundido", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            update_product_curation(self.conn, criado["product_id"],
+                                    _curation(nome="outro nome qualquer 200 g"),
+                                    actor_user_id=USER_ID)
+        self.assertIn("produto ja fundido", str(ctx.exception))
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT name FROM products WHERE id = %s", (criado["product_id"],))
+            self.assertEqual(cur.fetchone()[0], "biscoito salgado cassini 200 g")
+
     def test_request_without_origin_line_creates_the_product_and_says_so(self):
         receipt = self._receipt()
         request = self._request(receipt, None)
@@ -777,6 +801,54 @@ class CatalogCurationIntegration(unittest.TestCase):
             reject_request(self.conn, request, actor_user_id=USER_ID, note="de novo")
         self.assertIn("pedido ja decidido", str(ctx.exception))
         self.assertEqual(self._line_state(line)[0], "NO_MATCH")
+
+
+class IdQueNaoEUuidTests(unittest.TestCase):
+    """Id de path que nao e UUID e "nao encontrado", nao `InvalidTextRepresentation` (500).
+
+    Sem banco: a recusa tem de vir ANTES de qualquer SQL, entao cursor e
+    conexao falsos que explodem se tocados.
+    """
+
+    class Intocavel:
+        def __getattr__(self, nome):
+            raise AssertionError(f"tocou no banco ({nome}) com id invalido")
+
+    def test_request_row_refuses_a_non_uuid_before_the_query(self):
+        from services.catalog_curation import _request_row
+
+        with self.assertRaises(ValueError) as ctx:
+            _request_row(self.Intocavel(), "nao-e-uuid")
+        self.assertIn("pedido de catalogo nao encontrado", str(ctx.exception))
+
+    def test_rename_product_refuses_a_non_uuid_before_the_query(self):
+        with self.assertRaises(ValueError) as ctx:
+            rename_product(self.Intocavel(), "'; drop table products;--", nome="nome valido",
+                           marca=None, actor_user_id=USER_ID)
+        self.assertIn("produto nao encontrado", str(ctx.exception))
+
+    def test_update_product_curation_refuses_a_non_uuid_before_the_query(self):
+        with self.assertRaises(ValueError) as ctx:
+            update_product_curation(self.Intocavel(), "123", _curation(),
+                                    actor_user_id=USER_ID)
+        self.assertIn("produto nao encontrado", str(ctx.exception))
+
+    def test_a_real_uuid_is_accepted_by_request_row(self):
+        from services.catalog_curation import _request_row
+
+        class Cursor:
+            consultas = []
+
+            def execute(self, sql, params):
+                self.consultas.append(params)
+
+            def fetchone(self):
+                return None
+
+        alvo = str(uuid.uuid4())
+        with self.assertRaises(ValueError):
+            _request_row(Cursor(), alvo.upper())
+        self.assertEqual(Cursor.consultas, [(alvo,)])
 
 
 class CloseRequestGuardTests(unittest.TestCase):

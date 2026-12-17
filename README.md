@@ -3,10 +3,12 @@
 Supermarket price monitor: canonical catalogue, cross-store price comparison,
 and an analytics dashboard.
 
-> **Status:** working system. A FastAPI backend (33 routes), a Django BFF that
-> holds the session cookie, and a PostgreSQL 16 schema of 28 tables, 14 views
-> and 39 migrations. The gate runs 735 Python tests and 267 shell tests against
-> a throwaway database before any change ships.
+> **Status:** working system. A FastAPI backend, a Django BFF that holds the
+> session cookie, and a PostgreSQL 16 schema. Measured on **2026-12-17**: 41 API
+> operations (pinned in `tests/test_route_table.py`), 29 tables, 14 views and 41
+> migrations (`db/001…041`). The gate runs the Python and shell suites against a
+> throwaway database before any change ships; test counts change every week, so
+> the dated snapshot lives in `PRD.md` §1.1 and §15, not here.
 
 ---
 

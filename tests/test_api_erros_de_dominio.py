@@ -855,7 +855,7 @@ class UploadReceiptTests(WireTestCase):
         body, content_type = multipart("file", "nota.pdf", b"%PDF-1.4 conteudo")
         with patch.object(self.module, "parse_nfce_pdf", return_value=Parsed()), \
              patch.object(self.module, "parse_note", return_value=Parsed.payload), \
-             patch.object(self.module, "_store_receipt_pdf", return_value="/tmp/x.pdf"), \
+             patch.object(self.module, "_store_receipt_pdf", return_value=("/tmp/x.pdf", False)), \
              patch.object(self.module, "insert_staging_receipt", return_value=RECEIPT_ID), \
              patch.object(self.module, "insert_staging_lines",
                           return_value={"NONE": 1, "MATCHED": 1}):
@@ -870,6 +870,69 @@ class UploadReceiptTests(WireTestCase):
         self.assertEqual(1, self.backend.last.commits)
         self.assertTrue(self.backend.last.closed)
 
+    def _upload(self, pdf, *, preexistente=False, insert=None, lines=None):
+        """Sobe `pdf` num diretorio temporario; devolve (status|excecao, arquivos que sobraram)."""
+        import hashlib
+        import tempfile
+
+        class Parsed:
+            payload = {"store_name": "Mercado", "issued_at": None, "total_gross": "1.00",
+                       "discount_total": "0.00", "amount_paid": "1.00", "items": []}
+            checks = []
+            warnings = []
+
+        body, content_type = multipart("file", "nota.pdf", pdf)
+        with tempfile.TemporaryDirectory() as tmp:
+            destino = Path(tmp) / "recibos"
+            if preexistente:
+                destino.mkdir(mode=0o700)
+                (destino / f"{hashlib.sha256(pdf).hexdigest()}.pdf").write_bytes(pdf)
+            with patch.object(self.module, "RECEIPT_PDF_DIR", destino), \
+                 patch.object(self.module, "parse_nfce_pdf", return_value=Parsed()), \
+                 patch.object(self.module, "parse_note", return_value=Parsed.payload), \
+                 patch.object(self.module, "insert_staging_receipt",
+                              **(insert or {"return_value": RECEIPT_ID})), \
+                 patch.object(self.module, "insert_staging_lines",
+                              **(lines or {"return_value": {}})):
+                try:
+                    resultado = self.call("POST", "/receipts", token=self.user_token,
+                                          raw_body=body, content_type=content_type)[0]
+                except Exception as exc:  # noqa: BLE001 - o teste inspeciona a excecao
+                    resultado = exc
+            return resultado, sorted(p.name for p in destino.glob("*.pdf"))
+
+    def test_duplicate_receipt_removes_the_pdf_this_request_created(self):
+        status, restantes = self._upload(
+            b"%PDF-1.4 duplicata nova", insert={"side_effect": ValueError("nota ja importada")})
+        self.assertEqual(409, status)
+        self.assertEqual([], restantes)
+
+    def test_database_error_removes_the_pdf_this_request_created(self):
+        erro, restantes = self._upload(
+            b"%PDF-1.4 erro de banco",
+            insert={"side_effect": psycopg2.OperationalError("caiu")})
+        self.assertEqual(503, erro)
+        self.assertEqual([], restantes)
+
+    def test_lines_insert_failure_removes_the_pdf_this_request_created(self):
+        erro, restantes = self._upload(
+            b"%PDF-1.4 linhas falham", lines={"side_effect": psycopg2.OperationalError("caiu")})
+        self.assertEqual(503, erro)
+        self.assertEqual([], restantes)
+        self.assertTrue(self.backend.last.closed)
+
+    def test_failure_keeps_a_pdf_that_already_existed(self):
+        status, restantes = self._upload(
+            b"%PDF-1.4 ja referenciado", preexistente=True,
+            insert={"side_effect": ValueError("nota ja importada")})
+        self.assertEqual(409, status)
+        self.assertEqual(1, len(restantes))
+
+    def test_success_keeps_the_pdf(self):
+        status, restantes = self._upload(b"%PDF-1.4 sucesso")
+        self.assertEqual(201, status)
+        self.assertEqual(1, len(restantes))
+
     def test_incoherent_receipt_is_409(self):
         class Parsed:
             payload = {"store_name": "Mercado", "issued_at": None, "total_gross": "1.00",
@@ -880,7 +943,7 @@ class UploadReceiptTests(WireTestCase):
         body, content_type = multipart("file", "nota.pdf", b"%PDF-1.4 conteudo")
         with patch.object(self.module, "parse_nfce_pdf", return_value=Parsed()), \
              patch.object(self.module, "parse_note", return_value=Parsed.payload), \
-             patch.object(self.module, "_store_receipt_pdf", return_value="/tmp/x.pdf"), \
+             patch.object(self.module, "_store_receipt_pdf", return_value=("/tmp/x.pdf", False)), \
              patch.object(self.module, "insert_staging_receipt",
                           side_effect=ValueError("loja desconhecida")):
             status, payload, _ = self.call("POST", "/receipts", token=self.user_token,
@@ -888,6 +951,56 @@ class UploadReceiptTests(WireTestCase):
         self.assertEqual(409, status)
         self.assertEqual("loja desconhecida", payload["detail"])
         self.assertTrue(self.backend.last.closed)
+
+
+class ConexaoNaoVazaTests(WireTestCase):
+    """O SELECT de sinonimos roda com a conexao ja aberta: se falhar, ela volta ao pool."""
+
+    def _falha_no_select(self, path, token=None):
+        self.backend.reset(error=psycopg2.OperationalError("banco caiu"))
+        status, _, _ = self.call("GET", path, token=token)
+        self.assertEqual(503, status)
+        self.assertEqual(1, len(self.backend.connections))
+        self.assertTrue(self.backend.last.closed)
+
+    def test_catalog_list_closes_the_connection_when_the_synonym_select_fails(self):
+        self._falha_no_select("/products?q=leite")
+
+    def test_products_search_closes_the_connection_when_the_synonym_select_fails(self):
+        self._falha_no_select("/products/search?q=leite")
+
+    def test_catalog_options_closes_the_connection_when_the_synonym_select_fails(self):
+        self._falha_no_select("/catalog/options?q=leite")
+
+    def test_store_detail_closes_the_connection_when_the_synonym_select_fails(self):
+        self._falha_no_select(
+            "/stores/6d6d6d6d-0000-4000-8000-0000000000e1/products?q=leite", token=self.user_token)
+
+
+class CurationInvalidIdTests(WireTestCase):
+    """Id de path que nao e UUID nao chega ao SQL como 500."""
+
+    def test_reject_with_a_non_uuid_request_is_404(self):
+        status, payload, _ = self.call(
+            "POST", "/catalog/requests/nao-e-uuid/reject", body={"note": "duplicado"},
+            token=self.admin_token)
+        self.assertEqual(404, status)
+        self.assertIn("pedido de catalogo nao encontrado", payload["detail"])
+
+    def test_link_with_a_non_uuid_request_is_404(self):
+        status, payload, _ = self.call(
+            "POST", "/catalog/requests/nao-e-uuid/link",
+            body={"product_id": PRODUCT_ID, "presentation_id": PRESENTATION_ID},
+            token=self.admin_token)
+        self.assertEqual(404, status)
+        self.assertIn("pedido de catalogo nao encontrado", payload["detail"])
+
+    def test_curation_with_a_non_uuid_product_is_a_domain_error_not_500(self):
+        status, payload, _ = self.call(
+            "POST", "/products/nao-e-uuid/curation", body={"nome": "Novo nome"},
+            token=self.admin_token)
+        self.assertEqual(409, status)
+        self.assertIn("produto nao encontrado", payload["detail"])
 
 
 class ResidualCoverageTests(WireTestCase):
@@ -999,9 +1112,10 @@ class ResidualCoverageTests(WireTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             destino = Path(tmp) / "recibos"
             with patch.object(self.module, "RECEIPT_PDF_DIR", destino):
-                primeiro = self.module._store_receipt_pdf(b"%PDF-1.4 conteudo")
-                segundo = self.module._store_receipt_pdf(b"%PDF-1.4 conteudo")
+                primeiro, criou_primeiro = self.module._store_receipt_pdf(b"%PDF-1.4 conteudo")
+                segundo, criou_segundo = self.module._store_receipt_pdf(b"%PDF-1.4 conteudo")
             self.assertEqual(primeiro, segundo)
+            self.assertEqual((True, False), (criou_primeiro, criou_segundo))
             arquivo = Path(primeiro)
             self.assertTrue(arquivo.exists())
             self.assertEqual(b"%PDF-1.4 conteudo", arquivo.read_bytes())

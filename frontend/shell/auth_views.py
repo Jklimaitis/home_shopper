@@ -5,12 +5,13 @@ Fluxo do contrato P10 §§3–6, sem atalho:
     POST /auth/login/  -> valida CSRF e campos
                        -> descarta a sessão anterior deste navegador
                        -> POST /login na API (email/senha)
-                       -> descarta o refresh token (não é persistido)
+                       -> lê só `access_token` (a API não emite refresh token, P8=A;
+                          campos extras na resposta são ignorados)
                        -> GET /users confirma o titular do access token
                        -> cifra o access token e grava `sess.bff_session`
                        -> cookie opaco `__Host-hs_session` + 303
 
-O navegador nunca recebe o JWT, o refresh, o `user_id` da API ou erro de
+O navegador nunca recebe o JWT, o `user_id` da API ou erro de
 upstream. Senha não é guardada, nem no formulário depois da falha. A sessão
 dura no máximo 30 minutos (`exp` do token, limitado pelo teto — ADR-0007).
 """
@@ -156,8 +157,8 @@ def login_view(request):
         rotate_token(request)
         return _render_login(request, error=UNAVAILABLE_ERROR, status=503)
 
-    # O refresh token é descartado aqui, de propósito: não há refresh HTTP no
-    # contrato e o BFF não o persiste em lugar nenhum.
+    # Só o `access_token` é usado. A API não emite refresh token (P8=A,
+    # 2026-12-17) e o BFF ignora qualquer campo extra da resposta do login.
     try:
         user_id = api_client.whoami(access)
         deadline = _deadline(_decode_exp(access), dj_timezone.now())
