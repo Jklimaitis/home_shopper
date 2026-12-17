@@ -85,12 +85,15 @@ def resolve_marcas(marcas):
 
 
 def load_insumos():
-    dic = {r["token"]: r["marca_canonica"] for r in csv.DictReader(open(DIC, encoding="utf-8-sig"), delimiter=";")}
+    with open(DIC, encoding="utf-8-sig") as fh:
+        dic = {r["token"]: r["marca_canonica"] for r in csv.DictReader(fh, delimiter=";")}
     ov = {}
-    for r in csv.DictReader(open(OVERRIDES, encoding="utf-8-sig"), delimiter=";"):
-        if r["marca"]:
-            ov[r["produto"]] = (r["marca"], r["fonte"])
-    sem = {r["produto"]: r["fonte"] for r in csv.DictReader(open(SEM_MARCA, encoding="utf-8-sig"), delimiter=";")}
+    with open(OVERRIDES, encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh, delimiter=";"):
+            if r["marca"]:
+                ov[r["produto"]] = (r["marca"], r["fonte"])
+    with open(SEM_MARCA, encoding="utf-8-sig") as fh:
+        sem = {r["produto"]: r["fonte"] for r in csv.DictReader(fh, delimiter=";")}
     return dic, ov, sem
 
 

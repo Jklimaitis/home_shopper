@@ -450,11 +450,27 @@ class TestConfirmarMarcasModos(unittest.TestCase):
         cur.fetchone.return_value = {"brand": "Marca", "brand_origem": "informado",
                                      "brand_status": "com_marca"}
         total, lote = self.mod.confirmar(cur, "jonas", "conferencia")
-        self.assertEqual(total, 1)
+        # A linha pulada no recheck não foi atualizada: não entra no total.
+        self.assertEqual(total, 0)
         uuid.UUID(lote)
         sqls = [c[0][0] for c in cur.execute.call_args_list]
         self.assertFalse(any("UPDATE products" in s for s in sqls))
         self.assertFalse(any("INSERT INTO product_brand_audit" in s for s in sqls))
+
+    def test_confirmar_conta_so_as_linhas_atualizadas(self):
+        cur = MagicMock()
+        cur.fetchall.return_value = [{"id": "p1", "name": "a", "brand": "A"},
+                                     {"id": "p2", "name": "b", "brand": "B"},
+                                     {"id": "p3", "name": "c", "brand": "C"}]
+        cur.fetchone.side_effect = [
+            {"brand": None, "brand_origem": None, "brand_status": None},
+            {"brand": "B", "brand_origem": "informado", "brand_status": "com_marca"},
+            {"brand": None, "brand_origem": None, "brand_status": None},
+        ]
+        total, _ = self.mod.confirmar(cur, "jonas", "conferencia")
+        self.assertEqual(total, 2)
+        updates = [c for c in cur.execute.call_args_list if "UPDATE products" in c[0][0]]
+        self.assertEqual([c[0][1][2] for c in updates], ["p1", "p3"])
 
     def test_main_verify_lista_estado_e_faz_rollback(self):
         conn, cur = conexao_falsa(

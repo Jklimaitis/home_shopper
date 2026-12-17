@@ -807,6 +807,27 @@ class TestProvisionOwnerRestante(unittest.TestCase):
         self.assertEqual(resultado["stage"], "account_created_admin_restart_pending")
         self.assertTrue(conn.close.called)
 
+    def test_main_sucesso_relata_as_notas_efetivamente_preservadas(self):
+        # O total de notas vem da configuração/resultado, não de um 15 fixo.
+        cenario = self._cenario()
+        cfg = json.loads(cenario.config.read_text(encoding="utf-8"))
+        cfg["expected_notes"] = 7
+        cenario.config.write_text(json.dumps(cfg), encoding="utf-8")
+        conn, _ = self._conn([("home_shopper",), (self.email,), (0,), (7, "md5")])
+        pedidos = [(200, {"access_token": "t"}), (200, [{"id": self.uid}]),
+                   (422, {"detail": "x"}), (200, {"data": [{"user_id": self.uid}]})]
+        self._rodar_main(
+            cenario, connect=[conn], request=pedidos,
+            patch_extra=[patch.object(self.mod, "change_owner",
+                                      return_value={"notes_preserved": 7,
+                                                    "credential_created": True})])
+        with redirect_stdout(io.StringIO()) as saida:
+            codigo = self.mod.main()
+        texto = saida.getvalue()
+        self.assertEqual(codigo, 0, texto)
+        self.assertIn("identificador original e 7 notas preservados.", texto)
+        self.assertNotIn("15 notas", texto)
+
     def test_main_recusa_token_que_nao_e_do_titular(self):
         # Caso separado: um subTest dentro do mesmo método herdaria os patches do
         # anterior (os cleanups só rodam no fim do teste) e todos cairiam aqui.
@@ -898,7 +919,7 @@ class TestRecoverMissingInputsRestante(unittest.TestCase):
         cmd = rodar.call_args.args[0]
         self.assertEqual(cmd, ["docker", "exec", "pg", "psql", "-U", "u", "-d", "db",
                                "-At", "--no-psqlrc", "-v", "ON_ERROR_STOP=1",
-                               "-c", "SELECT 1 FROM x"])
+                               "-c", "SELECT 1\n  FROM x"])
         self.assertTrue(rodar.call_args.kwargs["capture_output"])
         self.assertTrue(rodar.call_args.kwargs["text"])
 
@@ -906,6 +927,16 @@ class TestRecoverMissingInputsRestante(unittest.TestCase):
                           return_value=SimpleNamespace(returncode=0, stdout="\n",
                                                        stderr="")):
             self.assertIsNone(self.mod.psql_json("pg", "u", "db", "SELECT 1"))
+
+    def test_psql_json_preserva_espacos_dentro_de_literal_sql(self):
+        sql = "\n  SELECT json_agg(x) FROM t WHERE nome = 'ARROZ  TIPO 1'\n"
+        with patch.object(self.mod.subprocess, "run",
+                          return_value=SimpleNamespace(returncode=0, stdout="[]",
+                                                       stderr="")) as rodar:
+            self.assertEqual(self.mod.psql_json("pg", "u", "db", sql), [])
+        enviado = rodar.call_args.args[0][-1]
+        self.assertIn("'ARROZ  TIPO 1'", enviado)
+        self.assertEqual(enviado, sql.strip())
 
     def test_psql_json_erro_do_psql_levanta_runtime_error(self):
         with patch.object(self.mod.subprocess, "run",

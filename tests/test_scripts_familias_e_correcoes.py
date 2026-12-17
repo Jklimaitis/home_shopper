@@ -242,7 +242,7 @@ class TestConfirmarMarcas(unittest.TestCase):
                                     {"brand": "X", "brand_origem": "informado",
                                      "brand_status": "com_marca"}]
         total, lote = self.mod.confirmar(cur, autor="jonas", fonte="conferencia")
-        self.assertEqual(total, 2)
+        self.assertEqual(total, 1)   # só p1 foi atualizado; p2 pulado no recheck
         uuid.UUID(lote)   # lote e uuid valido
         sqls = [c[0][0] for c in cur.execute.call_args_list]
         updates = [s for s in sqls if "UPDATE products" in s]

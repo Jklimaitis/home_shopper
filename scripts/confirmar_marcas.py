@@ -55,6 +55,7 @@ def pendentes(cur):
 def confirmar(cur, autor: str, fonte: str) -> tuple[int, str]:
     lote = str(uuid.uuid4())
     linhas = pendentes(cur)
+    atualizadas = 0
     for linha in linhas:
         # Trava a linha e relê: entre a listagem e o UPDATE alguém pode ter
         # classificado o produto, e sobrescrever apagaria a decisão da pessoa.
@@ -85,7 +86,8 @@ def confirmar(cur, autor: str, fonte: str) -> tuple[int, str]:
             """,
             (linha["id"], atual["brand"], linha["brand"], lote, autor, fonte),
         )
-    return len(linhas), lote
+        atualizadas += 1
+    return atualizadas, lote
 
 
 def main() -> int:

@@ -109,7 +109,10 @@ def cmd_dry_run():
         ck, q, u, mp = alvo
         dist[ck] += 1
         a_ck, a_q, a_u, a_mp = atual.get(pid, (None, None, None, None))
-        if (a_ck, a_u, a_mp) != (ck, u, mp) or (q is not None and Decimal(str(a_q)) != q):
+        # quantidade NULL no banco com quantidade pedida no CSV também muda
+        # (e `Decimal(str(None))` levantaria InvalidOperation).
+        if (a_ck, a_u, a_mp) != (ck, u, mp) or (
+                q is not None and (a_q is None or Decimal(str(a_q)) != q)):
             mudariam += 1
 
     print("== PLANO (nada foi escrito) ==")

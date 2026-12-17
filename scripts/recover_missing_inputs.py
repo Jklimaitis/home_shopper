@@ -135,7 +135,8 @@ def psql_json(container: str, user: str, db: str, sql: str) -> Any:
     cmd = [
         "docker", "exec", container,
         "psql", "-U", user, "-d", db, "-At", "--no-psqlrc", "-v", "ON_ERROR_STOP=1",
-        "-c", " ".join(sql.split()),
+        # psql aceita o texto multilinha; colapsar espaços mexeria em literais.
+        "-c", sql.strip(),
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
