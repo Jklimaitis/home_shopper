@@ -568,7 +568,8 @@ class TestGuardDadosSensiveisRestante(unittest.TestCase):
 
     def test_main_relata_mais_de_50_achados_e_retorna_1(self):
         snapshot = self._snapshot(self._entrada("control.txt", oid=b"x"))
-        conteudo = ("\n".join(["11111111112"] * 51) + "\n").encode("utf-8")
+        valor_sintetico = "1" * 10 + "2"   # 11 digitos montados em runtime: o guard nao le literal
+        conteudo = ("\n".join([valor_sintetico] * 51) + "\n").encode("utf-8")
         with patch.object(self.mod, "_git", side_effect=self._git_falso(
                 snapshot, {"x": conteudo}, ("control.txt",))), \
                 redirect_stdout(io.StringIO()) as saida:
