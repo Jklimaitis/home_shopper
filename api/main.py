@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal, Any, Union, cast
 from uuid import UUID
 from auth import (
-    create_access_token, create_refresh_token,
+    create_access_token,
     get_current_user_id, require_catalog_admin, PEPPER,
 )
 import json
@@ -1121,36 +1121,6 @@ def list_price_refs(
 
     return {"data": data, "has_more": has_more, "next_cursor": next_cursor}
 
-@app.get("/price_refs/product/{product_id}", response_model=PriceRefPage)
-def get_price_refs_by_product(product_id: str, user_id: str = Depends(get_current_user_id)):
-    """LEGADO -- leitura bruta, sem janela e sem recorte de lojas.
-
-    Devolve TODAS as referências de preço do produto para o titular, da mais
-    recente para a mais antiga, sem janela de tempo e sem recorte de lojas
-    elegíveis: nada aqui é filtrado pela tela. Não é o contrato da comparação --
-    esse é `GET /products/{product_id}/prices` (janela parametrizável, última
-    referência por loja, recorte explícito e nº de amostras). Mantida para não
-    quebrar consumidores existentes; **não usar como contrato novo**.
-    Ver `docs/api/2026-10-29-product-prices-contract.md` §6.
-    """
-    conn = get_connection(user_id)
-    cur = conn.cursor()
-    try:
-        cur.execute(f"""
-            SELECT {PRICE_REF_COLUMNS}
-            FROM price_refs
-            WHERE product_id = %s AND user_id = %s
-            ORDER BY ref_date DESC, id
-        """, (product_id, user_id))
-        rows = cur.fetchall()
-    except psycopg2.errors.InvalidTextRepresentation:
-        raise HTTPException(status_code=422, detail="UUID inválido")
-    finally:
-        cur.close()
-        conn.close()
-    
-    return {"data": rows, "has_more": False}
-
 # ─── Preços por produto: a leitura da tela de comparação (G07/G08) ───────────
 #
 # A tela de comparação precisa da última referência de preço POR LOJA, numa
@@ -1849,13 +1819,12 @@ def login(data: LoginRequest, request: Request):
     if status != "ok" or outcome is None or outcome.get("user_id") is None:
         raise HTTPException(status_code=401, detail="Email ou senha incorretos")
 
-    # 5. Gerar access_token e refresh_token
+    # Só o access token (30 min, P10(b)). Decisão P8=A (2026-12-17): o login
+    # não emite refresh token; `/refresh` com revogação só volta quando houver
+    # sessão longa de verdade. Ver docs/api/2026-12-17-remocao-price-refs-produto-e-refresh-token.md.
     access_token = create_access_token(str(outcome["user_id"]))
-    refresh_token = create_refresh_token(str(outcome["user_id"]))
-    # 7. Retornar os dois tokens
     return {
         "access_token": access_token,
-        "refresh_token": refresh_token,
         "token_type": "bearer",
     }
 

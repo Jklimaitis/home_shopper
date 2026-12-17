@@ -61,7 +61,10 @@ CATALOG_ADMIN_IDS = _catalog_admin_ids()
 # divergirem.
 ACCESS_TOKEN_EXPIRE_MINUTES = 30        # 30 minutos
 ACCESS_TOKEN_TTL = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-REFRESH_TOKEN_EXPIRE_DAYS = 30          # 30 dias
+#
+# Não há refresh token (decisão P8=A, 2026-12-17): o login emite só o access
+# token. `/refresh` com revogação volta apenas junto de uma sessão longa de
+# verdade; até lá, `_verify_token` só aceita `type == "access"`.
 
 # ─── Hash de senha (bcrypt + salt automático + pepper) ──────────────────────
 
@@ -103,17 +106,6 @@ def create_access_token(user_id: str) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def create_refresh_token(user_id: str) -> str:
-    #Gera um JWT de refresh (30 dias).
-    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    payload = {
-        "sub": user_id,
-        "exp": expire,
-        "type": "refresh",
-    }
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-
-
 # ─── Validação de tokens ────────────────────────────────────────────────────
 
 
@@ -135,10 +127,6 @@ def _verify_token(token: str, expected_type: str) -> str:
 
 def verify_access_token(token: str) -> str:
     return _verify_token(token, "access")
-
-
-def verify_refresh_token(token: str) -> str:
-    return _verify_token(token, "refresh")
 
 
 # ─── Dependência do FastAPI ─────────────────────────────────────────────────

@@ -1,18 +1,24 @@
-"""Prova de existencia e de recorte das duas rotas cruas de `price_refs`.
+"""Prova de existencia e de recorte da rota crua de `price_refs`.
 
 Camada 1 (ASGI, banco stubado) do backfill pedido pelo card M-02 da fila noturna.
 
+Até 2026-12-17 havia duas rotas cruas; a por produto
+(`GET /price_refs/product/{product_id}`) foi removida pela decisão P7=A por não
+ter consumidor. Os casos que só existiam nela (isolamento por outro titular,
+422 do driver fechando a conexão) foram reproduzidos em `GET /price_refs`.
+
 O que cada bloco prova:
 
-* `GET /price_refs` e `GET /price_refs/product/{product_id}` estão no OpenAPI e
-  exigem token — se alguém remover a rota, o teste falha por 404, não por
-  asserção de string;
-* as duas rotas filtram por `user_id` **na consulta** (não depois de ler);
+* `GET /price_refs` está no OpenAPI e exige token — se alguém remover a rota, o
+  teste falha por 404, não por asserção de string — e a rota por produto não
+  volta (404 com ou sem token);
+* a rota filtra por `user_id` do token **na consulta** (não depois de ler);
 * a paginação é keyset: `limit + 1` linhas pedidas, `has_more` e
   `next_cursor` derivados da última linha da página;
-* cursor malformado e UUID inválido respondem 422 **antes** de abrir conexão.
+* cursor malformado e limite fora da faixa respondem 422 **antes** de abrir
+  conexão; `user_id` recusado pelo driver vira 422 e fecha a conexão.
 
-Não cobre semântica de janela: esta rota não tem janela (é a leitura legada, sem
+Não cobre semântica de janela: esta rota não tem janela (é a leitura crua, sem
 recorte de lojas). O contrato da comparação é `/products/{id}/prices`, provado em
 `tests/test_api_product_prices.py`.
 """
@@ -150,19 +156,26 @@ class PriceRefRouteExistenceTests(unittest.TestCase):
         self.auth = load_auth()
         self.main = load_app(self.auth)
 
-    def test_both_routes_are_published_with_security(self):
+    def test_price_refs_is_published_with_security(self):
         paths = self.main.app.openapi()["paths"]
-        for rota in ("/price_refs", "/price_refs/product/{product_id}"):
-            with self.subTest(rota=rota):
-                self.assertIn(rota, paths)
-                self.assertIn("get", paths[rota])
-                self.assertTrue(paths[rota]["get"].get("security"))
+        self.assertIn("/price_refs", paths)
+        self.assertIn("get", paths["/price_refs"])
+        self.assertTrue(paths["/price_refs"]["get"].get("security"))
 
-    def test_both_routes_reject_anonymous_before_database(self):
-        for rota in ("/price_refs", "/price_refs/product/" + PRODUCT_ID):
-            with self.subTest(rota=rota):
-                status, _ = request(self.main.app, "GET", rota)
-                self.assertEqual(status, 401)
+    def test_price_refs_rejects_anonymous_before_database(self):
+        status, _ = request(self.main.app, "GET", "/price_refs")
+        self.assertEqual(status, 401)
+
+    def test_removed_product_route_is_gone_from_openapi_and_router(self):
+        """P7=A (2026-12-17): a rota legada por produto não existe mais."""
+        paths = self.main.app.openapi()["paths"]
+        self.assertNotIn("/price_refs/product/{product_id}", paths)
+        token = self.auth.create_access_token(USER_ID)
+        for rotulo, credencial in (("anônimo", None), ("titular", token)):
+            with self.subTest(pedido=rotulo):
+                status, _ = request(self.main.app, "GET",
+                                    "/price_refs/product/" + PRODUCT_ID, token=credencial)
+                self.assertEqual(status, 404)
 
 
 class ListPriceRefsTests(unittest.TestCase):
@@ -218,49 +231,38 @@ class ListPriceRefsTests(unittest.TestCase):
                 self.assertEqual(status, 422)
 
 
-class ProductPriceRefsTests(unittest.TestCase):
+class ListPriceRefsIsolationTests(unittest.TestCase):
+    """Casos reancorados da rota por produto removida em P7=A."""
+
     def setUp(self):
         self.auth = load_auth()
         self.main = load_app(self.auth)
-        self.token = self.auth.create_access_token(USER_ID)
-
-    def test_reads_every_reference_of_the_product_for_the_titular(self):
-        conn = FakeConnection([linha(date(2026, 12, 3), "6f626262-0000-4000-8000-000000000001"),
-                               linha(date(2026, 12, 1), "6f626262-0000-4000-8000-000000000002")])
-        with patch.object(self.main, "get_connection", return_value=conn):
-            status, body = request(self.main.app, "GET",
-                                   "/price_refs/product/" + PRODUCT_ID, token=self.token)
-        self.assertEqual(status, 200)
-        self.assertEqual(len(body["data"]), 2)
-        self.assertFalse(body["has_more"])
-        query, params = conn.cur.calls[-1]
-        self.assertIn("product_id = %s AND user_id = %s", query)
-        self.assertEqual(params, (PRODUCT_ID, USER_ID))
-        self.assertTrue(conn.closed and conn.cur.closed)
-
-    def test_invalid_uuid_is_422_and_closes_the_connection(self):
-        conn = FakeConnection()
-        with patch.object(conn.cur, "execute",
-                          side_effect=psycopg2.errors.InvalidTextRepresentation()), \
-                patch.object(self.main, "get_connection", return_value=conn):
-            status, body = request(self.main.app, "GET", "/price_refs/product/nao-e-uuid",
-                                   token=self.token)
-        self.assertEqual(status, 422)
-        self.assertIn("UUID", body["detail"])
-        self.assertTrue(conn.closed and conn.cur.closed)
 
     def test_the_other_titular_never_appears(self):
         """O recorte é do titular: o `user_id` do token vai como parâmetro do SQL."""
         conn = FakeConnection([])
         outro = self.auth.create_access_token(OTHER_ID)
-        with patch.object(self.main, "get_connection", return_value=conn):
-            status, body = request(self.main.app, "GET",
-                                   "/price_refs/product/" + PRODUCT_ID, token=outro)
+        with patch.object(self.main, "get_connection", return_value=conn) as conectar:
+            status, body = request(self.main.app, "GET", "/price_refs", token=outro)
         self.assertEqual(status, 200)
         self.assertEqual(body["data"], [])
-        _, params = conn.cur.calls[-1]
-        self.assertEqual(params, (PRODUCT_ID, OTHER_ID))
+        self.assertFalse(body["has_more"])
+        conectar.assert_called_once_with(OTHER_ID)
+        query, params = conn.cur.calls[-1]
+        self.assertIn("WHERE user_id = %s", query)
+        self.assertEqual(params, (OTHER_ID, 51))
         self.assertNotIn(USER_ID, params)
+
+    def test_driver_rejected_user_id_is_422_and_closes_the_connection(self):
+        conn = FakeConnection()
+        token = self.auth.create_access_token(USER_ID)
+        with patch.object(conn.cur, "execute",
+                          side_effect=psycopg2.errors.InvalidTextRepresentation()), \
+                patch.object(self.main, "get_connection", return_value=conn):
+            status, body = request(self.main.app, "GET", "/price_refs", token=token)
+        self.assertEqual(status, 422)
+        self.assertIn("user_id", body["detail"])
+        self.assertTrue(conn.closed and conn.cur.closed)
 
 
 if __name__ == "__main__":

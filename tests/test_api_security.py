@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from pathlib import Path
 import types
 import unittest
@@ -495,7 +496,7 @@ class LoginPrivacyTests(unittest.TestCase):
         assert isinstance(body, dict)
         self.assertIn("UUIDs", body["detail"])
 
-    def test_valid_login_still_issues_access_and_refresh_tokens(self):
+    def test_valid_login_issues_only_the_access_token(self):
         conn = FakeConnection()
         # O login faz UMA consulta: `app.login_authenticate` (db/028), que
         # confere a senha dentro do banco e devolve o user_id sem o hash.
@@ -515,7 +516,11 @@ class LoginPrivacyTests(unittest.TestCase):
                          ("synthetic@example.com", self.password, self.auth.PEPPER))
         assert isinstance(body, dict)
         self.assertEqual(self.auth.verify_access_token(body["access_token"]), USER_ID)
-        self.assertEqual(self.auth.verify_refresh_token(body["refresh_token"]), USER_ID)
+        # P8=A (2026-12-17): o login não emite refresh token; o corpo é
+        # exatamente access_token + token_type.
+        self.assertEqual(set(body), {"access_token", "token_type"})
+        self.assertNotIn("refresh_token", body)
+        self.assertEqual(body["token_type"], "bearer")
         self.assertFalse(self.password in json.dumps(body))
         self.assertTrue(conn.closed and conn.cur.closed)
 
@@ -619,43 +624,43 @@ class TokenValidationTests(unittest.TestCase):
                     auth.verify_access_token(token)
                 self.assertEqual(raised.exception.status_code, 401)
 
-    def test_refresh_verifier_rejects_access_token(self):
-        from fastapi import HTTPException
-        auth = load_auth()
-        with self.assertRaises(HTTPException) as raised:
-            auth.verify_refresh_token(auth.create_access_token(USER_ID))
-        self.assertEqual(raised.exception.status_code, 401)
+    def test_refresh_token_surface_is_gone(self):
+        """P8=A (2026-12-17): sem emissão no login, refresh é superfície morta.
 
-    def test_access_and_refresh_require_expiration_and_subject(self):
+        Volta só com `/refresh` e revogação, junto de uma sessão longa de
+        verdade -- e aí este teste reprova de propósito, no mesmo commit.
+        """
+        auth = load_auth()
+        for nome in ("create_refresh_token", "verify_refresh_token",
+                     "REFRESH_TOKEN_EXPIRE_DAYS"):
+            with self.subTest(nome=nome):
+                self.assertFalse(hasattr(auth, nome))
+
+    def test_access_token_requires_expiration_and_subject(self):
         from fastapi import HTTPException
         import jwt
         auth = load_auth()
-        for kind, create, verify in (
-            ("access", auth.create_access_token, auth.verify_access_token),
-            ("refresh", auth.create_refresh_token, auth.verify_refresh_token),
-        ):
-            for claim in ("exp", "sub"):
-                with self.subTest(kind=kind, missing=claim):
-                    payload = jwt.decode(create(USER_ID), options={"verify_signature": False})
-                    payload.pop(claim)
-                    token = jwt.encode(payload, auth.SECRET_KEY, algorithm=auth.ALGORITHM)
-                    try:
-                        verify(token)
-                    except HTTPException as exc:
-                        self.assertEqual(exc.status_code, 401)
-                    except KeyError:
-                        self.fail("Missing claim caused an internal exception instead of 401")
-                    else:
-                        self.fail("Required token claim was not enforced")
+        for claim in ("exp", "sub"):
+            with self.subTest(missing=claim):
+                payload = jwt.decode(auth.create_access_token(USER_ID),
+                                     options={"verify_signature": False})
+                payload.pop(claim)
+                token = jwt.encode(payload, auth.SECRET_KEY, algorithm=auth.ALGORITHM)
+                try:
+                    auth.verify_access_token(token)
+                except HTTPException as exc:
+                    self.assertEqual(exc.status_code, 401)
+                except KeyError:
+                    self.fail("Missing claim caused an internal exception instead of 401")
+                else:
+                    self.fail("Required token claim was not enforced")
 
     def test_non_uuid_subject_is_rejected(self):
         from fastapi import HTTPException
         auth = load_auth()
-        for create, verify in ((auth.create_access_token, auth.verify_access_token),
-                               (auth.create_refresh_token, auth.verify_refresh_token)):
-            with self.assertRaises(HTTPException) as raised:
-                verify(create("not-a-user-uuid"))
-            self.assertEqual(raised.exception.status_code, 401)
+        with self.assertRaises(HTTPException) as raised:
+            auth.verify_access_token(auth.create_access_token("not-a-user-uuid"))
+        self.assertEqual(raised.exception.status_code, 401)
 
     def test_expired_or_wrong_token_type_is_rejected(self):
         from fastapi import HTTPException
@@ -663,10 +668,19 @@ class TokenValidationTests(unittest.TestCase):
         auth = load_auth()
         expired = jwt.encode({"sub": USER_ID, "exp": 1, "type": "access"},
                              auth.SECRET_KEY, algorithm=auth.ALGORITHM)
-        for token in (expired, auth.create_refresh_token(USER_ID)):
-            with self.assertRaises(HTTPException) as raised:
-                auth.verify_access_token(token)
-            self.assertEqual(raised.exception.status_code, 401)
+        # Tipo errado: token bem assinado, dentro do prazo, mas que não é de
+        # acesso. Forjado à mão -- a API não emite refresh desde P8=A.
+        futuro = int(time.time()) + 600
+        wrong_type = jwt.encode({"sub": USER_ID, "exp": futuro, "type": "refresh"},
+                                auth.SECRET_KEY, algorithm=auth.ALGORITHM)
+        untyped = jwt.encode({"sub": USER_ID, "exp": futuro},
+                             auth.SECRET_KEY, algorithm=auth.ALGORITHM)
+        for nome, token in (("expired", expired), ("type=refresh", wrong_type),
+                            ("sem type", untyped)):
+            with self.subTest(token=nome):
+                with self.assertRaises(HTTPException) as raised:
+                    auth.verify_access_token(token)
+                self.assertEqual(raised.exception.status_code, 401)
 
 
 if __name__ == "__main__":

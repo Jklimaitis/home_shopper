@@ -6,6 +6,13 @@ criado: 2026-10-29
 
 # ADR-0007: Access token de 30 minutos e o limite do logout local
 
+> **Atualização 2026-12-17 (decisão P8 = A):** `POST /login` **não emite mais
+> refresh token**; a resposta é só `{access_token, token_type}` e `api/auth.py`
+> não tem mais `create_refresh_token`/`verify_refresh_token`. As menções ao
+> refresh abaixo descrevem o estado de 2026-10-29. Refresh volta só com rota
+> `/refresh` e revogação, junto de uma sessão longa de verdade. Registro em
+> `docs/api/2026-12-17-remocao-price-refs-produto-e-refresh-token.md`.
+
 Este registro implementa a decisão de produto **P10(b)**, aceita por Jonas em
 2026-10-29 (`DEC-HS-FRONTEND-20261029-01 r1`, commit `30774aa`), no ponto em que
 ela toca o código da API: **o access token passa a valer 30 minutos** e essa
@@ -37,6 +44,8 @@ Isso deixa três coisas de pé, e é melhor dizê-las do que descobri-las depois
 2. **outras** sessões/dispositivos do mesmo titular não são encerradas;
 3. o **refresh token** de 30 dias não é revogado pelo BFF; ele apenas não é
    persistido nem usado (não há refresh HTTP, e o contrato proíbe introduzi-lo).
+   *Desde 2026-12-17 (P8 = A) este ponto deixou de existir: o login não emite
+   refresh token.*
 
 A decisão de produto foi aceitar esses três pontos e reduzir o pior deles — a
 janela de uso de um token copiado — a **30 minutos**.
@@ -46,7 +55,8 @@ janela de uso de um token copiado — a **30 minutos**.
 ### 1. `exp` do access token = 30 minutos
 
 `api/auth.py` define `ACCESS_TOKEN_EXPIRE_MINUTES = 30` e `ACCESS_TOKEN_TTL`, e
-`create_access_token` usa o TTL. O refresh continua com 30 dias, sem alteração.
+`create_access_token` usa o TTL. ~~O refresh continua com 30 dias, sem alteração.~~
+(2026-12-17, P8 = A: o refresh token foi removido; o access token é o único emitido.)
 
 Isso é verificado no token emitido, não só na constante:
 `tests/test_session_expiry.py::AccessTokenTtlTests` decodifica o `exp` e compara
@@ -90,8 +100,8 @@ identidade, senão um problema de autorização vira logout.
 - **Não revoga** access token já emitido nem cópia dele; a validade residual é de
   **até 30 minutos** a partir da emissão.
 - **Não encerra outras sessões** nem outros dispositivos do mesmo titular.
-- **Não revoga o refresh token**: não há refresh HTTP (descartado no contrato) e
-  o BFF não o persiste.
+- ~~**Não revoga o refresh token**: não há refresh HTTP (descartado no contrato) e
+  o BFF não o persiste.~~ Desde 2026-12-17 (P8 = A) não há refresh token emitido.
 - **Não é "sair de todos os dispositivos"** e não deve ser anunciado assim na
   interface.
 - **Não apaga retroativamente** conteúdo já renderizado em outra aba, em

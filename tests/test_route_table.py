@@ -12,13 +12,15 @@ O que este arquivo pina, lendo o app de verdade (`api/main.py` importado com
 env sintético, banco não tocado):
 
 1. o conjunto exato de (método, caminho) — 41 rotas;
-2. quais rotas **não** têm dependência de autenticação — 10 públicas, e a
+2. quais rotas **não** têm dependência de autenticação — 12 públicas, e a
    lista é fechada: rota nova sem `get_current_user_id`/`require_catalog_admin`
    reprova aqui, que é o lugar mais barato de descobrir;
 3. quais usam `require_catalog_admin` — 9, porque curadoria de catálogo escreve
    em dado compartilhado;
 4. que não existe `PUT`/`DELETE` (D1 removeu as quatro rotas mortas de produto
-   em 2026-12-04 e a tabela não deve ganhá-las de volta por acidente);
+   em 2026-12-04 e a tabela não deve ganhá-las de volta por acidente) e que a
+   rota órfã `GET /price_refs/product/{product_id}` não volta (P7=A,
+   2026-12-17: removida por não ter consumidor);
 5. que o OpenAPI gera sem `operationId` duplicado — é a checagem de que não há
    duas funções com o mesmo nome registrado.
 
@@ -61,7 +63,6 @@ PINNED_ROUTES = {
     ("POST", "/price-alerts/{alert_id}/read"),
     ("GET", "/price-movements"),
     ("GET", "/price_refs"),
-    ("GET", "/price_refs/product/{product_id}"),
     ("GET", "/products"),
     ("GET", "/products/list"),
     ("GET", "/products/search"),
@@ -167,6 +168,19 @@ class RouteTableTest(unittest.TestCase):
     def test_route_table_is_exactly_the_pinned_one(self):
         self.assertEqual(PINNED_ROUTES, set(self.routes),
                          "superfície da API mudou sem atualizar o pin")
+
+    def test_orphan_price_refs_product_route_stays_removed(self):
+        """P7=A (2026-12-17): a leitura legada por produto saiu da API.
+
+        A leitura por produto é `GET /products/{product_id}/prices`; a crua do
+        titular é `GET /price_refs`. Nenhuma das duas pode sumir junto.
+        """
+        self.assertNotIn(("GET", "/price_refs/product/{product_id}"), self.routes)
+        self.assertNotIn("get_price_refs_by_product",
+                         {info["endpoint"] for info in self.routes.values()})
+        self.assertIn(("GET", "/price_refs"), self.routes)
+        self.assertIn(("GET", "/products/{product_id}/prices"), self.routes)
+        self.assertEqual(41, len(self.routes))
 
     def test_every_route_answers_only_get_post_or_patch(self):
         metodos = {metodo for metodo, _ in self.routes}

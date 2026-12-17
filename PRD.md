@@ -1308,18 +1308,18 @@ Wireframes de baixa fidelidade em **`WIREFRAMES.md`** (283 linhas, 4 telas).
 
 ### 11.0 O que existe hoje (2026-12-04)
 
-**A API está publicada e em uso: 40 operações.** As tabelas de §11.1–§11.4 são a **proposta de
+**A API está publicada e em uso: 41 operações** (contagem de 2026-12-17, pinada em `tests/test_route_table.py`). As tabelas de §11.1–§11.4 são a **proposta de
 outubro**, mantidas como registro histórico; o contrato vigente de cada rota está em `docs/api/`
 (12 documentos datados) e no `/openapi.json` do serviço.
 
 | grupo | operações |
 |---|---|
 | ingestão | `POST /receipts` (201; leitura isolada em subprocesso, 204 ms medidos — ADR-0006 revisado em 2026-12-04; **não** existe `GET /receipts/{job_id}`) |
-| staging e revisão | `GET /staging/receipts` · `GET /staging/receipts/{id}/lines` · `GET /staging/receipts/{id}/consolidation` · `PATCH /staging/receipts/{id}/lines/{line_id}` · `POST …/lines/{line_id}/reopen` · `POST …/consolidate` |
+| staging e revisão | `GET /staging/receipts` · `GET /staging/receipts/{id}/lines` · `GET /staging/receipts/{id}/consolidation` · `PATCH /staging/receipts/{id}/lines/{line_id}` · `POST …/lines/{line_id}/reopen` · `POST …/confirm-proposals` · `POST …/consolidate` |
 | catálogo (leitura) | `GET /products` · `GET /products/list` · `GET /products/search` · `GET /brands` · `GET /categories` · `GET /stores` |
 | catálogo (escrita, admin) | `POST /products/{id}/curation` · `POST /products/{id}/edit` · `POST /products/{survivor_id}/merge` |
 | curadoria de pedidos | `GET /catalog/requests` · `GET /catalog/requests/decided` · `POST /catalog/requests/{id}/apply` · `POST …/link` · `POST …/reject` · `GET /catalog/options` · `GET /catalog/categories` |
-| comparação e leitura | `GET /products/{id}/prices` · `GET /price-movements` · `GET /market-summary` · `GET /families/{id}/alternatives` · `GET /stores/{id}/products` · `GET /spending/monthly` · `GET /coverage` · `GET /price_refs` · `GET /price_refs/product/{id}` |
+| comparação e leitura | `GET /products/{id}/prices` · `GET /price-movements` · `GET /market-summary` · `GET /families/{id}/alternatives` · `GET /stores/{id}/products` · `GET /spending/monthly` · `GET /coverage` · `GET /price_refs` · `GET /export/price-refs` |
 | alertas | `GET /price-alerts` · `POST /price-alerts/{id}/read` |
 | conta | `POST /login` · `POST /register` · `POST /register/resend` · `POST /verify-email` · `GET /users` · `GET /` (raiz técnica) |
 
@@ -1327,6 +1327,11 @@ outubro**, mantidas como registro histórico; o contrato vigente de cada rota es
 `PUT /products/{product_id}` e `DELETE /products/{product_id}` — nenhuma tinha consumidor, e o
 `DELETE` era físico, sem o soft-delete da fusão. Contrato em
 `docs/api/2026-12-04-remocao-superficie-morta-produtos.md`.
+
+**Removida em 2026-12-17 (P7 = A):** `GET /price_refs/product/{product_id}` — leitura crua legada,
+sem consumidor; a leitura por produto é `GET /products/{id}/prices`. **No mesmo dia (P8 = A),**
+`POST /login` deixou de emitir `refresh_token`: a resposta é só `{access_token, token_type}`.
+Contrato em `docs/api/2026-12-17-remocao-price-refs-produto-e-refresh-token.md`.
 
 ### 11.1 Ingestão (proposta de outubro, registro histórico)
 

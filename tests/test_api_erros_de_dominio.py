@@ -18,7 +18,9 @@ O que este modulo prova:
   resto), `IntegrityError` -> 409, e os ids chegam ao servico como STRING;
 * `POST /products/{id}/curation` e `GET /brands`: corpo executado e conexao
   fechada mesmo quando o servico levanta;
-* `GET /price_refs/product/{id}`: 422 de UUID invalido vindo do driver;
+* `GET /price_refs`: leitura do titular e 422 de texto invalido vindo do driver
+  na pagina keyset (reancorado de `GET /price_refs/product/{id}`, removida em
+  2026-12-17 pela decisao P7=A);
 * a familia staging: 404 de leitura para recibo de outro titular, 403 opaco de
   escrita, 409 nos bloqueios de reabertura (consolidada, sem decisao,
   descartada) com a mensagem que a tela mostra, e 409 de consolidacao com o
@@ -574,7 +576,9 @@ class BrandsTests(WireTestCase):
         self.assertEqual([], body)
 
 
-class PriceRefsByProductTests(WireTestCase):
+class PriceRefsListTests(WireTestCase):
+    """Reancorado de `GET /price_refs/product/{id}` (removida em P7=A, 2026-12-17)."""
+
     def test_returns_the_rows_of_the_current_user(self):
         row = {
             "id": "6d6d6d6d-0000-4000-8000-0000000000e1", "user_id": USER_ID,
@@ -584,26 +588,29 @@ class PriceRefsByProductTests(WireTestCase):
             "base_unit": "G",
         }
         self.backend.reset(rows=[row])
-        status, body, _ = self.call(
-            "GET", f"/price_refs/product/{PRODUCT_ID}", token=self.user_token
-        )
+        status, body, _ = self.call("GET", "/price_refs", token=self.user_token)
         self.assertEqual(200, status)
         self.assertEqual(1, len(body["data"]))
         self.assertFalse(body["has_more"])
+        self.assertIsNone(body["next_cursor"])
         query, params = self.backend.last.cursors[0].calls[0]
-        self.assertIn("WHERE product_id = %s AND user_id = %s", query)
-        self.assertEqual((PRODUCT_ID, USER_ID), params)
+        self.assertIn("WHERE user_id = %s", query)
+        self.assertEqual((USER_ID, 51), params)
         self.assertTrue(self.backend.last.closed)
 
-    def test_invalid_uuid_from_the_driver_is_422(self):
+    def test_invalid_text_from_the_driver_on_a_keyset_page_is_422(self):
+        # O 422 sem cursor ja e provado em
+        # `test_price_refs_list_invalid_user_id_from_driver_is_422`; aqui e o
+        # ramo com cursor (predicado keyset), que traduz o mesmo erro.
         self.backend.reset(
             error=psycopg2.errors.InvalidTextRepresentation("invalid input syntax for uuid")
         )
+        cursor = "2026-12-02,6d6d6d6d-0000-4000-8000-0000000000e3"
         status, body, _ = self.call(
-            "GET", "/price_refs/product/nao-e-uuid", token=self.user_token
+            "GET", "/price_refs?cursor=" + cursor, token=self.user_token
         )
         self.assertEqual(422, status)
-        self.assertEqual("UUID inválido", body["detail"])
+        self.assertEqual("user_id inválido", body["detail"])
         self.assertTrue(self.backend.last.closed)
 
 
