@@ -379,8 +379,12 @@ class CompareErrorBranchTests(SimpleTestCase):
                 self.assertIn(trecho, response.content.decode())
 
     def test_store_ids_vazio_e_duplicado_nao_viram_filtro(self):
-        response = self._search(f"?q=arroz&store_ids=&store_ids={STORE_ID}"
-                                f"&store_ids={STORE_ID.upper()}")
+        with mock.patch.object(api_client, "list_brands", return_value=[]), \
+                mock.patch.object(api_client, "list_catalog",
+                                  return_value={"products": [],
+                                                "page": {"returned": 0, "has_more": False}}):
+            response = self._search(f"?q=arroz&store_ids=&store_ids={STORE_ID}"
+                                    f"&store_ids={STORE_ID.upper()}")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(compare_views._parse_compare_params(response.wsgi_request).store_ids,
                          [STORE_ID])
@@ -391,8 +395,12 @@ class CompareErrorBranchTests(SimpleTestCase):
         self.assertIn("AAAA-MM-DD", response.content.decode())
 
     def test_lista_de_lojas_fora_nao_derruba_a_busca(self):
+        produto = {"id": PRODUCT_ID, "name": "Arroz", "base_unit": "KG"}
         with mock.patch.object(api_client, "list_brands",
-                               side_effect=api_client.ApiUnavailable("fora")):
+                               side_effect=api_client.ApiUnavailable("fora")), \
+                mock.patch.object(api_client, "list_catalog",
+                                  return_value={"products": [produto],
+                                                "page": {"returned": 1, "has_more": False}}):
             response = self._search("?q=arroz")
         self.assertEqual(response.status_code, 200)
 

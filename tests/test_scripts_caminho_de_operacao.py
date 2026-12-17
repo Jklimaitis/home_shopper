@@ -252,6 +252,7 @@ class TestRecomputarBasePrice(unittest.TestCase):
     def test_apply_fixa_o_ator_antes_de_tocar_as_linhas(self):
         conn, cur = self.conexao(linhas=2)
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.object(self.mod, "ler_env", return_value={"DB_PASSWORD": "***"}), \
                 patch.object(self.mod.subprocess, "run") as run, \
                 patch("sys.stdout"):
             run.return_value = MagicMock(returncode=0, stdout="SELECT 1;")
@@ -269,6 +270,7 @@ class TestRecomputarBasePrice(unittest.TestCase):
     def test_apply_sem_divergencia_nao_escreve_nada(self):
         conn, cur = self.conexao(linhas=0)
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.object(self.mod, "ler_env", return_value={"DB_PASSWORD": "***"}), \
                 patch.object(self.mod.subprocess, "run") as run, \
                 patch("sys.stdout"):
             run.return_value = MagicMock(returncode=0, stdout="")
@@ -281,6 +283,7 @@ class TestRecomputarBasePrice(unittest.TestCase):
     def test_apply_reprova_quando_o_psql_do_batch_falha(self):
         conn, _ = self.conexao(linhas=0)
         with patch.object(self.mod, "conectar", return_value=conn), \
+                patch.object(self.mod, "ler_env", return_value={"DB_PASSWORD": "***"}), \
                 patch.object(self.mod.subprocess, "run") as run, \
                 patch("sys.stdout"):
             run.return_value = MagicMock(returncode=1, stdout="", stderr="erro")
