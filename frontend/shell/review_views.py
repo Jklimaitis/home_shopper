@@ -490,35 +490,6 @@ def _decision_payload(request) -> dict:
     }
 
 
-def _decision_result(
-    *, receipt_id: str, lines_payload: dict, banner: dict, form_error: str = ""
-) -> dict:
-    """Contexto do detalhe renderizado a partir da RESPOSTA da escrita.
-
-    `progress`/`lines` vêm do corpo do `PATCH`: a tela não recalcula contador
-    nenhum. O resumo da consolidação é a leitura da etapa de confirmação e por
-    isso é lido de novo (os bloqueios podem ter mudado com a decisão).
-    """
-    try:
-        receipts = _queue_payload()
-        header = _header_of(receipts, receipt_id)
-        header_error = None
-    except api_client.ApiError:
-        header, header_error = None, True
-    preview, preview_error = _preview_or_error(receipt_id)
-    built = _detail_context(
-        receipt=header,
-        receipt_id=receipt_id,
-        lines_payload=lines_payload,
-        preview=preview,
-        preview_error=preview_error,
-        banner=banner,
-        form_error=form_error,
-        out_of_queue=header is None and not header_error,
-    )
-    return built
-
-
 def _render_detail(request, built: dict, *, status: int = 200):
     context = _base_context("Revisão da nota")
     context.update(built)

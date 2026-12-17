@@ -27,12 +27,12 @@ Modos: --dry-run | --apply | --verify
 """
 from __future__ import annotations
 
-import argparse
 import os
 import subprocess
 import sys
 
 import psycopg2
+from _comum import executar_modos
 
 ROOT = os.path.expanduser("~/projects/home_shopper")
 ATOR = "00000000-0000-0000-0000-000000000001"   # titular único do catálogo
@@ -47,12 +47,25 @@ DIVERGENTES = """
 """
 
 
-def conectar(readonly: bool = False):
-    env = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.join(ROOT, ".env"))
-        if "=" in line and not line.strip().startswith("#")
+def ler_env() -> dict[str, str]:
+    """Config do `.env` lida uma vez, com o arquivo fechado.
+
+    Antes o arquivo era lido dentro de um gerador: o descritor ficava aberto até
+    o coletor de lixo passar, e o `--apply` (que chama o batch em seguida)
+    mantinha dois `.env` abertos pelo processo inteiro.
+    """
+    caminho = os.path.join(ROOT, ".env")
+    with open(caminho, encoding="utf-8") as arquivo:
+        linhas = arquivo.readlines()
+    return dict(
+        linha.strip().split("=", 1)
+        for linha in linhas
+        if "=" in linha and not linha.strip().startswith("#")
     )
+
+
+def conectar(readonly: bool = False):
+    env = ler_env()
     conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper",
                             user="home_shopper", password=env["DB_PASSWORD"].strip('"'))
     if readonly:
@@ -106,11 +119,7 @@ def apply() -> int:
     env = dict(os.environ)
     env.update({"LD_LIBRARY_PATH": "/home/hermes/pg16/usr/lib/x86_64-linux-gnu:"
                                   "/home/hermes/pg16/usr/lib/postgresql/16/lib"})
-    env["PGPASSWORD"] = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.join(ROOT, ".env"))
-        if "=" in line and not line.strip().startswith("#")
-    )["DB_PASSWORD"].strip('"')
+    env["PGPASSWORD"] = ler_env()["DB_PASSWORD"].strip('"')
     sql = subprocess.run(
         [sys.executable, os.path.join(ROOT, "scripts/load_price_refs.py")],
         capture_output=True, text=True, env=env, check=True,
@@ -148,17 +157,7 @@ def verify() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--dry-run", action="store_true")
-    g.add_argument("--apply", action="store_true")
-    g.add_argument("--verify", action="store_true")
-    args = ap.parse_args()
-    if args.dry_run:
-        return dry_run()
-    if args.apply:
-        return apply()
-    return verify()
+    return executar_modos(__doc__, dry_run, apply, verify)
 
 
 if __name__ == "__main__":

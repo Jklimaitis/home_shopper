@@ -20,34 +20,19 @@ Modos: --dry-run (padrão) | --apply | --verify
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
 
-import psycopg2  # noqa: E402
+from _comum import conectar  # noqa: E402
 
 from services.catalog_curation import (  # noqa: E402
     _minusculo, normalize_brand, normalize_name,
 )
 
 ADMIN_ID = "00000000-0000-0000-0000-000000000001"
-
-
-def conectar(readonly: bool = False):
-    env = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.expanduser("~/projects/home_shopper/.env"))
-        if "=" in line and not line.strip().startswith("#")
-    )
-    conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"),
-                            dbname="home_shopper", user="home_shopper",
-                            password=env["DB_PASSWORD"].strip('"'))
-    if readonly:
-        conn.set_session(readonly=True, autocommit=True)
-    return conn
 
 
 def coletar(conn) -> tuple[list[dict], list[dict], list[dict]]:

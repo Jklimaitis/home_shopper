@@ -48,12 +48,15 @@ APP_ROLE_PASSWORD = "ci_registration_test"
 SUFFIX = uuid.uuid4().hex[:10]
 PASSWORD = "senha-de-cadastro-123"
 
-# Origens distintas por teste: 198.51.100.0/24 e' rede de documentacao (RFC 5737).
+# Origens distintas por teste: a rede de documentação IPv6 (RFC 3849), com um
+# prefixo /48 derivado do SUFFIX (aleatório a cada processo). O contador recomeça
+# em 1 a cada execução, então sem o prefixo a passada seguinte no mesmo banco
+# herdaria a cota de cadastro/logins (5/h por origem) que a anterior gastou.
 _sources = itertools.count(1)
 
 
 def _next_source() -> str:
-    return f"198.51.100.{next(_sources) % 250 + 1}"
+    return f"2001:db8:{SUFFIX[:4]}:{next(_sources)}::1"
 
 
 def _import_like_production(name: str):
@@ -272,7 +275,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertIsNone(self._verified_at(email), "token vencido não pode confirmar a conta")
 
     def test_08_registration_is_limited_per_source(self):
-        source = "198.51.100.99"
+        source = _next_source()
         for index in range(5):
             self._register(email=f"limite{index}-{SUFFIX}@example.invalid", source=source)
         with self.assertRaises(HTTPException) as ctx:

@@ -15,8 +15,6 @@ escondida no código.
 """
 from __future__ import annotations
 
-from typing import Iterable
-
 import psycopg2.extensions
 
 from services.cursors import tuple_cursor

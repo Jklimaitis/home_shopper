@@ -3,7 +3,6 @@ from django.urls import path
 from . import (catalog_views, compare_views, dashboard_views, review_views,
                store_views, upload_views)
 from .auth_views import login_view, logout_view, register_view, resend_view, verify_view
-from .views import page
 
 app_name = "shell"
 urlpatterns = [

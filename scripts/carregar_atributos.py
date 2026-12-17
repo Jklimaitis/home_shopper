@@ -23,13 +23,13 @@ Uso:
 """
 from __future__ import annotations
 
-import argparse
 import collections
 import csv
 import os
 import sys
 
 import psycopg2
+from _comum import executar_modos
 
 CAT = os.path.expanduser("~/.local/share/home_shopper/catalogo")
 CSV_PLANO = os.path.join(CAT, "plano-atributos-laticinios-2026-11-30.csv")
@@ -228,17 +228,7 @@ def verify() -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    modo = ap.add_mutually_exclusive_group(required=True)
-    modo.add_argument("--dry-run", action="store_true")
-    modo.add_argument("--apply", action="store_true")
-    modo.add_argument("--verify", action="store_true")
-    args = ap.parse_args()
-    if args.dry_run:
-        return dry_run()
-    if args.apply:
-        return apply()
-    return verify()
+    return executar_modos(__doc__, dry_run, apply, verify)
 
 
 if __name__ == "__main__":

@@ -21,10 +21,9 @@ from __future__ import annotations
 
 import argparse
 import collections
-import os
 import sys
 
-import psycopg2
+from _comum import conectar
 
 # Rótulo de exibição: o tipo é gravado sem acento (consistência de dado), mas o
 # nome da família aparece na tela com acento.
@@ -66,19 +65,6 @@ ROTULO_VARIANTE = {
 # desnatado); em Mercearia esse eixo nem existe.
 EIXO_GORDURA = "fat_content"
 EIXO_LACTOSE = "lactose_free"
-
-
-def conectar(readonly: bool = False):
-    env = dict(
-        line.strip().split("=", 1)
-        for line in open(os.path.expanduser("~/projects/home_shopper/.env"))
-        if "=" in line and not line.strip().startswith("#")
-    )
-    conn = psycopg2.connect(host=os.environ.get("DB_SOCKET_DIR", "/home/hermes"), dbname="home_shopper",
-                            user="home_shopper", password=env["DB_PASSWORD"].strip('"'))
-    if readonly:
-        conn.set_session(readonly=True, autocommit=True)
-    return conn
 
 
 def categorias(conn) -> list[str]:
@@ -236,7 +222,7 @@ def apply(alvo: str | None) -> int:
                         (categoria,),
                     )
                     categoria_id = cur.fetchone()[0]
-                    familias, _, _ = plano_por_conexao(conn, categoria)
+                    familias, _, _ = plano(conn, categoria)
                     for f in familias:
                         cur.execute(
                             "SELECT id FROM product_family WHERE category_id = %s "
@@ -290,14 +276,6 @@ def apply(alvo: str | None) -> int:
         return 0
     finally:
         conn.close()
-
-
-def plano_por_conexao(conn, categoria: str):
-    """Mesmo plano do dry-run, mas dentro da transação de escrita."""
-    eixos = eixos_declarados(conn, categoria)
-    produtos = ler_produtos(conn, categoria)
-    familias, excluidos = agrupar(produtos, eixos)
-    return familias, len(produtos), excluidos
 
 
 def rebuild(categoria: str | None) -> int:

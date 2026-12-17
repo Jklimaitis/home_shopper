@@ -1,4 +1,3 @@
-import unicodedata
 from dataclasses import dataclass
 from typing import Optional
 import psycopg2.extensions

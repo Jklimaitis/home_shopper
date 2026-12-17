@@ -179,5 +179,30 @@ class PoolTests(unittest.TestCase):
         primeira.close()
 
 
+class ConnectArgsTests(unittest.TestCase):
+    """TLS verify-full e papel admin: recusa antes de conectar; CA é repassada."""
+
+    def test_verify_full_without_root_cert_refuses(self):
+        with patch.dict("os.environ", {"DB_SSL_MODE": "verify-full",
+                                       "DB_SSL_ROOT_CERT": ""}, clear=False):
+            with self.assertRaises(RuntimeError):
+                database._connect_args("hs_app", "senha")
+
+    def test_root_cert_is_forwarded_to_connect_args(self):
+        with patch.dict("os.environ", {"DB_SSL_MODE": "verify-full",
+                                       "DB_SSL_ROOT_CERT": "/etc/ssl/ca.pem"}, clear=False):
+            args = database._connect_args("hs_app", "senha")
+        self.assertEqual(args["sslrootcert"], "/etc/ssl/ca.pem")
+        self.assertEqual(args["sslmode"], "verify-full")
+
+    def test_admin_connection_without_db_user_refuses(self):
+        import os
+
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("DB_USER", None)
+            with self.assertRaises(RuntimeError):
+                database.get_admin_connection()
+
+
 if __name__ == "__main__":
     unittest.main()
