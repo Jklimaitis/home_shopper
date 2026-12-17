@@ -333,9 +333,10 @@ def list_products(
     params = _catalog_params(q, category_id, brand, brand_status, limit, offset)
 
     conn = get_connection()
-    params["q_patterns"] = _q_like_patterns(conn, q)
-    cur = conn.cursor()
+    cur = None
     try:
+        params["q_patterns"] = _q_like_patterns(conn, q)
+        cur = conn.cursor()
         cur.execute(CATALOG_SQL.format(order_by=CATALOG_SORT[sort]), params)
         rows = cast(list[dict[str, Any]], cur.fetchall())
         if rows:
@@ -345,7 +346,8 @@ def list_products(
             counted = cast(dict[str, Any] | None, cur.fetchone())
             matched = counted["matched"] if counted is not None else 0
     finally:
-        cur.close()
+        if cur is not None:
+            cur.close()
         conn.close()
 
     products = [
@@ -413,9 +415,10 @@ def list_products_v1():
 @app.get("/products/search", response_model=list[Product])
 def search_products(q: str):
     conn = get_connection()
-    padroes = _q_like_patterns(conn, q)
-    cur = conn.cursor()
+    cur = None
     try:
+        padroes = _q_like_patterns(conn, q)
+        cur = conn.cursor()
         cur.execute(
             "SELECT id, name, brand, base_unit FROM products "
             "WHERE name ILIKE ANY(%s) ORDER BY name",
@@ -423,7 +426,8 @@ def search_products(q: str):
         )
         return cur.fetchall()
     finally:
-        cur.close()
+        if cur is not None:
+            cur.close()
         conn.close()
 
 class CatalogOption(BaseModel):
@@ -528,13 +532,14 @@ def catalog_options(
     from services.catalog_curation import normalize_name
     termo = normalize_name(q)
     conn = get_connection()
-    params = {
-        "q_patterns": _q_like_patterns(conn, termo),
-        "limit": limit,
-        "offset": offset,
-    }
-    cur = conn.cursor()
+    cur = None
     try:
+        params = {
+            "q_patterns": _q_like_patterns(conn, termo),
+            "limit": limit,
+            "offset": offset,
+        }
+        cur = conn.cursor()
         cur.execute(CATALOG_OPTIONS_SQL, params)
         rows = cast(list[dict[str, Any]], cur.fetchall())
         if rows:
@@ -545,7 +550,8 @@ def catalog_options(
             contado = cast(dict[str, Any] | None, cur.fetchone())
             matched = contado["matched"] if contado is not None else 0
     finally:
-        cur.close()
+        if cur is not None:
+            cur.close()
         conn.close()
     options = [
         {
@@ -2048,15 +2054,23 @@ class ReceiptUploadResult(BaseModel):
     warnings: list[str]
 
 
-def _store_receipt_pdf(data: bytes) -> str:
-    """Grava o PDF original em área privada, nomeada pelo SHA-256."""
+def _store_receipt_pdf(data: bytes) -> tuple[str, bool]:
+    """Grava o PDF original em área privada, nomeada pelo SHA-256.
+
+    Devolve `(caminho, criado)`: `criado` é verdadeiro só quando ESTA chamada
+    gravou o arquivo. Um arquivo que já existia pode estar referenciado por
+    outro `staging_receipt` (mesmo conteúdo, mesmo hash) e nunca deve ser
+    apagado por quem falhou depois.
+    """
     RECEIPT_PDF_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(RECEIPT_PDF_DIR, 0o700)
     path = RECEIPT_PDF_DIR / f"{hashlib.sha256(data).hexdigest()}.pdf"
+    criado = False
     if not path.exists():
         path.write_bytes(data)
+        criado = True
         os.chmod(path, 0o600)
-    return str(path)
+    return str(path), criado
 
 
 @app.post("/receipts", status_code=201, response_model=ReceiptUploadResult)
@@ -2076,10 +2090,14 @@ def upload_receipt(file: UploadFile = File(...), user_id: str = Depends(get_curr
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
     note = parse_note(parsed.payload)
-    stored_path = _store_receipt_pdf(data)
+    stored_path, pdf_criado = _store_receipt_pdf(data)
 
-    conn = get_connection(user_id)
+    # O arquivo nasce antes do insert (o caminho vai na linha), então qualquer
+    # falha depois dele -- duplicata (409), erro de banco, insert das linhas --
+    # apaga o que ESTA requisição criou. Arquivo preexistente fica.
+    conn = None
     try:
+        conn = get_connection(user_id)
         with conn:
             try:
                 receipt_id = insert_staging_receipt(
@@ -2092,8 +2110,16 @@ def upload_receipt(file: UploadFile = File(...), user_id: str = Depends(get_curr
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from None
             stats = insert_staging_lines(conn, receipt_id, note["items"])
+    except BaseException:
+        if pdf_criado:
+            try:
+                os.unlink(stored_path)
+            except OSError:
+                pass
+        raise
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
     return ReceiptUploadResult(
         receipt_id=str(receipt_id),
@@ -3106,8 +3132,8 @@ def get_store_detail(
     }
 
     conn = get_connection(user_id)
-    params["q_patterns"] = _q_like_patterns(conn, q)
     try:
+        params["q_patterns"] = _q_like_patterns(conn, q)
         cur = conn.cursor()
         try:
             cur.execute(STORE_HEADER_SQL, params)

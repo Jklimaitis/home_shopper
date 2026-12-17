@@ -179,6 +179,33 @@ class PoolTests(unittest.TestCase):
         primeira.close()
 
 
+class SetConfigFalhaTests(unittest.TestCase):
+    """Conexao tirada do pool que perde o `set_config` nao pode ficar perdida."""
+
+    def test_failing_set_config_closes_the_acquired_connection_and_reraises(self):
+        class Conexao:
+            closed = False
+
+            def cursor(self):
+                raise psycopg2.OperationalError("set_config falhou")
+
+            def close(self):
+                self.closed = True
+
+        conexao = Conexao()
+        with patch.object(database, "_resolve_credentials", return_value=("u", "p")), \
+             patch.object(database, "_acquire", return_value=conexao):
+            with self.assertRaises(psycopg2.OperationalError):
+                database.get_connection(USER_ID)
+        self.assertTrue(conexao.closed)
+
+    def test_without_user_id_nothing_is_touched(self):
+        conexao = types.SimpleNamespace(closed=False)
+        with patch.object(database, "_resolve_credentials", return_value=("u", "p")), \
+             patch.object(database, "_acquire", return_value=conexao):
+            self.assertIs(conexao, database.get_connection())
+
+
 class ConnectArgsTests(unittest.TestCase):
     """TLS verify-full e papel admin: recusa antes de conectar; CA é repassada."""
 

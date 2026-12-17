@@ -135,7 +135,20 @@ def _earmark(cur, actor_user_id: str) -> None:
     cur.execute("SELECT set_config('app.user_id', %s, true)", (actor_user_id,))
 
 
+def _uuid_ou_erro(valor, mensagem: str) -> str:
+    """Id de path que nao e UUID nao existe: vira o mesmo ValueError de "nao encontrado".
+
+    Sem isso o psycopg2 levanta `InvalidTextRepresentation` ao comparar com a
+    coluna uuid e a rota responde 500.
+    """
+    try:
+        return str(uuid.UUID(str(valor)))
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError(mensagem) from None
+
+
 def _request_row(cur, request_id: str) -> dict:
+    request_id = _uuid_ou_erro(request_id, "pedido de catalogo nao encontrado")
     cur.execute(
         "SELECT id::text, kind, status, payload FROM catalog_write_requests "
         " WHERE id = %s FOR UPDATE",
@@ -466,13 +479,18 @@ def rename_product(
     alvo = normalize_name(nome or "")
     if not alvo:
         raise ValueError("nome canonico obrigatorio")
+    product_id = _uuid_ou_erro(product_id, "produto nao encontrado")
     marca_limpa = normalize_brand(marca)
     with conn:
         with tuple_cursor(conn) as cur:
             _earmark(cur, actor_user_id)
-            cur.execute("SELECT id::text FROM products WHERE id = %s FOR UPDATE", (product_id,))
-            if cur.fetchone() is None:
+            cur.execute("SELECT id::text, merged_into FROM products WHERE id = %s FOR UPDATE",
+                        (product_id,))
+            achado = cur.fetchone()
+            if achado is None:
                 raise ValueError("produto nao encontrado")
+            if achado[1] is not None:
+                raise ValueError("produto ja fundido em outro: edite o produto que ficou no catalogo")
             cur.execute(
                 "SELECT 1 FROM products WHERE name = %s AND brand IS NOT DISTINCT FROM %s "
                 "  AND id <> %s",
@@ -552,15 +570,18 @@ def update_product_curation(
     * o ajuste vale para a apresentação única do produto; com mais de uma, a
       tela recusa em vez de adivinhar qual delas o cupom usou.
     """
+    product_id = _uuid_ou_erro(product_id, "produto nao encontrado")
     plano = _validate_curation(conn, curation, ignorar_produto=product_id)
     with conn:
         with tuple_cursor(conn) as cur:
             _earmark(cur, actor_user_id)
-            cur.execute("SELECT id::text, base_unit::text FROM products WHERE id = %s FOR UPDATE",
-                        (product_id,))
+            cur.execute("SELECT id::text, base_unit::text, merged_into FROM products "
+                        " WHERE id = %s FOR UPDATE", (product_id,))
             atual = cur.fetchone()
             if atual is None:
                 raise ValueError("produto nao encontrado")
+            if atual[2] is not None:
+                raise ValueError("produto ja fundido em outro: edite o produto que ficou no catalogo")
             cur.execute("SELECT count(*) FROM line_items WHERE product_id = %s", (product_id,))
             if cur.fetchone()[0]:
                 raise ValueError(

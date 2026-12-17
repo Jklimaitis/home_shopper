@@ -12,6 +12,7 @@ KG (VARIABLE) já tem factor_base=1000 e não muda.
 Modos: --dry-run (READ ONLY) / --apply / --verify.
 """
 import csv
+import sys
 from collections import Counter
 
 import psycopg2
@@ -22,11 +23,12 @@ CSV = "/home/hermes/.local/share/home_shopper/catalogo/base-unit-produtos-2026-1
 
 
 def base_unit_plano():
-    return [
-        (r["product_id"], r["name"], r["base_unit_atual"], r["base_unit_inferido"])
-        for r in csv.DictReader(open(CSV, encoding="utf-8-sig"), delimiter=";")
-        if r["base_unit_inferido"] != r["base_unit_atual"]
-    ]
+    with open(CSV, encoding="utf-8-sig", newline="") as fh:
+        return [
+            (r["product_id"], r["name"], r["base_unit_atual"], r["base_unit_inferido"])
+            for r in csv.DictReader(fh, delimiter=";")
+            if r["base_unit_inferido"] != r["base_unit_atual"]
+        ]
 
 
 def cmd_dry_run():
@@ -51,12 +53,18 @@ def cmd_apply():
     base = base_unit_plano()
     conn = psycopg2.connect(DSN)
     n1 = n2 = n3 = 0
+    ausentes = []
     try:
         with conn:
             cur = conn.cursor()
             for pid, name, atual, alvo in base:
                 cur.execute("UPDATE products SET base_unit=%s, updated_at=now() WHERE id=%s", (alvo, pid))
-                n1 += 1
+                # rowcount, nao "chamei execute": product_id do CSV que nao existe
+                # mais atualiza 0 linhas e nao pode aparecer como alterado.
+                if cur.rowcount:
+                    n1 += cur.rowcount
+                else:
+                    ausentes.append((pid, name))
             cur.execute("""UPDATE presentations SET factor_base = content_quantity
                             WHERE content_kind='FIXED' AND factor_base::text <> content_quantity::text""")
             n2 = cur.rowcount
@@ -64,7 +72,9 @@ def cmd_apply():
             n3 = cur.rowcount
     finally:
         conn.close()
-    print(f"apply: base_unit={n1}, factor_base={n2}, sale_unit NULL->UN={n3} (uma transação)")
+    for pid, name in ausentes:
+        print(f"AVISO: product_id {pid} ({name}) nao existe: 0 linhas atualizadas", file=sys.stderr)
+    print(f"apply: base_unit={n1} (ids sem produto: {len(ausentes)}), factor_base={n2}, sale_unit NULL->UN={n3} (uma transação)")
 
 
 def cmd_verify():

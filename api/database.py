@@ -72,8 +72,13 @@ def get_connection(user_id: str | None = None):
     user, password = _resolve_credentials()
     conn = _acquire("app", user, password)
     if user_id is not None:
-        with conn.cursor() as cur:
-            cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
+        except BaseException:
+            # Sem isto a conexao ja tirada do pool se perde: quem chamou nunca a recebeu.
+            conn.close()
+            raise
     return conn
 
 

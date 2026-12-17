@@ -360,6 +360,49 @@ class TestCorrigirBaseUnit(unittest.TestCase):
         conn.close.assert_called_once()
 
 
+    def test_apply_conta_so_o_que_atualizou_e_avisa_do_id_inexistente(self):
+        base = [("p1", "arroz", "UN", "G"), ("fantasma", "sumiu", "UN", "ML"),
+                ("p3", "leite", "UN", "ML")]
+        conn = MagicMock()
+        cur = conn.cursor.return_value
+        # cada UPDATE de produto devolve seu rowcount; o do "fantasma" e 0
+        contagens = iter([1, 0, 1])
+        UPDATES_DE_PRODUTO = 3
+
+        def execute(sql, *_args):
+            if sql.startswith("UPDATE products"):
+                cur.rowcount = next(contagens)
+            else:
+                cur.rowcount = 7
+        cur.execute.side_effect = execute
+        self.assertEqual(UPDATES_DE_PRODUTO, len(base))
+        with patch.object(self.mod, "base_unit_plano", return_value=base), \
+                patch("psycopg2.connect", return_value=conn), \
+                patch("sys.stdout") as saida, patch("sys.stderr") as erro:
+            self.mod.cmd_apply()
+        impresso = "".join(c[0][0] for c in saida.write.call_args_list)
+        avisado = "".join(c[0][0] for c in erro.write.call_args_list)
+        self.assertIn("base_unit=2 (ids sem produto: 1)", impresso)
+        self.assertIn("fantasma", avisado)
+
+    def test_base_unit_plano_fecha_o_arquivo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            arquivo = Path(tmp) / "plano.csv"
+            arquivo.write_text("product_id;name;base_unit_atual;base_unit_inferido\n"
+                               "p1;arroz;UN;G\n", encoding="utf-8-sig")
+            abertos = []
+            real_open = open
+
+            def espiao(*args, **kwargs):
+                fh = real_open(*args, **kwargs)
+                abertos.append(fh)
+                return fh
+            with patch.object(self.mod, "CSV", str(arquivo)), \
+                    patch("builtins.open", espiao):
+                self.mod.base_unit_plano()
+        self.assertTrue(abertos)
+        self.assertTrue(all(fh.closed for fh in abertos))
+
     def test_main_despacha_os_tres_modos(self):
         for flag, alvo in (("--dry-run", "cmd_dry_run"), ("--apply", "cmd_apply"),
                            ("--verify", "cmd_verify")):
