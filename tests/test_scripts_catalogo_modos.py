@@ -1068,5 +1068,27 @@ class TestCarregarBebidasModos(unittest.TestCase):
                     self.assertEqual(mock.call_count, 1 if nome == alvo else 0)
 
 
+class TestGuardaMainDosDoisScripts(unittest.TestCase):
+    """O `if __name__ == "__main__"` dos dois scripts que restavam sem execução.
+
+    Roda o arquivo como módulo (runpy) com argv inválido: o argparse recusa antes
+    de qualquer conexão, então a guarda executa sem tocar no `.env` nem no banco.
+    """
+
+    def test_guard_main_de_carregar_brand(self):
+        with patch("sys.argv", ["carregar_brand.py"]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                runpy.run_path(str(SCRIPTS / "carregar_brand.py"), run_name="__main__")
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_guard_main_de_carregar_atributos_bebidas(self):
+        with patch("sys.argv", ["carregar_atributos_bebidas.py"]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                runpy.run_path(str(SCRIPTS / "carregar_atributos_bebidas.py"), run_name="__main__")
+        self.assertEqual(ctx.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
