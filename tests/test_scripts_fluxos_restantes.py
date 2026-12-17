@@ -786,34 +786,51 @@ class TestProvisionOwnerRestante(unittest.TestCase):
         self.assertIn("ESTADO_PENDENTE", saida.getvalue())
         conn.commit.assert_called_once()
 
-    def test_main_recusa_token_perfil_admin_e_historico(self):
-        cenarios = [
-            ("token", None, [(200, {"access_token": "t"})]),
-            ("perfil", None, [(200, {"access_token": "t"}),
-                              (200, [{"id": "outro"}])]),
-            ("admin", None, [(200, {"access_token": "t"}),
-                             (200, [{"id": self.uid}]), (200, {})]),
-            ("historico", None, [(200, {"access_token": "t"}),
-                                 (200, [{"id": self.uid}]), (422, {}),
-                                 (200, {"data": []})]),
-        ]
-        for nome, _, pedidos in cenarios:
-            with self.subTest(caso=nome):
-                cenario = self._cenario()
-                conn, _ = self._conn([("home_shopper",), (self.email,),
-                                      (0,), (15, "md5")])
-                auth = self._auth()
-                if nome == "token":
-                    auth.verify_access_token.return_value = "outro"
-                self._rodar_main(
-                    cenario, connect=[conn], auth=auth, request=pedidos,
-                    patch_extra=[patch.object(self.mod, "change_owner",
-                                              return_value={"notes_preserved": 15,
-                                                            "credential_created": True})])
-                with redirect_stdout(io.StringIO()) as saida:
-                    codigo = self.mod.main()
-                self.assertEqual(codigo, 3)
-                self.assertIn("ESTADO_PENDENTE", saida.getvalue())
+    def _verificacao_pos_login(self, pedidos, *, auth=None):
+        """Roda o main até a conferência pós-login e devolve (rc, saída, cenário, conn)."""
+        cenario = self._cenario()
+        conn, _ = self._conn([("home_shopper",), (self.email,), (0,), (15, "md5")])
+        self._rodar_main(
+            cenario, connect=[conn], auth=auth, request=pedidos,
+            patch_extra=[patch.object(self.mod, "change_owner",
+                                      return_value={"notes_preserved": 15,
+                                                    "credential_created": True})])
+        with redirect_stdout(io.StringIO()) as saida:
+            codigo = self.mod.main()
+        return codigo, saida.getvalue(), cenario, conn
+
+    def _assert_estado_pendente(self, codigo, saida, cenario, conn):
+        self.assertEqual(codigo, 3)
+        self.assertIn("ESTADO_PENDENTE", saida)
+        self.assertNotIn("CONTA_CONFIGURADA", saida)
+        resultado = json.loads((cenario.estado / "owner-provision-result.json").read_text())
+        self.assertEqual(resultado["stage"], "account_created_admin_restart_pending")
+        self.assertTrue(conn.close.called)
+
+    def test_main_recusa_token_que_nao_e_do_titular(self):
+        # Caso separado: um subTest dentro do mesmo método herdaria os patches do
+        # anterior (os cleanups só rodam no fim do teste) e todos cairiam aqui.
+        auth = self._auth()
+        auth.verify_access_token.return_value = "outro"
+        codigo, saida, cenario, conn = self._verificacao_pos_login(
+            [(200, {"access_token": "t"})], auth=auth)
+        self._assert_estado_pendente(codigo, saida, cenario, conn)
+
+    def test_main_recusa_perfil_de_outro_titular(self):
+        codigo, saida, cenario, conn = self._verificacao_pos_login(
+            [(200, {"access_token": "t"}), (200, [{"id": "outro"}])])
+        self._assert_estado_pendente(codigo, saida, cenario, conn)
+
+    def test_main_recusa_privilegio_admin_nao_confirmado(self):
+        codigo, saida, cenario, conn = self._verificacao_pos_login(
+            [(200, {"access_token": "t"}), (200, [{"id": self.uid}]), (200, {})])
+        self._assert_estado_pendente(codigo, saida, cenario, conn)
+
+    def test_main_recusa_historico_vazio_no_fim_da_verificacao(self):
+        codigo, saida, cenario, conn = self._verificacao_pos_login(
+            [(200, {"access_token": "t"}), (200, [{"id": self.uid}]), (422, {}),
+             (200, {"data": []})])
+        self._assert_estado_pendente(codigo, saida, cenario, conn)
 
     def test_main_ignora_erro_de_rollback_no_cancelamento(self):
         cenario = self._cenario()
