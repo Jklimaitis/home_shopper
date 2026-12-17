@@ -184,7 +184,9 @@ class LoginAgainstRlsTests(unittest.TestCase):
     def test_login_works_with_the_application_role_and_rls_on(self):
         result = self._login(EMAIL, PASSWORD)
         self.assertIn("access_token", result)
-        self.assertIn("refresh_token", result)
+        # P8=A (2026-12-17): o login não emite refresh token.
+        self.assertNotIn("refresh_token", result)
+        self.assertEqual(set(result), {"access_token", "token_type"})
         self.assertEqual(result["token_type"], "bearer")
         # O token emitido e do titular que se autenticou.
         with patch.dict(os.environ, self.settings, clear=False):

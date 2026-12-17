@@ -117,10 +117,19 @@ class AccessTokenTtlTests(unittest.TestCase):
         self.assertGreaterEqual(exp, before + timedelta(minutes=30) - timedelta(seconds=1))
         self.assertLessEqual(exp, after + timedelta(minutes=30))
 
-    def test_refresh_token_is_not_shortened_by_the_access_ttl(self):
-        claims = jwt.decode(self.auth.create_refresh_token(USER_ID), options={"verify_signature": False})
+    def test_no_long_lived_token_outlives_the_access_ttl(self):
+        """P8=A (2026-12-17): sem refresh token, o teto da sessão é o access.
+
+        Antes este teste provava que o refresh (30 dias) não era encurtado pelo
+        TTL de acesso. Sem emissão de refresh, o que se prova é o inverso: a API
+        não tem mais nenhum token de vida longa, então o único `exp` que existe
+        é o de 30 minutos -- não há credencial que estenda a sessão.
+        """
+        self.assertFalse(hasattr(self.auth, "create_refresh_token"))
+        self.assertFalse(hasattr(self.auth, "REFRESH_TOKEN_EXPIRE_DAYS"))
+        claims = jwt.decode(self.auth.create_access_token(USER_ID), options={"verify_signature": False})
         exp = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
-        self.assertGreater(exp, datetime.now(timezone.utc) + timedelta(days=29))
+        self.assertLessEqual(exp, datetime.now(timezone.utc) + timedelta(minutes=30))
 
     def test_session_ceiling_matches_api_access_token_ttl(self):
         """O teto do BFF (§4.4) não pode ficar mais frouxo que o token."""

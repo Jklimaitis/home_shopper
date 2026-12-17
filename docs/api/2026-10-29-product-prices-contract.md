@@ -18,7 +18,7 @@ publicada no `/openapi.json` do serviço.
 | Operação | Antes | Depois |
 |---|---|---|
 | `GET /products/{product_id}/prices` | **não existia** | implementada (esta entrega) |
-| `GET /price_refs/product/{product_id}` | existe: todas as refs, sem janela, sem recorte | inalterada — **legado**, ver §6 |
+| `GET /price_refs/product/{product_id}` | existia: todas as refs, sem janela, sem recorte | inalterada nesta entrega — **legado**; **removida em 2026-12-17 (P7 = A)**, ver §6 |
 | `price_window(uuid, int, date)` (`db/016`) | existe | reusada; nenhuma agregação nova em SQL |
 | `v_current_prices` / `v_best_price` (`db/016`) | existem | **não** usadas por esta rota (não têm janela, não têm recorte e `v_best_price` esconde o caso de loja única) |
 
@@ -226,19 +226,25 @@ Provas em `ProductPricesRlsTests`:
 
 ---
 
-## 6. Rota legada: `GET /price_refs/product/{product_id}`
+## 6. Rota legada: `GET /price_refs/product/{product_id}` — removida em 2026-12-17
 
-Continua existindo e **não mudou**. É a leitura bruta da tabela:
+> **Atualização 2026-12-17 (decisão P7 = A):** a rota foi **removida** da API por
+> não ter consumidor. Para preços de um produto use
+> `GET /products/{product_id}/prices`; para a leitura crua paginada do titular,
+> `GET /price_refs`. Registro e testes reancorados em
+> [`2026-12-17-remocao-price-refs-produto-e-refresh-token.md`](2026-12-17-remocao-price-refs-produto-e-refresh-token.md).
+> O texto abaixo é o registro histórico de quando a rota existia.
+
+Na data deste contrato continuava existindo e **não mudou**. Era a leitura bruta da tabela:
 
 - **sem janela**: devolve todas as referências do produto, de qualquer data;
 - **sem recorte de lojas**: todas as lojas misturadas, uma linha por observação;
 - **sem nº de amostras, sem frescor, sem comparação** — nada disso é derivável
   de linhas soltas sem uma janela.
 
-Por isso ela **não é** o contrato da tela de comparação e não deve ser usada
+Por isso ela **não era** o contrato da tela de comparação e não devia ser usada
 como contrato novo. Quem precisa de "última referência por loja, na janela,
-com recorte" usa `GET /products/{product_id}/prices`. A docstring da rota diz
-isso no `/openapi.json` (campo `description`).
+com recorte" usa `GET /products/{product_id}/prices`.
 
 ---
 
