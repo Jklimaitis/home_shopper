@@ -31,6 +31,7 @@ import argparse
 import ast
 import contextlib
 import csv
+import gc
 import importlib.util
 import io
 import json
@@ -41,6 +42,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -587,6 +589,29 @@ class TestVarrerBrechasModos(unittest.TestCase):
         self.assertTrue(self.mod._casa("/a", "/a"))
         self.assertFalse(self.mod._casa("/b", "/a"))
 
+    def test_rotas_sem_tela_aceita_chamada_literal_contra_rota_com_curinga(self):
+        # A docstring do cliente cita `GET /receipts/123`: o literal casa a rota
+        # `/receipts/{id}` e não pode virar "rota sem tela".
+        rotas = {
+            "GET /receipts/*": {"metodo": "GET", "caminho": "/receipts/{id}", "linha": 5},
+            "GET /receipts/*/lines/*": {"metodo": "GET",
+                                        "caminho": "/receipts/{id}/lines/{line}", "linha": 6},
+        }
+        chamadas = {"GET /receipts/123": {"metodo": "GET", "caminho": "/receipts/123",
+                                          "linha": 9}}
+        achados = self.mod.detectar_rotas_sem_tela(rotas, chamadas)
+        self.assertEqual([a["evidencia"] for a in achados], ["api/main.py:6"])
+        # método diferente não casa
+        self.assertEqual(len(self.mod.detectar_rotas_sem_tela(
+            rotas, {"POST /receipts/123": {"metodo": "POST", "caminho": "/receipts/123",
+                                           "linha": 9}})), 2)
+        self.assertTrue(self.mod._casa("/receipts/123", "/receipts/*"))
+        self.assertTrue(self.mod._casa("/receipts/*", "/receipts/*"))
+        self.assertFalse(self.mod._casa("/receipts", "/receipts/*"))
+        self.assertFalse(self.mod._casa("/receipts/", "/receipts/*"))
+        self.assertFalse(self.mod._casa("/receipts/*", "/receipts/123"))
+        self.assertFalse(self.mod._casa("/receipts/1/x", "/receipts/*"))
+
     def test_telas_sem_rota_lista_chamada_que_a_api_nao_declara(self):
         rotas = {"GET /products": {"metodo": "GET", "caminho": "/products", "linha": 4}}
         chamadas = {
@@ -826,8 +851,13 @@ class TestCarregarBrandModos(unittest.TestCase):
                      [["p3", "produção própria"]], sep=";")
             with patch.object(self.mod, "DIC", str(dic)), \
                     patch.object(self.mod, "OVERRIDES", str(ov)), \
-                    patch.object(self.mod, "SEM_MARCA", str(sem)):
+                    patch.object(self.mod, "SEM_MARCA", str(sem)), \
+                    warnings.catch_warnings(record=True) as avisos:
+                warnings.simplefilter("always", ResourceWarning)
                 mapa, overrides, sem_marca = self.mod.load_insumos()
+                gc.collect()
+        # os três CSVs são fechados: nenhum arquivo fica aberto para o GC
+        self.assertEqual([a for a in avisos if issubclass(a.category, ResourceWarning)], [])
         self.assertEqual(mapa, {"ninho": "Ninho", "nestle": "Nestlé"})
         self.assertEqual(overrides, {"p1": ("Marca X", "manual")})
         self.assertEqual(sem_marca, {"p3": "produção própria"})

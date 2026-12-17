@@ -63,7 +63,7 @@ def relatorio(marcas: list[dict], nomes: list[dict], eixos: list[dict]) -> None:
             vistos.setdefault((linha["antes"], linha["depois"]), 0)
             vistos[(linha["antes"], linha["depois"])] += 1
         for (antes, depois), quantos in sorted(vistos.items())[:12]:
-            print(f"    {antes!r} -> {depois!r}  ({quantos} produto(s))")
+            print(f"    {campo}: {antes!r} -> {depois!r}  ({quantos} produto(s))")
 
     print(f"marcas a normalizar: {len(marcas)}")
     exemplo(marcas, "brand")

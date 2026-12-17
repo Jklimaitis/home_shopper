@@ -132,6 +132,27 @@ class TestCarregarConteudoModos(unittest.TestCase):
         sql = cur.execute.call_args[0][0]
         self.assertIn("FROM presentations", sql)
 
+    def test_cmd_dry_run_conta_quantidade_null_no_banco_como_mudanca(self):
+        # Banco com kind/unidade/multipack iguais ao alvo, mas content_quantity
+        # NULL: o dry-run não pode cair em InvalidOperation e deve contar a
+        # apresentação entre as que mudariam.
+        plano = [
+            ("p1", "Arroz 5kg", ("FIXED", Decimal("5000"), "G", None)),
+            ("p2", "Leite 1l", ("FIXED", Decimal("1000"), "ML", None)),
+        ]
+        atual = [
+            ("p1", "FIXED", None, "G", None),
+            ("p2", "FIXED", Decimal("1000"), "ML", None),
+        ]
+        conn, _ = conexao_falsa(fetchall=[atual])
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(self.mod, "CAT", tmp), \
+                patch.object(self.mod, "carregar_plano", return_value=(plano, [])), \
+                patch.object(self.mod, "connect", return_value=conn), \
+                redirect_stdout(io.StringIO()) as saida:
+            self.mod.cmd_dry_run()
+        self.assertIn("apresentações que mudariam: 1 de 2", saida.getvalue())
+
     def test_cmd_apply_recusa_csv_com_problema_sem_conectar(self):
         erros = [("p1", "X", "saco", "1", "")]
         with patch.object(self.mod, "carregar_plano", return_value=([], erros)), \

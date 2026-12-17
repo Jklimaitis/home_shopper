@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import sys
 import unicodedata
 
@@ -47,6 +48,11 @@ def variante(texto: str, tipo: str, marca: str) -> str:
     for pref in (tipo + " ",):
         if t.startswith(pref):
             t = t[len(pref):]
+    m = limpar(marca)
+    if m:
+        restante = " ".join(re.sub(rf"(?<!\w){re.escape(m)}(?!\w)", " ", t).split())
+        if restante:          # marca só sai se sobrar sabor de verdade
+            t = restante
     t = " ".join(t.split())
     return t[3:] if t.startswith("de ") else t
 

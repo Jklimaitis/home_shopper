@@ -215,7 +215,8 @@ def main(argv=None):
             raise RuntimeError("Falha na verificacao de historico autenticado")
         result_file.write_text(json.dumps({"stage": "complete", **result, "login_http": 200,
                                           "admin_permission_confirmed": True, "history_access_confirmed": True}, indent=2))
-        print("CONTA_CONFIGURADA: e-mail e senha cadastrados; identificador original e 15 notas preservados.")
+        print("CONTA_CONFIGURADA: e-mail e senha cadastrados; identificador original e "
+              f"{result['notes_preserved']} notas preservados.")
         print("LOGIN_OK: HTTP 200. ADMIN_OK: permissao de catalogo confirmada. HISTORICO_OK.")
         print("Pode enviar apenas estas mensagens de sucesso ao chat. Nao envie e-mail, senha ou tokens.")
         return 0

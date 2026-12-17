@@ -101,6 +101,16 @@ class TestCarregarAtributosPadaria(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = load_script("hs_resto_padaria", "carregar_atributos_padaria.py")
 
+    def test_variante_remove_a_marca_so_quando_sobra_sabor(self):
+        # docstring: a marca sai do sabor (já tem coluna própria), mas só se
+        # sobrar alguma coisa; e só como palavra inteira.
+        self.assertEqual(self.mod.variante("Seven Boys integral", "pao", "Seven Boys"),
+                         "integral")
+        self.assertEqual(self.mod.variante("rosca de coco Kid", "rosca", "Kid"), "coco")
+        self.assertEqual(self.mod.variante("original", "pao", "Original"), "original")
+        self.assertEqual(self.mod.variante("kidelicia", "bolo", "Kid"), "kidelicia")
+        self.assertEqual(self.mod.variante("de milho", "broa", ""), "milho")
+
     def test_aplicar_escrever_false_conta_sem_emitir_sql(self):
         conn, cur = conn_cursor()
         plano = [{"product_id": "p1", "nome": "x", "tipo": "pao", "variante": "integral"},
@@ -478,9 +488,10 @@ class TestNormalizarCatalogo(unittest.TestCase):
             self.mod.relatorio(marcas, nomes, eixos)
         texto = saida.getvalue()
         self.assertIn("marcas a normalizar: 2", texto)
-        self.assertIn("    'ACME' -> 'acme'  (2 produto(s))", texto)
+        # cada amostra diz de qual campo veio (o parâmetro `campo` de exemplo())
+        self.assertIn("    brand: 'ACME' -> 'acme'  (2 produto(s))", texto)
         self.assertIn("nomes a normalizar:  1", texto)
-        self.assertIn("    'X  Y' -> 'X Y'  (1 produto(s))", texto)
+        self.assertIn("    name: 'X  Y' -> 'X Y'  (1 produto(s))", texto)
         self.assertIn("valores de eixo:     1", texto)
         self.assertIn("    product_type: 'ARROZ' -> 'arroz'", texto)
 

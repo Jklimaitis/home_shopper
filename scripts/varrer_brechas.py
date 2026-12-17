@@ -144,8 +144,16 @@ def detectar_rotas_sem_tela(rotas, chamadas) -> list[dict]:
 
 
 def _casa(chamada: str, rota: str) -> bool:
-    """`/receipts` casa `/receipts/*`? Não: só o inverso; aqui exigimos igualdade."""
-    return chamada == rota
+    """A chamada casa a rota segmento a segmento; `*` da rota aceita qualquer literal.
+
+    `/receipts/abc` casa `/receipts/*`; `/receipts` não casa `/receipts/*`
+    (contagem de segmentos diferente) e o curinga só vale no lado da rota.
+    """
+    partes_chamada, partes_rota = chamada.split("/"), rota.split("/")
+    if len(partes_chamada) != len(partes_rota):
+        return False
+    return all(r == c or (r == "*" and c != "")
+               for c, r in zip(partes_chamada, partes_rota))
 
 
 def detectar_telas_sem_rota(rotas, chamadas) -> list[dict]:
