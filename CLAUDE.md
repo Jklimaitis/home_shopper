@@ -58,7 +58,10 @@ a partir de `.env.example` (nunca leia, copie nem imprima `.env`).
   A cadeia não é reaplicável por inteiro; migrações listadas na reaplicação do `run_tests.sh` devem ser idempotentes.
 - **Permissões:** toda tabela/view nova precisa de `GRANT SELECT ... TO hs_app;` (veja `db/041_store_unit_map.sql`);
   views usam `security_invoker` (`db/027`). Sem GRANT, a API não enxerga o objeto.
-- **Dinheiro e quantidades:** `NUMERIC`/`Decimal`, nunca `float`.
+- **Dinheiro e quantidades:** `NUMERIC`/`Decimal` no banco e em qualquer cálculo. Na borda HTTP, o
+  novo é `Decimal` no modelo de resposta (Pydantic serializa como string, como em `MarketSummary`);
+  campos legados `float` de exibição (`PriceRef.base_price`, `LastPurchase.unit_price`/`paid_total`,
+  `ProductPriceStore.price*`) são exceção histórica — nunca recompute a partir deles.
 - **Privacidade (LGPD):** chave de acesso NFC-e, CPF e `.env` nunca vão para o git; fixtures só com dado sintético.
 - Decisões novas: ADR em `docs/adr/` ou nota em `docs/decisions/`; contratos de API em `docs/api/`.
 
