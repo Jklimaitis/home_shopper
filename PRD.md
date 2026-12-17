@@ -97,7 +97,11 @@ Nas notas auditadas, **zero** itens traziam EAN. O código de 7 dígitos impress
 - **Zero** atributos estruturados por categoria
 - **Zero** representação de recipiente/tipo de embalagem
 
-**Estado verificado do schema:** 20 tabelas · 8 views · 67 indexes · 22 triggers · 8 enums
+> **Retrato histórico de 2026-10-05.** Esta subseção e a tabela "O que não existia" abaixo descrevem
+> o diagnóstico de outubro, quando a base ainda não tinha API, matcher nem frontend. Não são o estado
+> atual: o estado medido está em §1.1 e §15 (hoje, 41 operações de API, matcher e BFF em produção).
+
+**Estado verificado do schema em 2026-10-05 (histórico):** 20 tabelas · 8 views · 67 indexes · 22 triggers · 8 enums
 (`docs/ERD.md`). Schema PostgreSQL 16 aplicado e coberto por testes de domínio
 (`tests/smoke_test.sql`).
 
@@ -129,7 +133,7 @@ Não há como decidir se `LEITE UHT HERC CX 12UN` e `LEITE INTEGRAL HERC 1L` sã
 `COXA FRANGO` e `COXA DE FRANGO SWIFT 1 kg` são equivalentes. A comparação entre lojas — o core do
 produto — não funciona.
 
-**O que não existe hoje, por camada:**
+**O que não existia em 2026-10-05, por camada (histórico):**
 
 | Camada | Estado |
 |---|---|
@@ -334,9 +338,11 @@ aprovada.* Nada entra em `purchase_notes` ou `price_refs` antes da revisão (ADR
 
 ### 4.1 Diagrama ER
 
-Fonte canônica: **`docs/ERD.md`** — gerado a partir do schema aplicado em PostgreSQL 16.
-**20 tabelas, 8 views, 67 indexes, 22 triggers, 8 enums.** Toda constraint é nomeada
-(`pk_`, `fk_`, `uk_`, `ck_`).
+Fonte canônica do diagrama: **`docs/ERD.md`** — gerado a partir do schema aplicado em PostgreSQL 16;
+a contagem dele é a **da data dele** (2026-10-06, `db/001`–`db/016`), não a atual.
+**Contagem atual, medida em 2026-12-17** aplicando `db/001…041` em banco descartável: **29 tabelas,
+14 views, 98 índices, 15 triggers, 8 enums**; a evolução ao longo do tempo está no retrato datado de
+§1.1 e §15. Toda constraint é nomeada (`pk_`, `fk_`, `uk_`, `ck_`).
 
 ```
 erDiagram
@@ -1310,7 +1316,7 @@ Wireframes de baixa fidelidade em **`WIREFRAMES.md`** (283 linhas, 4 telas).
 
 **A API está publicada e em uso: 41 operações** (contagem de 2026-12-17, pinada em `tests/test_route_table.py`). As tabelas de §11.1–§11.4 são a **proposta de
 outubro**, mantidas como registro histórico; o contrato vigente de cada rota está em `docs/api/`
-(12 documentos datados) e no `/openapi.json` do serviço.
+(15 documentos datados em 2026-12-17) e no `/openapi.json` do serviço.
 
 | grupo | operações |
 |---|---|
